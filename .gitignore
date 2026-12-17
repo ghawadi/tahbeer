@@ -1,0 +1,20 @@
+# local data & secrets
+/data/
+.env
+.env.local
+*.log
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# frontend
+frontend/node_modules/
+frontend/dist/
+
+# scratch
+backend/scratch*
+.DS_Store
+Thumbs.db

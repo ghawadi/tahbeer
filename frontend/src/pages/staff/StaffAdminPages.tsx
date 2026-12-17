@@ -1,0 +1,1560 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  BarChart3,
+  BookMarked,
+  Bug,
+  CheckCircle2,
+  Copy,
+  Database,
+  Download,
+  Edit3,
+  ExternalLink,
+  FileText,
+  FolderKanban,
+  GripVertical,
+  KeyRound,
+  ListPlus,
+  MapPin,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Settings as SettingsIcon,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Tags,
+  Trash2,
+  UserCog,
+  UserPlus,
+  Users,
+  X,
+  XCircle,
+} from "lucide-react";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useI18n } from "../../lib/i18n";
+import { useStaffAuth, useToast } from "../../context/AppContexts";
+import { del, errText, get, patch, post, put, uploadWithProgress } from "../../lib/api";
+import { formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../../lib/format";
+import { prettyJson } from "../../lib/staffUtils";
+import { Avatar, Badge, Button, EmptyState, Field, Modal, PageLoader, Spinner, StatusBadge, Tabs, Toggle, cn } from "../../components/ui";
+
+function AdminHeader({ title, desc, actions }: { title: string; desc?: string; actions?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="font-display text-2xl font-bold">{title}</h1>
+        {desc && <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{desc}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+function ErrorBanner({ message }: { message: string | null }) {
+  if (!message) return null;
+  return <p className="flex items-start gap-2 rounded-2xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs leading-6 text-danger"><AlertTriangle size={15} className="mt-1 shrink-0" /> {message}</p>;
+}
+
+// ===========================================================================
+// Feedback
+// ===========================================================================
+export function StaffFeedbackPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [status, setStatus] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [responses, setResponses] = useState<Record<string, string>>({});
+  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setData(await get(`/api/staff/feedback?status=${status}&page=${page}&per_page=20`));
+    } catch (e) {
+      toast(errText(e, locale), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [status, page, toast, locale]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const respond = async (f: any) => {
+    const text = (responses[f.id] || "").trim();
+    if (text.length < 2) return toast(l("اكتب نص الرد أولاً.", "Write a response first."), "info");
+    setBusy(f.id);
+    try {
+      await post(`/api/staff/feedback/${f.id}/respond`, { response: text, status: statuses[f.id] || "RESOLVED" });
+      toast(l("أُرسل الرد وأُشعر صاحب الملاحظة (داخل التطبيق أو بالبريد/الجوال للزوار).", "Response sent and the submitter notified (in-app, or email/SMS for guests)."), "success");
+      setResponses((r) => ({ ...r, [f.id]: "" }));
+      load();
+    } catch (e) {
+      toast(errText(e, locale), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const counts = data?.counts || {};
+  const tabs = [
+    { id: "ALL", label: t("all") },
+    { id: "NEW", label: l("جديدة", "New"), count: counts.NEW || 0 },
+    { id: "IN_REVIEW", label: l("قيد الدراسة", "In review"), count: counts.IN_REVIEW || 0 },
+    { id: "RESOLVED", label: l("تم حلها", "Resolved"), count: counts.RESOLVED || 0 },
+    { id: "CLOSED", label: l("مغلقة", "Closed"), count: counts.CLOSED || 0 },
+  ];
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("الملاحظات والردود", "Feedback & responses")} desc={l("راجع ملاحظات المستمعين والزوار، وردّ عليها. يصل الرد للمستخدم المسجل كإشعار داخل التطبيق (وبريد/SMS حسب تفضيلاته)، وللزائر عبر بيانات التواصل التي أدخلها.", "Review listener and visitor feedback and respond. Registered users receive the response as an in-app notification (plus email/SMS per preferences); guests receive it through the contact details they provided.")} />
+      <Tabs tabs={tabs} value={status} onChange={(v) => { setStatus(v); setPage(1); }} />
+      {loading && !data ? <PageLoader /> : !(data?.items || []).length ? (
+        <EmptyState icon={<MessageSquare size={28} />} title={l("لا توجد ملاحظات", "No feedback")} description={l("ستظهر هنا الملاحظات الواردة من صفحة الملاحظات.", "Feedback submitted from the public page appears here.")} />
+      ) : (
+        <div className="space-y-4">
+          {data.items.map((f: any) => (
+            <article key={f.id} className="panel p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={cn("grid h-8 w-8 place-items-center rounded-xl", f.kind === "issue" ? "bg-danger/12 text-danger" : "bg-gold/15 text-gold")}>{f.kind === "issue" ? <AlertTriangle size={15} /> : <Sparkles size={15} />}</span>
+                    <h3 className="font-display text-lg font-bold">{f.title}</h3>
+                    <StatusBadge status={f.status} />
+                    <span className="text-[11px] text-muted">{formatDateTime(f.created_at, locale)} • {timeAgo(f.created_at, locale)}</span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted">
+                    <span>{f.user_id ? l(`مستخدم مسجل: ${f.submitter || f.user_id}`, `Registered user: ${f.submitter || f.user_id}`) : l("زائر", "Guest")}</span>
+                    {f.contact_email && <span className="ltr">✉ {f.contact_email}</span>}
+                    {f.contact_phone && <span className="ltr">☎ {f.contact_phone}</span>}
+                    <span className="ltr">#{f.id}</span>
+                  </div>
+                </div>
+              </div>
+              <p className="mt-3 whitespace-pre-wrap rounded-2xl bg-surface2/60 p-3.5 text-sm leading-7 text-ink/85">{f.content}</p>
+              {f.admin_response && (
+                <div className="mt-3 rounded-2xl border border-brand/25 bg-brand/[0.06] p-3.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-brand"><CheckCircle2 size={14} /> {l("الرد المرسل", "Sent response")}{f.responded_at ? ` • ${formatDateTime(f.responded_at, locale)}` : ""}</div>
+                  <p className="mt-1.5 whitespace-pre-wrap text-sm leading-7 text-ink/85">{f.admin_response}</p>
+                </div>
+              )}
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_170px_auto] sm:items-end">
+                <label className="block">
+                  <span className="label">{f.admin_response ? l("تحديث الرد", "Update response") : l("نص الرد", "Response text")}</span>
+                  <textarea value={responses[f.id] || ""} onChange={(e) => setResponses((r) => ({ ...r, [f.id]: e.target.value }))} className="input min-h-[72px] text-sm" maxLength={4000} placeholder={l("اكتب رداً واضحاً ومفيداً…", "Write a clear, helpful response…")} />
+                </label>
+                <label className="block">
+                  <span className="label">{l("الحالة بعد الرد", "Status after response")}</span>
+                  <select value={statuses[f.id] || (f.status === "NEW" || f.status === "IN_REVIEW" ? "RESOLVED" : f.status)} onChange={(e) => setStatuses((s) => ({ ...s, [f.id]: e.target.value }))} className="input h-10 py-1.5 text-sm">
+                    <option value="RESOLVED">{l("تم الحل", "Resolved")}</option>
+                    <option value="IN_REVIEW">{l("قيد الدراسة", "In review")}</option>
+                    <option value="CLOSED">{l("مغلق", "Closed")}</option>
+                  </select>
+                </label>
+                <Button onClick={() => respond(f)} loading={busy === f.id} disabled={!String(responses[f.id] || "").trim()} icon={<SendIcon />}>{l("إرسال الرد", "Send response")}</Button>
+              </div>
+            </article>
+          ))}
+          {data.pages > 1 && (
+            <div className="flex items-center justify-center gap-2">
+              <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t("previous")}</Button>
+              <span className="text-xs text-muted">{num(page, locale)} / {num(data.pages, locale)}</span>
+              <Button size="sm" variant="secondary" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)}>{t("next")}</Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+function SendIcon() {
+  return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" /></svg>;
+}
+
+// ===========================================================================
+// Curated sections
+// ===========================================================================
+function toLocalInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function fromLocalInput(v: string): string | null {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function SectionEditModal({ section, maxItems, onClose, onSaved }: { section: any | null; maxItems: number; onClose: () => void; onSaved: () => void }) {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [nameAr, setNameAr] = useState(section?.name_ar || "");
+  const [nameEn, setNameEn] = useState(section?.name_en || "");
+  const [descAr, setDescAr] = useState(section?.description_ar || "");
+  const [descEn, setDescEn] = useState(section?.description_en || "");
+  const [kind, setKind] = useState(section?.kind || "editors_picks");
+  const [startsAt, setStartsAt] = useState(toLocalInput(section?.starts_at || null));
+  const [endsAt, setEndsAt] = useState(toLocalInput(section?.ends_at || null));
+  const [active, setActive] = useState(section ? !!section.is_active : true);
+  const [position, setPosition] = useState(String(section?.position ?? 0));
+  const [items, setItems] = useState<any[]>((section?.items || []).map((i: any) => ({ ...i })));
+  const [tq, setTq] = useState("");
+  const [results, setResults] = useState<any[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    if (!tq.trim()) { setResults([]); return; }
+    timerRef.current = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const d = await get(`/api/staff/tracks?status=READY&per_page=8&q=${encodeURIComponent(tq.trim())}`);
+        setResults(d.items || []);
+      } catch { setResults([]); } finally { setSearching(false); }
+    }, 300);
+    return () => { if (timerRef.current) window.clearTimeout(timerRef.current); };
+  }, [tq]);
+
+  const addTrack = (tr: any) => {
+    if (items.some((i) => i.track_id === tr.id)) return;
+    if (items.length >= maxItems) return toast(l(`الحد الأقصى ${num(maxItems, locale)} تسجيلات للقسم.`, `Sections hold at most ${maxItems} recordings.`), "info");
+    setItems((prev) => [...prev, { track_id: tr.id, title: tr.title, artwork_url: tr.artwork_url, note_ar: "", note_en: "" }]);
+    setTq(""); setResults([]);
+  };
+  const move = (i: number, d: -1 | 1) => setItems((prev) => { const j = i + d; if (j < 0 || j >= prev.length) return prev; const copy = [...prev]; [copy[i], copy[j]] = [copy[j], copy[i]]; return copy; });
+  const updateNote = (i: number, key: "note_ar" | "note_en", val: string) => setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, [key]: val } : it)));
+
+  const save = async () => {
+    setError(null);
+    if (!nameAr.trim()) return setError(l("اسم القسم بالعربية مطلوب.", "Arabic section name is required."));
+    const payload: any = { name_ar: nameAr.trim(), name_en: nameEn.trim(), description_ar: descAr.trim(), description_en: descEn.trim(), kind, starts_at: fromLocalInput(startsAt), ends_at: fromLocalInput(endsAt), is_active: active, position: parseInt(position, 10) || 0, items: items.map((i) => ({ track_id: i.track_id, note_ar: i.note_ar || null, note_en: i.note_en || null })) };
+    setBusy(true);
+    try {
+      if (section) await patch(`/api/staff/sections/${section.id}`, payload); else await post("/api/staff/sections", payload);
+      toast(l("حُفظ القسم المنسّق.", "Curated section saved."), "success");
+      onSaved(); onClose();
+    } catch (e) { setError(errText(e, locale)); } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal open onClose={onClose} title={section ? l(`تعديل قسم «${section.name_ar}»`, `Edit section “${section.name_ar}”`) : l("قسم منسّق جديد", "New curated section")} size="xl" footer={<><Button variant="secondary" onClick={onClose}>{t("cancel")}</Button><Button onClick={save} loading={busy} icon={<Save size={16} />}>{t("save")}</Button></>}>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <div className="space-y-4">
+          <ErrorBanner message={error} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("الاسم بالعربية", "Arabic name")} required><input className="input" value={nameAr} onChange={(e) => setNameAr(e.target.value)} maxLength={120} /></Field>
+            <Field label={l("الاسم بالإنجليزية", "English name")}><input className="input ltr" dir="ltr" value={nameEn} onChange={(e) => setNameEn(e.target.value)} maxLength={120} /></Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("الوصف بالعربية", "Arabic description")}><textarea className="input min-h-[76px]" value={descAr} onChange={(e) => setDescAr(e.target.value)} maxLength={1000} /></Field>
+            <Field label={l("الوصف بالإنجليزية", "English description")}><textarea className="input min-h-[76px] ltr" dir="ltr" value={descEn} onChange={(e) => setDescEn(e.target.value)} maxLength={1000} /></Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("نوع القسم", "Section kind")}>
+              <select className="input" value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="editors_picks">{l("اختيارات المحررين", "Editors’ picks")}</option>
+                <option value="hijri_seasonal">{l("موسم هجري", "Hijri seasonal")}</option>
+                <option value="collection">{l("مجموعة", "Collection")}</option>
+              </select>
+            </Field>
+            <Field label={l("الترتيب", "Position")}><input type="number" className="input" value={position} onChange={(e) => setPosition(e.target.value)} /></Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("بداية نافذة التفعيل (اختياري)", "Activation window start (optional)")}><input type="datetime-local" className="input" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
+            <Field label={l("نهاية نافذة التفعيل (اختياري)", "Activation window end (optional)")}><input type="datetime-local" className="input" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>
+          </div>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-bg/35 px-3.5 py-3 text-sm font-semibold">
+            <span>{l("القسم مفعّل (يظهر في الرئيسية خلال نافذة التفعيل)", "Section active (shown on Home within its window)")}</span>
+            <Toggle checked={active} onChange={setActive} label="active" />
+          </label>
+        </div>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between"><h3 className="text-sm font-bold">{l("عناصر القسم بالترتيب", "Ordered section items")}</h3><span className="text-xs text-muted">{num(items.length, locale)} / {num(maxItems, locale)}</span></div>
+          <div className="relative">
+            <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
+            <input value={tq} onChange={(e) => setTq(e.target.value)} className="input h-10 ps-9 text-sm" placeholder={l("ابحث عن تسجيل منشور لإضافته…", "Search a published recording to add…")} />
+            {searching && <Spinner size={14} className="absolute end-3 top-1/2 -translate-y-1/2" />}
+            {results.length > 0 && (
+              <div className="panel absolute inset-x-0 top-[calc(100%+6px)] z-20 max-h-64 overflow-y-auto p-1.5 shadow-lift">
+                {results.map((tr) => (
+                  <button key={tr.id} type="button" onClick={() => addTrack(tr)} className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-sm hover:bg-surface2">
+                    <img src={tr.artwork_url} alt="" className="h-9 w-9 rounded-lg object-cover" />
+                    <span className="min-w-0 flex-1"><span className="line-clamp-1 font-semibold">{tr.title}</span><span className="block text-[11px] text-muted">{(tr.performers || []).map((p: any) => p.name_ar).join("، ")}</span></span>
+                    <Plus size={15} className="text-brand" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {!items.length ? (
+            <p className="rounded-2xl border border-dashed border-line bg-surface2/40 p-4 text-center text-xs text-muted">{l("لا عناصر بعد. ابحث عن تسجيلات منشورة وأضفها إلى القسم.", "No items yet. Search published recordings and add them.")}</p>
+          ) : (
+            <ul className="space-y-2">
+              {items.map((it, i) => (
+                <li key={it.track_id} className="rounded-2xl border border-line/70 bg-bg/35 p-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-brand/12 text-[11px] font-bold text-brand">{num(i + 1, locale)}</span>
+                    {it.artwork_url && <img src={it.artwork_url} alt="" className="h-10 w-10 rounded-lg object-cover" />}
+                    <div className="min-w-0 flex-1">
+                      <div className="line-clamp-1 text-sm font-bold">{it.title}</div>
+                      <div className="text-[10px] text-muted ltr">{it.track_id}</div>
+                    </div>
+                    <button type="button" className="btn-icon h-7 w-7" disabled={i === 0} onClick={() => move(i, -1)} aria-label={l("أعلى", "Up")}><ArrowUp size={13} /></button>
+                    <button type="button" className="btn-icon h-7 w-7" disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label={l("أسفل", "Down")}><ArrowDown size={13} /></button>
+                    <button type="button" className="btn-icon h-7 w-7 hover:border-danger/50 hover:text-danger" onClick={() => setItems((prev) => prev.filter((_, idx) => idx !== i))} aria-label={t("delete")}><Trash2 size={13} /></button>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <input className="input h-8 rounded-xl px-2.5 py-1 text-xs" placeholder={l("ملاحظة المحرر (عربي، اختياري)", "Editor note (Arabic, optional)")} value={it.note_ar || ""} onChange={(e) => updateNote(i, "note_ar", e.target.value)} maxLength={300} />
+                    <input className="input h-8 rounded-xl px-2.5 py-1 text-xs ltr" dir="ltr" placeholder={l("Editor note (English, optional)", "Editor note (English, optional)")} value={it.note_en || ""} onChange={(e) => updateNote(i, "note_en", e.target.value)} maxLength={300} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function StaffSectionsPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [data, setData] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState<any | null | "new">(null);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try { setData(await get("/api/staff/sections")); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [toast, locale]);
+  useEffect(() => { load(); }, [load]);
+  const remove = async () => {
+    if (!deleteTarget) return;
+    setBusy(true);
+    try { await del(`/api/staff/sections/${deleteTarget.id}`); toast(l("حُذف القسم المنسّق.", "Curated section deleted."), "success"); setDeleteTarget(null); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(false); }
+  };
+  const now = new Date().toISOString();
+  if (loading && !data) return <PageLoader />;
+  const sections = data?.items || [];
+  const kindLabels: Record<string, [string, string]> = { editors_picks: ["اختيارات المحررين", "Editors’ picks"], hijri_seasonal: ["موسم هجري", "Hijri seasonal"], collection: ["مجموعة", "Collection"] };
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("الأقسام المنسّقة", "Curated sections")} desc={l("أدر اختيارات المحررين والأقسام الموسمية الهجرية بنوافذ تفعيل وعناصر مرتبة (حتى ١٢ عنصراً للقسم). تظهر الأقسام المفعّلة ضمن نافذتها الزمنية فقط في الصفحة الرئيسية.", "Manage editors’ picks and Hijri seasonal sections with activation windows and ordered items (up to 12 per section). Only active sections within their window appear on the public home page.")} actions={<Button onClick={() => setEditing("new")} icon={<Plus size={16} />}>{l("قسم جديد", "New section")}</Button>} />
+      {!sections.length ? <EmptyState icon={<FolderKanban size={28} />} title={l("لا توجد أقسام منسّقة", "No curated sections")} description={l("أنشئ أول قسم لجمع تسجيلات مختارة بعناية.", "Create your first section to group hand-picked recordings.")} action={<Button onClick={() => setEditing("new")} icon={<Plus size={16} />}>{l("قسم جديد", "New section")}</Button>} /> : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {sections.map((sec: any) => {
+            const inWindow = (!sec.starts_at || sec.starts_at <= now) && (!sec.ends_at || sec.ends_at > now);
+            return (
+              <article key={sec.id} className={cn("panel p-5", sec.is_active && inWindow && "border-gold/40")}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="brand">{l(...(kindLabels[sec.kind] || [sec.kind, sec.kind]))}</Badge>
+                      {sec.is_active && inWindow ? <Badge tone="success">{l("نشط الآن", "Live now")}</Badge> : sec.is_active ? <Badge tone="gold">{l("مفعّل خارج النافذة", "Active outside window")}</Badge> : <Badge tone="muted">{l("معطّل", "Inactive")}</Badge>}
+                      <span className="text-[11px] text-muted">{l("ترتيب", "order")} {num(sec.position, locale)}</span>
+                    </div>
+                    <h3 className="mt-1.5 font-display text-xl font-bold">{sec.name_ar}{sec.name_en ? <span className="ms-2 text-sm font-medium text-muted">{sec.name_en}</span> : null}</h3>
+                    <p className="mt-1 text-xs leading-6 text-muted">{sec.description_ar}</p>
+                    <div className="mt-2 text-[11px] text-muted">{sec.starts_at ? formatDateTime(sec.starts_at, locale) : l("بدون بداية", "No start")} ← {sec.ends_at ? formatDateTime(sec.ends_at, locale) : l("بدون نهاية", "No end")}</div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button type="button" className="btn-icon h-9 w-9" onClick={() => setEditing(sec)} aria-label={t("edit")} title={t("edit")}><Edit3 size={15} /></button>
+                    <button type="button" className="btn-icon h-9 w-9 hover:border-danger/50 hover:text-danger" onClick={() => setDeleteTarget(sec)} aria-label={t("delete")} title={t("delete")}><Trash2 size={15} /></button>
+                  </div>
+                </div>
+                <div className="mt-4">
+                  <div className="mb-2 text-xs font-bold text-muted">{l(`العناصر (${num(sec.items.length, locale)} / ${num(data.max_items, locale)})`, `Items (${sec.items.length} / ${data.max_items})`)}</div>
+                  {!sec.items.length ? <p className="rounded-xl bg-surface2/60 px-3 py-2 text-xs text-muted">{l("لا عناصر في هذا القسم.", "No items in this section.")}</p> : (
+                    <ol className="space-y-1.5">
+                      {sec.items.map((it: any, i: number) => (
+                        <li key={it.track_id} className="flex items-center gap-2.5 rounded-xl border border-line/60 bg-bg/30 px-2.5 py-2 text-xs">
+                          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-surface2 font-bold text-muted">{num(i + 1, locale)}</span>
+                          {it.artwork_url && <img src={it.artwork_url} alt="" className="h-8 w-8 rounded-lg object-cover" />}
+                          <span className="min-w-0 flex-1"><span className="line-clamp-1 font-semibold">{it.title}</span>{it.note_ar && <span className="line-clamp-1 text-[10px] text-muted">{it.note_ar}</span>}</span>
+                          <StatusBadge status={it.status} staff />
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      {editing && <SectionEditModal section={editing === "new" ? null : editing} maxItems={data?.max_items || 12} onClose={() => setEditing(null)} onSaved={load} />}
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={l("حذف القسم المنسّق", "Delete curated section")} size="sm" footer={<><Button variant="secondary" onClick={() => setDeleteTarget(null)}>{t("cancel")}</Button><Button variant="danger" onClick={remove} loading={busy} icon={<Trash2 size={15} />}>{l("حذف القسم", "Delete section")}</Button></>}>
+        <p className="text-sm leading-7 text-muted">{l(`سيُحذف قسم «${deleteTarget?.name_ar}» وعناصره المرتبطة، دون حذف التسجيلات نفسها.`, `The section “${deleteTarget?.name_ar}” and its item links will be deleted; recordings themselves are untouched.`)}</p>
+      </Modal>
+    </div>
+  );
+}
+
+// ===========================================================================
+// Genre taxonomy
+// ===========================================================================
+export function StaffTaxonomyPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [modal, setModal] = useState<{ mode: "create" } | { mode: "edit"; item: any } | null>(null);
+  const [nameAr, setNameAr] = useState("");
+  const [nameEn, setNameEn] = useState("");
+  const [parentId, setParentId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+
+  const load = useCallback(async () => {
+    try { const d = await get("/api/staff/taxonomy/genres"); setItems(d.items || []); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [toast, locale]);
+  useEffect(() => { load(); }, [load]);
+
+  const open = (m: { mode: "create" } | { mode: "edit"; item: any }) => {
+    setModal(m); setError(null);
+    if (m.mode === "edit") { setNameAr(m.item.name_ar); setNameEn(m.item.name_en || ""); setParentId(m.item.parent_id || ""); } else { setNameAr(""); setNameEn(""); setParentId(""); }
+  };
+  const save = async () => {
+    if (!nameAr.trim()) return setError(l("الاسم العربي مطلوب.", "Arabic name is required."));
+    setBusy(true); setError(null);
+    try {
+      const body = { name_ar: nameAr.trim(), name_en: nameEn.trim() || null, parent_id: parentId || null };
+      if (modal?.mode === "edit") {
+        const d = await patch(`/api/staff/taxonomy/genres/${modal.item.id}`, body);
+        toast(d.resigned_tracks ? l(`حُدّث التصنيف وأُعيد توقيع ${num(d.resigned_tracks, locale)} تسجيلاً مباشراً بسبب تغيير الاسم (الإصدار +١ لكل منها).`, `Genre updated; ${d.resigned_tracks} direct recording(s) re-signed due to rename (+1 version each).`) : l("حُدّث التصنيف وأُعيد تحديث مسارات الأبناء وفهرس البحث.", "Genre updated; descendant paths and search index refreshed."), "success");
+      } else {
+        await post("/api/staff/taxonomy/genres", body);
+        toast(l("أُنشئ التصنيف.", "Genre created."), "success");
+      }
+      setModal(null); load();
+    } catch (e) { setError(errText(e, locale)); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!deleteTarget) return;
+    setBusy(true);
+    try { await del(`/api/staff/taxonomy/genres/${deleteTarget.id}`); toast(l("حُذف التصنيف.", "Genre deleted."), "success"); setDeleteTarget(null); load(); } catch (e) { toast(errText(e, locale), "error"); setDeleteTarget(null); } finally { setBusy(false); }
+  };
+
+  const depthOf = (g: any) => (g.path_ar ? g.path_ar.split(" / ").length - 1 : 0);
+  const roots = items.filter((g) => !g.parent_id);
+  if (loading && !items.length) return <PageLoader />;
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("شجرة التصنيفات الصوتية", "Genre taxonomy")} desc={l("شجرة هرمية من الأعم إلى الأخص تقود نماذج الرفع والتصفية والبحث ووسوم النوع الصوتي في الملفات. تُمنع الأسماء المكررة والحركة تحت سليل وال حذف تصنيف له أبناء أو مستخدم. إعادة التسمية تُحدّث مسارات الأبناء وتُعيد وسم التسجيلات المباشرة.", "A broad-to-specific hierarchy driving upload forms, filters, search and embedded genre tags. Duplicate names, moves under a descendant and deleting a genre with children or usage are rejected. Renaming refreshes descendant paths and re-signs direct recordings.")} actions={<Button onClick={() => open({ mode: "create" })} icon={<Plus size={16} />}>{l("تصنيف جديد", "New genre")}</Button>} />
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        {roots.map((root) => {
+          const descendants = items.filter((g) => g.id !== root.id && (g.root_id === root.id));
+          return (
+            <section key={root.id} className="panel p-4">
+              <div className="flex items-center justify-between gap-2 border-b border-line/60 pb-2.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2"><span className="font-display text-lg font-bold">{root.name_ar}</span><span className="text-[11px] text-muted ltr">{root.name_en}</span></div>
+                  <div className="mt-0.5 text-[11px] text-muted">{l(`مباشر: ${num(root.track_count, locale)} • أبناء: ${num(root.child_count, locale)}`, `Direct: ${root.track_count} • Children: ${root.child_count}`)}</div>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <button type="button" className="btn-icon h-8 w-8" onClick={() => open({ mode: "edit", item: root })} title={t("edit")} aria-label={t("edit")}><Edit3 size={14} /></button>
+                  <button type="button" className="btn-icon h-8 w-8 hover:border-danger/50 hover:text-danger" onClick={() => setDeleteTarget(root)} title={t("delete")} aria-label={t("delete")}><Trash2 size={14} /></button>
+                </div>
+              </div>
+              {descendants.length > 0 && (
+                <ul className="mt-2 space-y-0.5">
+                  {descendants.sort((a, b) => a.path_ar.localeCompare(b.path_ar, "ar")).map((g) => (
+                    <li key={g.id} className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-[13px] hover:bg-surface2/60" style={{ paddingInlineStart: `${8 + depthOf(g) * 16}px` }}>
+                      <div className="min-w-0">
+                        <span className="font-semibold">{g.name_ar}</span>{g.name_en && <span className="ms-1.5 text-[11px] text-muted ltr">{g.name_en}</span>}
+                        <span className="ms-1.5 rounded-full bg-surface2 px-1.5 text-[10px] text-muted">{num(g.track_count, locale)}</span>
+                      </div>
+                      <div className="flex shrink-0 gap-0.5">
+                        <button type="button" className="btn-icon h-7 w-7" onClick={() => open({ mode: "edit", item: g })} title={t("edit")} aria-label={t("edit")}><Edit3 size={12} /></button>
+                        <button type="button" className="btn-icon h-7 w-7 hover:border-danger/50 hover:text-danger" onClick={() => setDeleteTarget(g)} title={t("delete")} aria-label={t("delete")}><Trash2 size={12} /></button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!descendants.length && <p className="mt-2 px-2 py-1 text-[11px] text-muted">{l("لا تصنيفات فرعية.", "No sub-genres.")}</p>}
+            </section>
+          );
+        })}
+      </div>
+      <Modal open={!!modal} onClose={() => setModal(null)} title={modal?.mode === "edit" ? l(`تعديل «${modal.item.name_ar}»`, `Edit “${modal.item.name_ar}”`) : l("تصنيف صوتي جديد", "New genre")} size="md" footer={<><Button variant="secondary" onClick={() => setModal(null)}>{t("cancel")}</Button><Button onClick={save} loading={busy} icon={<Save size={16} />}>{t("save")}</Button></>}>
+        <div className="space-y-4">
+          <ErrorBanner message={error} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("الاسم بالعربية (فريد)", "Arabic name (unique)")} required><input className="input" value={nameAr} onChange={(e) => setNameAr(e.target.value)} maxLength={100} /></Field>
+            <Field label={l("الاسم بالإنجليزية (اختياري)", "English name (optional)")}><input className="input ltr" dir="ltr" value={nameEn} onChange={(e) => setNameEn(e.target.value)} maxLength={100} /></Field>
+          </div>
+          <Field label={l("التصنيف الأب", "Parent genre")} hint={l("اتركه فارغاً ليكون التصنيف جذراً (نوع صوت رئيسي).", "Leave empty to make this a root (main audio type).")}>
+            <select className="input" value={parentId} onChange={(e) => setParentId(e.target.value)}>
+              <option value="">{l("بدون أب (جذر)", "No parent (root)")}</option>
+              {items.filter((g) => !modal || modal.mode !== "edit" || (g.id !== modal.item.id && g.root_id !== modal.item.id && g.id !== modal.item.root_id)).map((g) => <option key={g.id} value={g.id}>{g.path_ar}</option>)}
+            </select>
+          </Field>
+          {modal?.mode === "edit" && <p className="rounded-2xl bg-surface2/60 p-3 text-[11px] leading-6 text-muted">{l("تغيير الاسم يغيّر الوسم القانوني للتسجيلات المصنفة مباشرة تحت هذا التصنيف، لذا يعيد النظام توقيعها ويزيد إصداراتها بمقدار ١. نقل التصنيف تحت فرع آخر يُحدّث مسارات الأبناء في البحث فقط دون إعادة توقيع.", "Changing the name changes the embedded canonical genre of recordings directly classified here, so they are re-signed and their versions increment by 1. Moving the genre under another branch only refreshes descendant search paths without re-signing.")}</p>}
+        </div>
+      </Modal>
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={l("حذف التصنيف", "Delete genre")} size="sm" footer={<><Button variant="secondary" onClick={() => setDeleteTarget(null)}>{t("cancel")}</Button><Button variant="danger" onClick={remove} loading={busy} icon={<Trash2 size={15} />}>{t("delete")}</Button></>}>
+        <p className="text-sm leading-7 text-muted">{l(`سيُحذف التصنيف «${deleteTarget?.name_ar}». يُرفض الحذف تلقائياً إذا كان له تصنيفات فرعية أو تسجيلات تستخدمه.`, `Genre “${deleteTarget?.name_ar}” will be deleted. Deletion is rejected if it has children or is used by recordings.`)}</p>
+      </Modal>
+    </div>
+  );
+}
+
+// ===========================================================================
+// Performers admin
+// ===========================================================================
+export function StaffPerformersAdminPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [data, setData] = useState<any | null>(null);
+  const [q, setQ] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState<any | null | "new">(null);
+  const [form, setForm] = useState<any>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const photoRef = useRef<HTMLInputElement | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setData(await get(`/api/staff/performers?q=${encodeURIComponent(q.trim())}`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [q, toast, locale]);
+  useEffect(() => { load(); }, [load]);
+
+  const open = (p: any | "new") => {
+    setError(null);
+    if (p === "new") { setEditing("new"); setForm({ name_ar: "", name_en: "", role_label_ar: "قارئ", role_label_en: "Reciter", bio_ar: "", bio_en: "" }); }
+    else { setEditing(p); setForm({ name_ar: p.name_ar, name_en: p.name_en, role_label_ar: p.role_label_ar, role_label_en: p.role_label_en, bio_ar: p.bio_ar, bio_en: p.bio_en }); }
+  };
+  const save = async () => {
+    setError(null);
+    if (!String(form.name_ar || "").trim()) return setError(l("الاسم العربي مطلوب.", "Arabic name is required."));
+    setBusy(true);
+    try {
+      if (editing === "new") { await post("/api/staff/performers", form); toast(l("أُضيف المؤدي.", "Performer created."), "success"); }
+      else {
+        const d = await patch(`/api/staff/performers/${(editing as any).id}`, form);
+        toast(d.resigned_tracks ? l(`حُدّث المؤدي. تغيير الاسم أعاد توقيع ${num(d.resigned_tracks, locale)} تسجيلاً ورفع إصداراتها (+١).`, `Performer updated. Renaming re-signed ${d.resigned_tracks} recording(s) and incremented their versions (+1).`) : l("حُدّثت بيانات المؤدي.", "Performer updated."), "success");
+      }
+      setEditing(null); load();
+    } catch (e) { setError(errText(e, locale)); } finally { setBusy(false); }
+  };
+  const uploadPhoto = async (file: File) => {
+    if (!editing || editing === "new") return toast(l("احفظ المؤدي أولاً ثم ارفع الصورة.", "Save the performer first, then upload a photo."), "info");
+    setBusy(true);
+    try {
+      const fd = new FormData(); fd.append("file", file);
+      const d = await uploadWithProgress(`/api/staff/performers/${(editing as any).id}/photo`, fd);
+      setEditing(d.performer);
+      toast(l("حُدّثت صورة المؤدي (تُعرض في الدليل والملفات الشخصية).", "Performer photo updated (shown in directory and profiles)."), "success");
+      load();
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(false); }
+  };
+  const removePhoto = async () => {
+    if (!editing || editing === "new") return;
+    setBusy(true);
+    try { const d = await del(`/api/staff/performers/${(editing as any).id}/photo`); setEditing(d.performer); toast(l("أُزيلت الصورة.", "Photo removed."), "success"); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!deleteTarget) return;
+    setBusy(true);
+    try { await del(`/api/staff/performers/${deleteTarget.id}`); toast(l("حُذف المؤدي.", "Performer deleted."), "success"); setDeleteTarget(null); load(); } catch (e) { toast(errText(e, locale), "error"); setDeleteTarget(null); } finally { setBusy(false); }
+  };
+  const items = data?.items || [];
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("إدارة المؤدين", "Performers")} desc={l("أدر الأسماء القانونية بالعربية والإنجليزية والأدوار والنبذ والصور. تغيير الاسم العربي حقل موقّع في الملفات الرئيسية، لذا يعيد النظام وسم جميع تسجيلات المؤدي وتوقيعها ويرفع إصداراتها بمقدار ١.", "Manage canonical Arabic/English names, roles, bios and photos. The Arabic name is signed in masters, so renaming re-tags/re-signs every recording by this performer and increments versions by 1.")} actions={<><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث عن مؤدٍ…", "Search performers…")} /></div><Button onClick={() => open("new")} icon={<UserPlus size={16} />}>{l("مؤدٍ جديد", "New performer")}</Button></>} />
+      {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مؤدون", "No performers")} /> : (
+        <div className="panel overflow-x-auto">
+          <table className="table-base min-w-[820px]">
+            <thead><tr><th>{l("المؤدي", "Performer")}</th><th>{l("الدور", "Role")}</th><th>{l("الحرف", "Letter")}</th><th>{l("التسجيلات", "Recordings")}</th><th className="text-end">{l("إجراءات", "Actions")}</th></tr></thead>
+            <tbody>
+              {items.map((p: any) => (
+                <tr key={p.id} className="hover:bg-surface2/40">
+                  <td><div className="flex items-center gap-3"><Avatar name={p.name_ar} photoUrl={p.photo_url} size={44} /><div><div className="font-bold">{p.name_ar}</div><div className="text-[11px] text-muted ltr">{p.name_en}</div></div></div></td>
+                  <td><div className="text-xs font-semibold">{p.role_label_ar}</div><div className="text-[10px] text-muted ltr">{p.role_label_en}</div></td>
+                  <td><span className="grid h-8 w-8 place-items-center rounded-xl bg-gold/15 font-display font-bold text-gold">{p.search_letter}</span></td>
+                  <td className="text-xs">{l(`${num(p.ready_track_count, locale)} منشور / ${num(p.track_count, locale)} إجمالي`, `${p.ready_track_count} published / ${p.track_count} total`)}</td>
+                  <td className="text-end"><div className="flex justify-end gap-1"><button type="button" className="btn-icon h-8 w-8" onClick={() => open(p)} title={t("edit")} aria-label={t("edit")}><Edit3 size={14} /></button><button type="button" className="btn-icon h-8 w-8 hover:border-danger/50 hover:text-danger" onClick={() => setDeleteTarget(p)} disabled={p.track_count > 0} title={p.track_count > 0 ? l("مستخدم في تسجيلات", "Used by recordings") : l("حذف", "Delete")} aria-label={t("delete")}><Trash2 size={14} /></button></div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing === "new" ? l("مؤدٍ جديد", "New performer") : l(`تعديل «${editing?.name_ar}»`, `Edit “${editing?.name_ar}”`)} size="lg" footer={<><Button variant="secondary" onClick={() => setEditing(null)}>{t("cancel")}</Button><Button onClick={save} loading={busy} icon={<Save size={16} />}>{t("save")}</Button></>}>
+        <div className="space-y-4">
+          <ErrorBanner message={error} />
+          {editing !== "new" && editing && (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line/70 bg-bg/35 p-3.5">
+              <Avatar name={form.name_ar || editing.name_ar} photoUrl={(editing as any).photo_url} size={64} />
+              <div className="min-w-0 flex-1"><div className="text-xs font-bold text-muted">{l("الصورة الشخصية (JPEG/PNG حتى ٥ م.ب)", "Profile photo (JPEG/PNG up to 5 MB)")}</div><div className="mt-0.5 text-[11px] text-muted">{l("بيانات عرض فقط — لا تُضمَّن في الملفات الصوتية.", "Display-only platform data — never embedded in audio masters.")}</div></div>
+              <input ref={photoRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPhoto(f); e.target.value = ""; }} />
+              <Button size="sm" variant="secondary" onClick={() => photoRef.current?.click()} disabled={busy} icon={<Plus size={14} />}>{l("رفع صورة", "Upload photo")}</Button>
+              {(editing as any).photo_url && <Button size="sm" variant="ghost" className="text-danger" onClick={removePhoto} disabled={busy} icon={<Trash2 size={14} />}>{l("إزالة", "Remove")}</Button>}
+            </div>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("الاسم بالعربية", "Arabic name")} required><input className="input" value={form.name_ar || ""} onChange={(e) => setForm({ ...form, name_ar: e.target.value })} maxLength={160} /></Field>
+            <Field label={l("الاسم بالإنجليزية", "English name")}><input className="input ltr" dir="ltr" value={form.name_en || ""} onChange={(e) => setForm({ ...form, name_en: e.target.value })} maxLength={160} /></Field>
+            <Field label={l("الدور بالعربية", "Role label (Arabic)")}><input className="input" value={form.role_label_ar || ""} onChange={(e) => setForm({ ...form, role_label_ar: e.target.value })} maxLength={80} /></Field>
+            <Field label={l("الدور بالإنجليزية", "Role label (English)")}><input className="input ltr" dir="ltr" value={form.role_label_en || ""} onChange={(e) => setForm({ ...form, role_label_en: e.target.value })} maxLength={80} /></Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("نبذة بالعربية", "Bio (Arabic)")}><textarea className="input min-h-[120px]" value={form.bio_ar || ""} onChange={(e) => setForm({ ...form, bio_ar: e.target.value })} maxLength={3000} /></Field>
+            <Field label={l("نبذة بالإنجليزية", "Bio (English)")}><textarea className="input min-h-[120px] ltr" dir="ltr" value={form.bio_en || ""} onChange={(e) => setForm({ ...form, bio_en: e.target.value })} maxLength={3000} /></Field>
+          </div>
+          {editing !== "new" && form.name_ar !== (editing as any).name_ar && <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("تنبيه: تغيير الاسم العربي سيُعيد وسم جميع تسجيلات هذا المؤدي وتوقيعها ويزيد إصدار كل منها بمقدار ١.", "Note: changing the Arabic name will re-tag and re-sign every recording by this performer and increment each version by 1.")}</p>}
+        </div>
+      </Modal>
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={l("حذف المؤدي", "Delete performer")} size="sm" footer={<><Button variant="secondary" onClick={() => setDeleteTarget(null)}>{t("cancel")}</Button><Button variant="danger" onClick={remove} loading={busy} icon={<Trash2 size={15} />}>{t("delete")}</Button></>}>
+        <p className="text-sm leading-7 text-muted">{l(`سيُحذف المؤدي «${deleteTarget?.name_ar}» وصورته. لا يمكن حذف مؤدٍ له تسجيلات.`, `Performer “${deleteTarget?.name_ar}” and its photo will be deleted. Performers credited on recordings cannot be deleted.`)}</p>
+      </Modal>
+    </div>
+  );
+}
+
+// ===========================================================================
+// Places & location categories
+// ===========================================================================
+export function StaffPlacesAdminPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [data, setData] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState<any | null | "new">(null);
+  const [form, setForm] = useState<any>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [deletePlace, setDeletePlace] = useState<any | null>(null);
+  const [catName, setCatName] = useState("");
+  const [catEn, setCatEn] = useState("");
+  const [catEdit, setCatEdit] = useState<any | null>(null);
+
+  const load = useCallback(async () => {
+    try { setData(await get("/api/staff/places")); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [toast, locale]);
+  useEffect(() => { load(); }, [load]);
+
+  const open = (p: any | "new") => {
+    setError(null);
+    if (p === "new") { setEditing("new"); setForm({ name_ar: "", district_ar: "", city_ar: "", city_en: "", country_ar: "", country_en: "", latitude: "", longitude: "", precision: "approximate", category_id: "" }); }
+    else { setEditing(p); setForm({ name_ar: p.name_ar, district_ar: p.district_ar || "", city_ar: p.city_ar, city_en: p.city_en || "", country_ar: p.country_ar, country_en: p.country_en || "", latitude: p.latitude ?? "", longitude: p.longitude ?? "", precision: p.precision || "approximate", category_id: p.category_id || "" }); }
+  };
+  const save = async () => {
+    setError(null);
+    if (!form.name_ar?.trim() || !form.city_ar?.trim() || !form.country_ar?.trim()) return setError(l("اسم المكان والمدينة والدولة حقول مطلوبة.", "Place name, city and country are required."));
+    setBusy("place");
+    const body: any = { ...form, latitude: form.latitude === "" ? null : Number(form.latitude), longitude: form.longitude === "" ? null : Number(form.longitude), category_id: form.category_id || null, district_ar: form.district_ar || null, city_en: form.city_en || null, country_en: form.country_en || null };
+    try {
+      if (editing === "new") { const d = await post("/api/staff/places", body); toast(l("أُضيف المكان.", "Place created."), "success"); }
+      else { const d = await patch(`/api/staff/places/${(editing as any).id}`, body); toast(d.resigned_tracks ? l(`حُدّث المكان وأُعيد توقيع ${num(d.resigned_tracks, locale)} تسجيلاً مرتبطاً به (الإصدار +١ لكل منها).`, `Place updated; ${d.resigned_tracks} linked recording(s) re-signed (+1 version each).`) : l("حُدّث المكان.", "Place updated."), "success"); }
+      setEditing(null); load();
+    } catch (e) { setError(errText(e, locale)); } finally { setBusy(null); }
+  };
+  const removePlace = async () => {
+    if (!deletePlace) return;
+    setBusy("delete");
+    try { const d = await del(`/api/staff/places/${deletePlace.id}`); toast(l(`حُذف المكان وفُصل ${num(d.detached_tracks, locale)} تسجيلاً عنه؛ أُعيد توقيع ${num(d.resigned_tracks, locale)} تسجيلاً (+١). يمكن للفريق الآن إسناد أماكن جديدة لتلك التسجيلات.`, `Place deleted and ${d.detached_tracks} track(s) detached; ${d.resigned_tracks} re-signed (+1). Staff can now attach new places to those tracks.`), "success"); setDeletePlace(null); load(); } catch (e) { toast(errText(e, locale), "error"); setDeletePlace(null); } finally { setBusy(null); }
+  };
+  const addCategory = async () => {
+    if (!catName.trim()) return;
+    setBusy("cat");
+    try { await post("/api/staff/location-categories", { name_ar: catName.trim(), name_en: catEn.trim() || null }); toast(l("أُضيفت فئة المكان.", "Location category created."), "success"); setCatName(""); setCatEn(""); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  const saveCategory = async () => {
+    if (!catEdit) return;
+    setBusy("cat");
+    try { const d = await patch(`/api/staff/location-categories/${catEdit.id}`, { name_ar: catEdit.name_ar, name_en: catEdit.name_en || null }); toast(d.resigned_tracks ? l(`حُدّثت الفئة وأُعيد توقيع ${num(d.resigned_tracks, locale)} تسجيلاً (+١).`, `Category updated; ${d.resigned_tracks} recording(s) re-signed (+1).`) : l("حُدّثت الفئة.", "Category updated."), "success"); setCatEdit(null); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  const removeCategory = async (c: any) => {
+    if (!window.confirm(l(`حذف فئة المكان «${c.name_ar}»؟ يُرفض الحذف إذا كانت مستخدمة.`, `Delete location category “${c.name_ar}”? Deletion is rejected if in use.`))) return;
+    setBusy("cat");
+    try { await del(`/api/staff/location-categories/${c.id}`); toast(l("حُذفت الفئة.", "Category deleted."), "success"); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+
+  if (loading && !data) return <PageLoader />;
+  const places = data?.items || [];
+  const cats = data?.categories || [];
+  const precLabel: Record<string, [string, string]> = { exact: ["دقيق", "Exact"], approximate: ["تقريبي", "Approximate"], city: ["على مستوى المدينة", "City-level"], region: ["على مستوى المنطقة", "Region-level"] };
+  return (
+    <div className="space-y-6">
+      <AdminHeader title={l("أماكن التسجيل وفئات المواقع", "Recording places & location categories")} desc={l("أدر الأماكن بإحداثياتها ودقتها وفئتها، وفئات المواقع. تعديل اسم المكان أو مدينته أو دولته أو إحداثياته أو فئته يعيد توقيع التسجيلات المرتبطة به ويزيد إصداراتها بمقدار ١. حذف مكان يفصل تسجيلاته (مكان غير معروف) ويعيد توقيعها، ويمكن إسناد أماكن جديدة لها لاحقاً.", "Manage places with coordinates, precision and category, plus location categories. Editing a place’s name, city, country, coordinates or category re-signs linked recordings (+1 version). Deleting a place detaches its recordings (unknown place) and re-signs them; new places can be attached later.")} actions={<Button onClick={() => open("new")} icon={<Plus size={16} />}>{l("مكان جديد", "New place")}</Button>} />
+      {!places.length ? <EmptyState icon={<MapPin size={28} />} title={l("لا توجد أماكن تسجيل", "No recording places")} /> : (
+        <div className="panel overflow-x-auto">
+          <table className="table-base min-w-[920px]">
+            <thead><tr><th>{l("المكان", "Place")}</th><th>{l("الفئة", "Category")}</th><th>{l("الإحداثيات والدقة", "Coordinates & precision")}</th><th>{l("التسجيلات", "Recordings")}</th><th className="text-end">{l("إجراءات", "Actions")}</th></tr></thead>
+            <tbody>
+              {places.map((p: any) => (
+                <tr key={p.id} className="hover:bg-surface2/40">
+                  <td><div className="font-bold">{p.name_ar}</div><div className="text-[11px] text-muted">{p.display_ar}</div><div className="text-[10px] text-muted ltr">{p.display_en}</div></td>
+                  <td className="text-xs">{p.category ? p.category.name_ar : <span className="text-muted">—</span>}</td>
+                  <td className="text-xs">{p.latitude != null && p.longitude != null ? <span className="font-mono text-[11px] ltr">{Number(p.latitude).toFixed(4)}, {Number(p.longitude).toFixed(4)}</span> : <span className="text-muted">{l("بدون إحداثيات", "No coordinates")}</span>}<div className="text-[10px] text-muted">{l(...(precLabel[p.precision] || [p.precision, p.precision]))}</div></td>
+                  <td className="text-xs">{l(`${num(p.ready_track_count, locale)} منشور / ${num(p.track_count, locale)}`, `${p.ready_track_count} published / ${p.track_count}`)}</td>
+                  <td className="text-end"><div className="flex justify-end gap-1"><button type="button" className="btn-icon h-8 w-8" onClick={() => open(p)} title={t("edit")} aria-label={t("edit")}><Edit3 size={14} /></button><button type="button" className="btn-icon h-8 w-8 hover:border-danger/50 hover:text-danger" onClick={() => setDeletePlace(p)} title={t("delete")} aria-label={t("delete")}><Trash2 size={14} /></button></div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <section className="panel p-5">
+        <h2 className="font-display text-lg font-bold">{l("فئات المواقع", "Location categories")}</h2>
+        <p className="mt-1 text-xs leading-6 text-muted">{l("فئة المكان حقل قانوني منفصل عن اسم المدينة (مثل «الحرمين الشريفين» أو «مساجد تاريخية»). تغيير اسمها يعيد توقيع التسجيلات التي تحملها.", "The location category is a canonical field distinct from the city (e.g. “The Two Holy Mosques” or “Historic Mosques”). Renaming re-signs recordings carrying it.")}</p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {cats.map((c: any) => (
+            <div key={c.id} className="rounded-2xl border border-line/70 bg-bg/35 p-3">
+              {catEdit?.id === c.id ? (
+                <div className="space-y-2">
+                  <input className="input h-9 py-1.5 text-sm" value={catEdit.name_ar} onChange={(e) => setCatEdit({ ...catEdit, name_ar: e.target.value })} placeholder={l("الاسم العربي", "Arabic name")} />
+                  <input className="input h-9 py-1.5 text-sm ltr" dir="ltr" value={catEdit.name_en || ""} onChange={(e) => setCatEdit({ ...catEdit, name_en: e.target.value })} placeholder="English name" />
+                  <div className="flex gap-2"><Button size="sm" onClick={saveCategory} loading={busy === "cat"} icon={<Save size={13} />}>{t("save")}</Button><Button size="sm" variant="ghost" onClick={() => setCatEdit(null)}>{t("cancel")}</Button></div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0"><div className="font-bold">{c.name_ar}</div><div className="text-[11px] text-muted ltr">{c.name_en}</div><div className="mt-1 text-[11px] text-muted">{l(`${num(c.place_count, locale)} مكاناً • ${num(c.track_count, locale)} تسجيلاً`, `${c.place_count} places • ${c.track_count} recordings`)}</div></div>
+                    <div className="flex shrink-0 gap-1"><button type="button" className="btn-icon h-7 w-7" onClick={() => setCatEdit({ ...c })} title={t("edit")} aria-label={t("edit")}><Edit3 size={12} /></button><button type="button" className="btn-icon h-7 w-7 hover:border-danger/50 hover:text-danger" onClick={() => removeCategory(c)} disabled={c.place_count > 0 || c.track_count > 0} title={c.place_count > 0 || c.track_count > 0 ? l("مستخدمة", "In use") : t("delete")} aria-label={t("delete")}><Trash2 size={12} /></button></div>
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap items-end gap-2 rounded-2xl border border-line/70 bg-bg/35 p-3">
+          <label className="min-w-[160px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("فئة جديدة — الاسم العربي", "New category — Arabic name")}</span><input className="input h-9 py-1.5 text-sm" value={catName} onChange={(e) => setCatName(e.target.value)} /></label>
+          <label className="min-w-[150px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("الاسم الإنجليزي (اختياري)", "English name (optional)")}</span><input className="input h-9 py-1.5 text-sm ltr" dir="ltr" value={catEn} onChange={(e) => setCatEn(e.target.value)} /></label>
+          <Button size="sm" variant="secondary" className="h-9" onClick={addCategory} loading={busy === "cat"} disabled={!catName.trim()} icon={<Plus size={14} />}>{l("إضافة الفئة", "Add category")}</Button>
+        </div>
+      </section>
+
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing === "new" ? l("مكان تسجيل جديد", "New recording place") : l(`تعديل «${editing?.name_ar}»`, `Edit “${editing?.name_ar}”`)} size="lg" footer={<><Button variant="secondary" onClick={() => setEditing(null)}>{t("cancel")}</Button><Button onClick={save} loading={busy === "place"} icon={<Save size={16} />}>{t("save")}</Button></>}>
+        <div className="space-y-4">
+          <ErrorBanner message={error} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("اسم المكان", "Place name")} required><input className="input" value={form.name_ar || ""} onChange={(e) => setForm({ ...form, name_ar: e.target.value })} /></Field>
+            <Field label={l("الحي / المنطقة (اختياري)", "District (optional)")}><input className="input" value={form.district_ar || ""} onChange={(e) => setForm({ ...form, district_ar: e.target.value })} /></Field>
+            <Field label={l("المدينة (عربي)", "City (Arabic)")} required><input className="input" value={form.city_ar || ""} onChange={(e) => setForm({ ...form, city_ar: e.target.value })} /></Field>
+            <Field label={l("المدينة (إنجليزي)", "City (English)")}><input className="input ltr" dir="ltr" value={form.city_en || ""} onChange={(e) => setForm({ ...form, city_en: e.target.value })} /></Field>
+            <Field label={l("الدولة (عربي)", "Country (Arabic)")} required><input className="input" value={form.country_ar || ""} onChange={(e) => setForm({ ...form, country_ar: e.target.value })} /></Field>
+            <Field label={l("الدولة (إنجليزي)", "Country (English)")}><input className="input ltr" dir="ltr" value={form.country_en || ""} onChange={(e) => setForm({ ...form, country_en: e.target.value })} /></Field>
+            <Field label={l("خط العرض", "Latitude")}><input type="number" step="0.000001" className="input ltr" dir="ltr" value={form.latitude ?? ""} onChange={(e) => setForm({ ...form, latitude: e.target.value })} placeholder="24.4686" /></Field>
+            <Field label={l("خط الطول", "Longitude")}><input type="number" step="0.000001" className="input ltr" dir="ltr" value={form.longitude ?? ""} onChange={(e) => setForm({ ...form, longitude: e.target.value })} placeholder="39.6142" /></Field>
+            <Field label={l("دقة الموقع", "Location precision")}><select className="input" value={form.precision || "approximate"} onChange={(e) => setForm({ ...form, precision: e.target.value })}>{(Object.keys(precLabel) as string[]).map((k) => <option key={k} value={k}>{l(...precLabel[k])}</option>)}</select></Field>
+            <Field label={l("فئة المكان", "Location category")}><select className="input" value={form.category_id || ""} onChange={(e) => setForm({ ...form, category_id: e.target.value })}><option value="">{l("بدون فئة", "No category")}</option>{cats.map((c: any) => <option key={c.id} value={c.id}>{c.name_ar}</option>)}</select></Field>
+          </div>
+          {editing !== "new" && <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("أي تغيير في هذه الحقول يعيد وسم التسجيلات المرتبطة بهذا المكان وتوقيعها ويزيد إصداراتها بمقدار ١.", "Any change here re-tags and re-signs recordings linked to this place and increments their versions by 1.")}</p>}
+        </div>
+      </Modal>
+      <Modal open={!!deletePlace} onClose={() => setDeletePlace(null)} title={l("حذف مكان التسجيل", "Delete recording place")} size="md" footer={<><Button variant="secondary" onClick={() => setDeletePlace(null)}>{t("cancel")}</Button><Button variant="danger" onClick={removePlace} loading={busy === "delete"} icon={<Trash2 size={15} />}>{l("حذف المكان وفصل تسجيلاته", "Delete place & detach recordings")}</Button></>}>
+        <p className="text-sm leading-7 text-muted">{l(`سيُحذف «${deletePlace?.name_ar}». ستصبح تسجيلاته المرتبطة (${num(deletePlace?.track_count || 0, locale)}) بلا مكان معروف، وسيُعاد وسم الرئيسية منها وتوقيعها مع زيادة الإصدار بمقدار ١ (بما في ذلك إزالة رابط الموقع وفئة المكان). يمكن إسناد أماكن جديدة لتلك التسجيلات لاحقاً من إدارة التسجيلات.`, `“${deletePlace?.name_ar}” will be deleted. Its linked recordings (${deletePlace?.track_count || 0}) become unknown-place, and their masters are re-tagged and re-signed with +1 version (also clearing the location link and category). New places can be attached later from Track management.`)}</p>
+      </Modal>
+    </div>
+  );
+}
+
+// ===========================================================================
+// Users, roles & safeguards
+// ===========================================================================
+function DevLinksPanel({ links, onClose }: { links: Record<string, string | null> | null; onClose: () => void }) {
+  const { l } = useI18n();
+  const { toast } = useToast();
+  if (!links) return null;
+  const entries = Object.entries(links).filter(([, v]) => !!v) as [string, string][];
+  if (!entries.length) return null;
+  return (
+    <div className="panel border-gold/40 bg-gold/[0.05] p-4 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 font-bold text-gold"><KeyRound size={15} /> {l("روابط تُعرض مرة واحدة (بريد في وضع السجل / روابط تطوير)", "One-time links (email log mode / development links)")}</div>
+        <button type="button" onClick={onClose} className="rounded-full p-1 hover:bg-gold/15" aria-label="close"><X size={14} /></button>
+      </div>
+      <p className="mt-1 leading-6 text-muted">{l("عندما لا يُضبط خادم SMTP تُسجَّل الرسائل ولا تُرسل فعلياً؛ تعرض المنصة الروابط هنا للمسؤول فقط. اضبط متغيرات SMTP في الإنتاج لإرسالها بالبريد.", "When no SMTP server is configured, messages are logged rather than sent; links are shown here to the administrator only. Configure SMTP in production for real delivery.")}</p>
+      <ul className="mt-2 space-y-1.5">
+        {entries.map(([k, v]) => (
+          <li key={k} className="flex items-center gap-2 rounded-xl bg-surface px-3 py-2">
+            <span className="shrink-0 rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-bold text-gold">{k}</span>
+            <a href={v} target="_blank" rel="noreferrer" className="min-w-0 flex-1 break-all font-mono text-[10px] text-brand hover:underline ltr">{v}</a>
+            <button type="button" className="btn-icon h-7 w-7" onClick={() => { navigator.clipboard?.writeText(v).then(() => toast(l("نُسخ الرابط.", "Link copied."), "success")).catch(() => undefined); }} aria-label={l("نسخ", "Copy")}><Copy size={12} /></button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function StaffUsersPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [data, setData] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState("");
+  const [role, setRole] = useState("");
+  const [page, setPage] = useState(1);
+  const [modal, setModal] = useState<{ mode: "create" } | { mode: "edit"; user: any } | null>(null);
+  const [form, setForm] = useState<any>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [devLinks, setDevLinks] = useState<Record<string, string | null> | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setData(await get(`/api/staff/users?q=${encodeURIComponent(q.trim())}&role=${role}&page=${page}&per_page=20`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [q, role, page, toast, locale]);
+  useEffect(() => { load(); }, [load]);
+
+  const open = (m: { mode: "create" } | { mode: "edit"; user: any }) => {
+    setError(null); setModal(m);
+    if (m.mode === "create") setForm({ email: "", name: "", role: "REGISTERED", locale: "ar", password: "" });
+    else setForm({ name: m.user.name, role: m.user.role, locale: m.user.locale, phone: m.user.phone || "" });
+  };
+  const save = async () => {
+    setError(null); setBusy("save");
+    try {
+      if (modal?.mode === "create") {
+        const d = await post("/api/staff/users", { email: form.email?.trim(), name: form.name?.trim(), role: form.role, locale: form.locale, password: form.password || "" });
+        toast(l("أُنشئ المستخدم وأُرسلت الدعوة (أو الرابط في وضع السجل).", "User created and invitation sent (or link shown in log mode)."), "success");
+        if (d.dev_links) setDevLinks(d.dev_links);
+      } else if (modal?.mode === "edit") {
+        const d = await patch(`/api/staff/users/${modal.user.id}`, { name: form.name?.trim(), role: form.role, locale: form.locale, phone: form.phone || null });
+        toast(d.role_changed ? l("حُدّث المستخدم وتغيّر دوره؛ أُلغيت جميع جلساته ليعيد الدخول بالصلاحيات الجديدة.", "User updated and role changed; all sessions revoked so they re-authenticate with new privileges.") : l("حُدّث المستخدم.", "User updated."), "success");
+      }
+      setModal(null); load();
+    } catch (e) { setError(errText(e, locale)); } finally { setBusy(null); }
+  };
+  const resetPassword = async (u: any) => {
+    if (!window.confirm(l(`إصدار رابط إعادة تعيين كلمة المرور لـ ${u.email}؟ ستُلغى جميع جلساته الحالية.`, `Issue a password reset link for ${u.email}? All current sessions will be revoked.`))) return;
+    setBusy(`reset-${u.id}`);
+    try {
+      const d = await post(`/api/staff/users/${u.id}/reset-password`, {});
+      toast(l("أُصدر رابط إعادة التعيين وأُلغيت جلسات المستخدم.", "Reset link issued and the user's sessions revoked."), "success");
+      if (d.dev_link) setDevLinks({ reset_password: d.dev_link });
+      load();
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  const remove = async () => {
+    if (!deleteTarget) return;
+    setBusy("delete");
+    try { await del(`/api/staff/users/${deleteTarget.id}`); toast(l("حُذف المستخدم وأُخفيت بياناته الشخصية مع الاحتفاظ بتاريخ الاستماع والتحليلات مجهول الهوية. سجل التدقيق يبقى محفوظاً.", "User deleted and personal data removed while listening/analytics history stays anonymised. Audit history is retained."), "success"); setDeleteTarget(null); load(); } catch (e) { toast(errText(e, locale), "error"); setDeleteTarget(null); } finally { setBusy(null); }
+  };
+
+  const items = data?.items || [];
+  const roleLabels: Record<string, [string, string]> = { REGISTERED: ["مستمع مسجل", "Registered listener"], REVIEWER: ["مراجع", "Reviewer"], ADMIN: ["مدير", "Administrator"] };
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("المستخدمون والأدوار", "Users, roles & safeguards")} desc={l("أنشئ مستخدمين بأي دور، غيّر الأدوار، أصدر روابط إعادة تعيين كلمات المرور، واحذف المستخدمين مع ضوابط الحماية: لا حذف للذات، لا تغيير لدور الذات، لا حذف أو تخفيض لآخر مدير، ولا حذف لمستخدم يملك طلبات رفع أو تصحيحات.", "Create users with any role, change roles, issue password reset links and delete users under safeguards: no self-deletion, no self-role change, no deleting/demoting the last admin, and no deleting a user who owns upload or correction records.")} actions={<div className="flex flex-wrap gap-2"><select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }}><option value="">{l("كل الأدوار", "All roles")}</option><option value="REGISTERED">{l(...roleLabels.REGISTERED)}</option><option value="REVIEWER">{l(...roleLabels.REVIEWER)}</option><option value="ADMIN">{l(...roleLabels.ADMIN)}</option></select><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالاسم أو البريد…", "Search name or email…")} /></div><Button onClick={() => open({ mode: "create" })} icon={<UserPlus size={16} />}>{l("مستخدم جديد", "New user")}</Button></div>} />
+      <DevLinksPanel links={devLinks} onClose={() => setDevLinks(null)} />
+      {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مستخدمون مطابقون", "No matching users")} /> : (
+        <div className="panel overflow-x-auto">
+          <table className="table-base min-w-[1000px]">
+            <thead><tr><th>{l("المستخدم", "User")}</th><th>{l("الدور", "Role")}</th><th>{l("اللغة", "Locale")}</th><th>{l("البريد", "Email")}</th><th>{l("الملكية", "Ownership")}</th><th>{l("أُنشئ", "Created")}</th><th className="text-end">{l("إجراءات", "Actions")}</th></tr></thead>
+            <tbody>
+              {items.map((u: any) => (
+                <tr key={u.id} className="hover:bg-surface2/40">
+                  <td><div className="flex items-center gap-2.5"><span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand to-brand2 text-[11px] font-bold text-white dark:text-[#041817]">{initialsOf(u.name || u.email)}</span><div><div className="font-bold">{u.name || "—"}{u.is_self && <span className="ms-1.5 rounded-full bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold">{l("أنت", "You")}</span>}</div><div className="text-[11px] text-muted ltr">{u.email}</div></div></div></td>
+                  <td><Badge tone={u.role === "ADMIN" ? "gold" : u.role === "REVIEWER" ? "brand" : "muted"}>{l(...(roleLabels[u.role] || [u.role, u.role]))}</Badge></td>
+                  <td className="text-xs">{u.locale === "ar" ? "العربية" : "English"}</td>
+                  <td>{u.email_verified ? <Badge tone="success">{l("مؤكد", "Verified")}</Badge> : <Badge tone="danger">{l("غير مؤكد", "Unverified")}</Badge>}<div className="mt-1 text-[10px] text-muted">{u.has_password ? l("كلمة مرور", "Password") : l("بدون كلمة مرور", "No password")}{u.google_linked ? " • Google" : ""}</div></td>
+                  <td className="text-xs">{l(`${num(u.uploads_count, locale)} رفع • ${num(u.corrections_count, locale)} تصحيح`, `${u.uploads_count} uploads • ${u.corrections_count} corrections`)}</td>
+                  <td className="whitespace-nowrap text-xs">{formatDateTime(u.created_at, locale)}</td>
+                  <td className="text-end"><div className="flex flex-wrap justify-end gap-1"><button type="button" className="btn-icon h-8 w-8" onClick={() => open({ mode: "edit", user: u })} title={t("edit")} aria-label={t("edit")}><Edit3 size={14} /></button><button type="button" className="btn-icon h-8 w-8" onClick={() => resetPassword(u)} disabled={busy === `reset-${u.id}`} title={l("إصدار رابط إعادة تعيين كلمة المرور", "Issue password reset link")} aria-label={l("إعادة تعيين كلمة المرور", "Reset password")}>{busy === `reset-${u.id}` ? <Spinner size={13} /> : <KeyRound size={14} />}</button><button type="button" className="btn-icon h-8 w-8 hover:border-danger/50 hover:text-danger" onClick={() => setDeleteTarget(u)} disabled={!u.deletable} title={!u.deletable ? l("محظور: حساب ذاتي أو آخر مدير أو يملك سجلات", "Blocked: self, last admin or owns records") : t("delete")} aria-label={t("delete")}><Trash2 size={14} /></button></div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && data.pages > 1 && <div className="flex items-center justify-center gap-2"><Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t("previous")}</Button><span className="text-xs text-muted">{num(page, locale)} / {num(data.pages, locale)}</span><Button size="sm" variant="secondary" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)}>{t("next")}</Button></div>}
+
+      <Modal open={!!modal} onClose={() => setModal(null)} title={modal?.mode === "create" ? l("مستخدم جديد", "New user") : l(`تعديل ${modal?.user?.email}`, `Edit ${modal?.user?.email}`)} size="md" footer={<><Button variant="secondary" onClick={() => setModal(null)}>{t("cancel")}</Button><Button onClick={save} loading={busy === "save"} icon={<Save size={16} />}>{modal?.mode === "create" ? l("إنشاء وإرسال الدعوة", "Create & send invite") : t("save")}</Button></>}>
+        <div className="space-y-4">
+          <ErrorBanner message={error} />
+          {modal?.mode === "create" && <Field label={l("البريد الإلكتروني", "Email")} required><input type="email" className="input ltr" dir="ltr" value={form.email || ""} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("الاسم", "Name")}><input className="input" value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={80} /></Field>
+            <Field label={l("الدور", "Role")} hint={modal?.mode === "edit" && modal.user.is_self ? l("لا يمكنك تغيير دورك بنفسك.", "You cannot change your own role.") : modal?.mode === "edit" && modal.user.role === "ADMIN" && (data?.admin_count || 0) <= 1 ? l("هذا آخر مدير؛ لا يمكن تخفيضه.", "This is the last admin and cannot be demoted.") : undefined}>
+              <select className="input" value={form.role || "REGISTERED"} disabled={modal?.mode === "edit" && modal.user.is_self} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                <option value="REGISTERED">{l(...roleLabels.REGISTERED)}</option>
+                <option value="REVIEWER">{l(...roleLabels.REVIEWER)}</option>
+                <option value="ADMIN">{l(...roleLabels.ADMIN)}</option>
+              </select>
+            </Field>
+            <Field label={l("اللغة المفضلة", "Preferred locale")}><select className="input" value={form.locale || "ar"} onChange={(e) => setForm({ ...form, locale: e.target.value })}><option value="ar">العربية</option><option value="en">English</option></select></Field>
+            {modal?.mode === "create" && <Field label={l("كلمة مرور مبدئية (اختياري)", "Initial password (optional)")} hint={l("اتركها فارغة لإرسال رابط تعيين كلمة المرور مع الدعوة (٨ أحرف على الأقل إذا أُدخلت).", "Leave empty to send a password setup link with the invite (min 8 chars if provided).")}><input type="password" className="input ltr" dir="ltr" value={form.password || ""} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" /></Field>}
+            {modal?.mode === "edit" && <Field label={l("رقم الجوال (اختياري)", "Phone (optional)")}><input className="input ltr" dir="ltr" value={form.phone || ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={24} /></Field>}
+          </div>
+          {modal?.mode === "edit" && form.role !== modal.user.role && <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("تغيير الدور سيُلغي جميع جلسات المستخدم فوراً (بما فيها جلسة لوحة الفريق) ليعيد الدخول بالصلاحيات الجديدة.", "Changing the role immediately revokes all of the user's sessions (including staff console) so they re-authenticate with the new privileges.")}</p>}
+        </div>
+      </Modal>
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={l("حذف المستخدم", "Delete user")} size="sm" footer={<><Button variant="secondary" onClick={() => setDeleteTarget(null)}>{t("cancel")}</Button><Button variant="danger" onClick={remove} loading={busy === "delete"} icon={<Trash2 size={15} />}>{l("حذف المستخدم", "Delete user")}</Button></>}>
+        <p className="text-sm leading-7 text-muted">{l(`سيُحذف حساب «${deleteTarget?.email}» وبياناته الشخصية (المفضلة، القوائم، التقييمات، الملاحظات، الإشعارات) نهائياً، وتبقى إحصاءات الاستماع والتحليلات وسجل التدقيق بشكل مجهول الهوية. لا يمكن حذف مستخدم يملك طلبات رفع أو تصحيحات.`, `The account “${deleteTarget?.email}” and personal data (favorites, playlists, ratings, notes, notifications) will be permanently deleted; listening/analytics history and audit entries remain anonymised. Users owning upload or correction records cannot be deleted.`)}</p>
+      </Modal>
+    </div>
+  );
+}
+function initialsOf(s: string): string {
+  const p = (s || "").trim().split(/\s+/).filter(Boolean);
+  return (p[0]?.[0] || "؟") + (p[1]?.[0] || "");
+}
+
+// ===========================================================================
+// Analytics & CSV export
+// ===========================================================================
+export function StaffAnalyticsPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    setLoading(true);
+    get(`/api/staff/analytics?days=${days}`).then(setData).catch((e) => toast(errText(e, locale), "error")).finally(() => setLoading(false));
+  }, [days, toast, locale]);
+  if (loading && !data) return <PageLoader />;
+  if (!data) return <EmptyState title={t("error_generic")} />;
+  const totals = data.totals || {};
+  const kpis = [
+    { label: l("إجمالي الأحداث", "Total events"), value: num(totals.events, locale), icon: Activity },
+    { label: l("زوار فريدون (مجهولون)", "Unique visitors (pseudonymous)"), value: num(totals.unique_visitors, locale), icon: Users },
+    { label: l("مستخدمون نشطون", "Active signed-in users"), value: num(totals.unique_users, locale), icon: UserCog },
+    { label: l("تشغيلات محسوبة (≥ ١٠ ثوانٍ)", "Counted plays (≥ 10s)"), value: num(totals.counted_plays, locale), icon: BarChart3 },
+    { label: l("ثواني استماع", "Listening seconds"), value: num(Math.round(totals.listening_seconds || 0), locale), icon: Activity },
+    { label: l("تسجيلات جديدة", "New signups"), value: num(totals.signups, locale), icon: UserPlus },
+    { label: l("طلبات رفع", "Upload requests"), value: num(totals.uploads, locale), icon: FileText },
+  ];
+  const eventLabels: Record<string, [string, string]> = { page_view: ["مشاهدة صفحة", "Page view"], play: ["تشغيل", "Play"], listen_complete: ["إكمال استماع", "Listen complete"], search: ["بحث", "Search"], favorite: ["إضافة للمفضلة", "Favorite"], playlist_add: ["إضافة لقائمة", "Playlist add"], download: ["طلب تنزيل", "Download"], verify: ["تحقق من ملف", "Verify"], upload_submit: ["إرسال رفع", "Upload submit"], feedback_submit: ["إرسال ملاحظة", "Feedback"], correction_submit: ["طلب تصحيح", "Correction"], share: ["مشاركة", "Share"], sign_in: ["دخول", "Sign in"], sign_up: ["تسجيل حساب", "Sign up"] };
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("التحليلات والتصدير", "Analytics & export")} desc={l("تحليلات مجمّعة من الطرف الأول: أحداث محلية فقط، بلا PII وبلا نصوص بحث خام. تُخزَّن بمعرّفات مستعارة وتُحذف تلقائياً وفق مدة الاحتفاظ.", "Aggregated first-party analytics: local events only, no PII and no raw search text. Stored under pseudonymous identifiers and purged automatically per the retention window.")} actions={<><Tabs tabs={[{ id: "7", label: l("٧ أيام", "7 days") }, { id: "30", label: l("٣٠ يوماً", "30 days") }, { id: "90", label: l("٩٠ يوماً", "90 days") }]} value={String(days)} onChange={(v) => setDays(Number(v))} /><a href={`/api/staff/analytics/export?days=${days}`} className="btn-secondary btn-sm" download><Download size={15} /> {l("تصدير CSV", "Export CSV")}</a></>} />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        {kpis.map((k) => (
+          <div key={k.label} className="panel p-4"><div className="flex items-center gap-2 text-gold"><k.icon size={16} /><span className="font-display text-2xl font-bold text-ink">{k.value}</span></div><div className="mt-1.5 text-[11px] leading-5 text-muted">{k.label}</div></div>
+        ))}
+      </div>
+      <div className="grid gap-5 xl:grid-cols-2">
+        <section className="panel p-5">
+          <h2 className="mb-3 font-display text-lg font-bold">{l("الأحداث اليومية", "Daily events")}</h2>
+          <div dir="ltr" className="h-[270px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={data.daily || []} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#3abeac" stopOpacity={0.5} /><stop offset="95%" stopColor="#3abeac" stopOpacity={0.02} /></linearGradient></defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
+                <XAxis dataKey="day" tick={{ fontSize: 10 }} stroke="currentColor" />
+                <YAxis tick={{ fontSize: 10 }} stroke="currentColor" allowDecimals={false} />
+                <Tooltip contentStyle={{ background: "rgb(var(--c-surface))", border: "1px solid rgb(var(--c-line))", borderRadius: 12, fontSize: 12, color: "rgb(var(--c-ink))" }} />
+                <Area type="monotone" dataKey="count" stroke="#e2b866" strokeWidth={2} fill="url(#ga)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+        <section className="panel p-5">
+          <h2 className="mb-3 font-display text-lg font-bold">{l("توزيع الأحداث", "Event breakdown")}</h2>
+          <div dir="ltr" className="h-[270px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={(data.events || []).map((e: any) => ({ ...e, label: locale === "ar" ? (eventLabels[e.name]?.[0] || e.name) : (eventLabels[e.name]?.[1] || e.name) }))} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
+                <XAxis dataKey="label" tick={{ fontSize: 9 }} stroke="currentColor" interval={0} angle={-22} textAnchor="end" height={58} />
+                <YAxis tick={{ fontSize: 10 }} stroke="currentColor" allowDecimals={false} />
+                <Tooltip contentStyle={{ background: "rgb(var(--c-surface))", border: "1px solid rgb(var(--c-line))", borderRadius: 12, fontSize: 12, color: "rgb(var(--c-ink))" }} />
+                <Bar dataKey="count" fill="#3abeac" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+        <section className="panel p-5">
+          <h2 className="mb-3 font-display text-lg font-bold">{l("أكثر الصفحات زيارة", "Top pages")}</h2>
+          <div className="space-y-1.5">
+            {(data.top_pages || []).map((p: any) => {
+              const max = Math.max(1, ...(data.top_pages || []).map((x: any) => x.count));
+              return (
+                <div key={p.path} className="flex items-center gap-3 text-xs">
+                  <span className="w-56 truncate font-mono text-[11px] text-ink/80 ltr" title={p.path}>{p.path || "/"}</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface2"><div className="h-full rounded-full bg-gold" style={{ width: `${(p.count / max) * 100}%` }} /></div>
+                  <span className="w-12 text-end font-bold">{num(p.count, locale)}</span>
+                </div>
+              );
+            })}
+            {!(data.top_pages || []).length && <p className="text-sm text-muted">{l("لا توجد بيانات صفحات بعد.", "No page data yet.")}</p>}
+          </div>
+        </section>
+        <section className="panel p-5">
+          <h2 className="mb-3 font-display text-lg font-bold">{l("أكثر التسجيلات تفاعلاً", "Top recordings by events")}</h2>
+          {(data.top_tracks || []).length ? (
+            <div className="space-y-2">
+              {data.top_tracks.map((tr: any) => (
+                <div key={tr.id} className="flex items-center gap-3 rounded-2xl border border-line/70 px-3 py-2 text-xs">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/12 font-bold text-brand">{num(tr.events, locale)}</span>
+                  <Link to={`/${locale}/staff/tracks?edit=${tr.id}`} className="min-w-0 flex-1 truncate font-semibold hover:text-brand">{tr.title}</Link>
+                  <span className="shrink-0 text-muted">{num(tr.play_count || 0, locale)} {l("تشغيل", "plays")}</span>
+                </div>
+              ))}
+            </div>
+          ) : <p className="text-sm text-muted">{l("لا توجد تفاعلات مسجلة بعد.", "No tracked interactions yet.")}</p>}
+        </section>
+      </div>
+      <p className="text-[11px] leading-6 text-muted">{l(`مدة الاحتفاظ بالتحليلات: ${num(data.retention?.analytics_days || 90, locale)} يوماً • الأخطاء: ${num(data.retention?.errors_days || 90, locale)} يوماً • التدقيق: ${num(data.retention?.audit_days || 730, locale)} يوماً.`, `Retention — analytics: ${data.retention?.analytics_days || 90} days • errors: ${data.retention?.errors_days || 90} days • audit: ${data.retention?.audit_days || 730} days.`)}</p>
+    </div>
+  );
+}
+
+// ===========================================================================
+// Error reports
+// ===========================================================================
+export function StaffErrorsPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [status, setStatus] = useState("open");
+  const [surface, setSurface] = useState("");
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setData(await get(`/api/staff/errors?status=${status}&surface=${surface}&page=${page}&per_page=20`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [status, surface, page, toast, locale]);
+  useEffect(() => { load(); }, [load]);
+  const resolve = async (e: any) => {
+    setBusy(`r-${e.id}`);
+    try { await post(`/api/staff/errors/${e.id}/resolve`, {}); toast(l("عُلّم التقرير كمحلول.", "Error report marked as resolved."), "success"); load(); } catch (err) { toast(errText(err, locale), "error"); } finally { setBusy(null); }
+  };
+  const remove = async (e: any) => {
+    if (!window.confirm(l("حذف مجموعة الأخطاء هذه نهائياً؟", "Permanently delete this error group?"))) return;
+    setBusy(`d-${e.id}`);
+    try { await del(`/api/staff/errors/${e.id}`); toast(l("حُذفت مجموعة الأخطاء.", "Error group deleted."), "success"); load(); } catch (err) { toast(errText(err, locale), "error"); } finally { setBusy(null); }
+  };
+  const counts = data?.counts || {};
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("تقارير الأخطاء", "Error reports")} desc={l("أخطاء الخادم (٥٠٠) وتقارير الواجهة مجمّعة ببصمة مشتركة ومُنقّاة من البيانات الشخصية. عالج المجموعات أو احذفها؛ تُحذف تلقائياً بعد مدة الاحتفاظ.", "Server errors (500) and frontend reports grouped by a shared fingerprint and scrubbed of PII. Resolve or delete groups; they are purged automatically after the retention window.")} actions={<select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={surface} onChange={(e) => { setSurface(e.target.value); setPage(1); }}><option value="">{l("كل الأسطح", "All surfaces")}</option><option value="public">{l("الموقع العام", "Public")}</option><option value="staff">{l("لوحة الفريق", "Staff")}</option></select>} />
+      <Tabs tabs={[{ id: "open", label: l("مفتوحة", "Open"), count: counts.open || 0 }, { id: "resolved", label: l("محلولة", "Resolved"), count: counts.resolved || 0 }, { id: "all", label: t("all") }]} value={status} onChange={(v) => { setStatus(v); setPage(1); }} />
+      {loading && !data ? <PageLoader /> : !(data?.items || []).length ? <EmptyState icon={<CheckCircle2 size={28} />} title={l("لا توجد أخطاء مطابقة", "No matching errors")} description={l("سجل الأخطاء نظيف ضمن عوامل التصفية الحالية.", "The error log is clean for the current filters.")} /> : (
+        <div className="space-y-3">
+          {data.items.map((e: any) => (
+            <article key={e.id} className={cn("panel p-4", !e.resolved_at && "border-danger/30")}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={e.resolved_at ? "success" : "danger"}>{e.resolved_at ? l("محلول", "Resolved") : l("مفتوح", "Open")}</Badge>
+                    <Badge tone={e.surface === "staff" ? "gold" : "brand"}>{e.surface === "staff" ? l("لوحة الفريق", "Staff") : l("الموقع العام", "Public")}</Badge>
+                    <span className="font-mono text-xs font-bold text-ink/85 ltr">{e.error_type}</span>
+                    <span className="rounded-full bg-surface2 px-2 py-0.5 text-[10px] font-bold text-muted">×{num(e.count, locale)}</span>
+                    <span className="font-mono text-[10px] text-muted ltr">{e.route}</span>
+                  </div>
+                  <p className="mt-2 break-words text-sm font-semibold leading-7 text-ink/90">{e.message}</p>
+                  <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-muted"><span>{l("أول ظهور", "First seen")}: {formatDateTime(e.first_seen, locale)}</span><span>{l("آخر ظهور", "Last seen")}: {formatDateTime(e.last_seen, locale)} ({timeAgo(e.last_seen, locale)})</span><span className="font-mono ltr">{e.fingerprint}</span></div>
+                </div>
+                <div className="flex shrink-0 gap-1.5">
+                  {!e.resolved_at && <Button size="sm" variant="secondary" onClick={() => resolve(e)} loading={busy === `r-${e.id}`} icon={<CheckCircle2 size={14} />}>{l("حل", "Resolve")}</Button>}
+                  <button type="button" className="btn-icon h-9 w-9 hover:border-danger/50 hover:text-danger" onClick={() => remove(e)} disabled={busy === `d-${e.id}`} title={t("delete")} aria-label={t("delete")}><Trash2 size={15} /></button>
+                </div>
+              </div>
+              {e.stack && <details className="mt-2.5 rounded-2xl bg-surface2/60 p-3"><summary className="cursor-pointer text-xs font-bold text-muted">{l("التتبع المختصر (منقّى)", "Bounded stack trace (scrubbed)")}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-5 text-muted ltr" dir="ltr">{e.stack}</pre></details>}
+            </article>
+          ))}
+          {data.pages > 1 && <div className="flex items-center justify-center gap-2"><Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t("previous")}</Button><span className="text-xs text-muted">{num(page, locale)} / {num(data.pages, locale)}</span><Button size="sm" variant="secondary" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)}>{t("next")}</Button></div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ===========================================================================
+// Audit trail
+// ===========================================================================
+export function StaffAuditPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [actor, setActor] = useState("");
+  const [action, setAction] = useState("");
+  const [entityType, setEntityType] = useState("");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setData(await get(`/api/staff/audit?actor=${encodeURIComponent(actor.trim())}&action=${encodeURIComponent(action.trim())}&entity_type=${encodeURIComponent(entityType)}&q=${encodeURIComponent(q.trim())}&page=${page}&per_page=50`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [actor, action, entityType, q, page, toast, locale]);
+  useEffect(() => {
+    const tm = window.setTimeout(load, 300);
+    return () => window.clearTimeout(tm);
+  }, [load]);
+  const items = data?.items || [];
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("سجل التدقيق", "Staff audit trail")} desc={l("كل إجراء فريق يُسجَّل مع الفاعل ودوره والإجراء والكيان والقيم قبل/بعد (مع تنقيح الأسرار والملفات). يبقى السجل بعد حذف الفاعل، وتُطبَّق عليه مدة الاحتفاظ القابلة للضبط.", "Every staff action is recorded with actor, role, action, entity and redacted before/after values (secrets and file contents are scrubbed). Entries survive actor deletion and follow the configurable retention window.")} />
+      <div className="panel flex flex-wrap items-end gap-2.5 p-3.5">
+        <label className="min-w-[150px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("الفاعل (اسم/معرّف/دور)", "Actor (label/id/role)")}</span><input className="input h-9 py-1.5 text-sm" value={actor} onChange={(e) => { setActor(e.target.value); setPage(1); }} placeholder="ADMIN أو بريد…" /></label>
+        <label className="min-w-[150px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("الإجراء", "Action")}</span><input className="input h-9 py-1.5 text-sm ltr" dir="ltr" value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }} placeholder="track.metadata_edit" list="audit-actions" /><datalist id="audit-actions">{(data?.action_prefixes || []).map((p: string) => <option key={p} value={p + "."} />)}</datalist></label>
+        <label className="min-w-[130px]"><span className="mb-1 block text-[10px] font-bold text-muted">{l("نوع الكيان", "Entity type")}</span><select className="input h-9 py-1.5 text-sm" value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(1); }}><option value="">{l("الكل", "All")}</option>{["track", "upload", "correction", "user", "performer", "place", "location_category", "genre", "curated_section", "feedback", "settings", "search", "recommendations", "hadith_corpus", "hadith_entry", "lyrics", "catalog"].map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label className="min-w-[160px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("بحث في الملخص/المعرّف", "Search summary/entity id")}</span><input className="input h-9 py-1.5 text-sm" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></label>
+        <Button size="sm" variant="secondary" className="h-9" onClick={load} icon={<RefreshCw size={14} />}>{l("تحديث", "Refresh")}</Button>
+      </div>
+      {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<ShieldCheck size={28} />} title={l("لا توجد سجلات مطابقة", "No matching audit entries")} /> : (
+        <div className="panel overflow-x-auto">
+          <table className="table-base min-w-[980px]">
+            <thead><tr><th>{l("الوقت", "Time")}</th><th>{l("الفاعل", "Actor")}</th><th>{l("الإجراء", "Action")}</th><th>{l("الكيان", "Entity")}</th><th>{l("الملخص", "Summary")}</th><th className="w-8" /></tr></thead>
+            <tbody>
+              {items.map((a: any) => (
+                <React.Fragment key={a.id}>
+                  <tr className="cursor-pointer hover:bg-surface2/40" onClick={() => setExpanded((prev) => { const n = new Set(prev); n.has(a.id) ? n.delete(a.id) : n.add(a.id); return n; })}>
+                    <td className="whitespace-nowrap text-xs">{formatDateTime(a.created_at, locale)}<div className="text-[10px] text-muted">{timeAgo(a.created_at, locale)}</div></td>
+                    <td className="text-xs"><div className="font-semibold">{a.actor_label}</div><div className="text-[10px] text-muted">{a.actor_role}{a.actor_id ? ` • ${a.actor_id}` : l(" • حساب محذوف", " • deleted account")}</div></td>
+                    <td><span className="rounded-full bg-brand/10 px-2 py-0.5 font-mono text-[10px] text-brand ltr">{a.action}</span></td>
+                    <td className="text-xs">{a.entity_type ? <><span className="font-semibold">{a.entity_type}</span>{a.entity_id && <div className="font-mono text-[10px] text-muted ltr">{a.entity_id}</div>}</> : "—"}</td>
+                    <td className="text-xs leading-6 text-ink/80">{a.summary}</td>
+                    <td className="text-center text-muted">{expanded.has(a.id) ? <ArrowUp size={14} /> : <ArrowDown size={14} />}</td>
+                  </tr>
+                  {expanded.has(a.id) && (
+                    <tr>
+                      <td colSpan={6} className="bg-surface2/40">
+                        <div className="grid gap-3 p-2 md:grid-cols-2">
+                          <div><div className="mb-1 text-[11px] font-bold text-muted">{l("القيم قبل", "Before")}</div><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-surface p-3 font-mono text-[10px] leading-5 ltr" dir="ltr">{a.before ? prettyJson(a.before) : "—"}</pre></div>
+                          <div><div className="mb-1 text-[11px] font-bold text-muted">{l("القيم بعد", "After")}</div><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-surface p-3 font-mono text-[10px] leading-5 ltr" dir="ltr">{a.after ? prettyJson(a.after) : "—"}</pre></div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && data.pages > 1 && <div className="flex items-center justify-center gap-2"><Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t("previous")}</Button><span className="text-xs text-muted">{l(`صفحة ${num(page, locale)} من ${num(data.pages, locale)} • ${num(data.total, locale)} سجلاً`, `Page ${page} of ${data.pages} • ${data.total} entries`)}</span><Button size="sm" variant="secondary" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)}>{t("next")}</Button></div>}
+    </div>
+  );
+}
+
+// ===========================================================================
+// Recommendation controls
+// ===========================================================================
+export function StaffRecommendationsPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [data, setData] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sources, setSources] = useState({ co_listening: true, content: true, trending: true });
+  const [ttl, setTtl] = useState("6");
+  const [windowDays, setWindowDays] = useState("14");
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const d = await get("/api/staff/recommendations");
+      setData(d);
+      setSources({ co_listening: !!d.sources.co_listening, content: !!d.sources.content, trending: !!d.sources.trending });
+      setTtl(String(d.sources.recs_ttl_hours));
+      setWindowDays(String(d.sources.trending_window_days));
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [toast, locale]);
+  useEffect(() => { load(); }, [load]);
+  const saveSettings = async () => {
+    setBusy("save");
+    try {
+      const d = await patch("/api/staff/recommendations/settings", { ...sources, recs_ttl_hours: Number(ttl), trending_window_days: Number(windowDays) });
+      toast(l(`حُفظت الإعدادات وجُدولت إعادة بناء التوصيات (مهمة ${d.job_id}).`, `Settings saved and recommendation rebuild queued (job ${d.job_id}).`), "success");
+      load();
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  const rebuildRecs = async () => {
+    setBusy("rebuild");
+    try { const d = await post("/api/staff/recommendations/rebuild", {}); toast(l(`أُضيفت إعادة البناء إلى قائمة المهام (${d.job_id}).`, `Rebuild queued (job ${d.job_id}).`), "success"); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  const rebuildTrending = async () => {
+    setBusy("trending");
+    try { const d = await post("/api/staff/recommendations/trending/rebuild", {}); toast(l(`أُضيف إعادة حساب الرواج إلى المهام (${d.job_id}).`, `Trending recompute queued (job ${d.job_id}).`), "success"); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  if (loading && !data) return <PageLoader />;
+  if (!data) return <EmptyState title={t("error_generic")} />;
+  const st = data.stats || {};
+  const anySource = sources.co_listening || sources.content || sources.trending;
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("التوصيات والرواج", "Recommendations & trending")} desc={l("تحكم في مصادر التوصيات الهجينة (الاستماع المشترك، تشابه المحتوى، والرواج الاحتياطي)، ومدة صلاحية التخزين المؤقت، ونافذة الرواج المتلاشي، وأعد البناء يدوياً. تُستبعد التشغيلات الأخيرة وتُطبَّق حدود تنوع حسب التصنيف والمكان.", "Control hybrid recommendation sources (co-listening, content similarity, trending fallback), cache TTL and the decaying trending window, and rebuild manually. Recent plays are excluded and diversity caps apply by genre and place.")} />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <section className="panel p-5">
+          <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><Sparkles size={18} className="text-gold" /> {l("عناصر التحكم بالمصادر", "Source controls")}</h2>
+          <div className="space-y-3">
+            {[
+              { key: "co_listening" as const, ar: "الاستماع المشترك", en: "Co-listening", dAr: "تسجيلات سمعها مستمعون شاركوا المستخدم تسجيلات أعجبه", dEn: "Tracks heard by listeners who share the user's played tracks" },
+              { key: "content" as const, ar: "تشابه المحتوى", en: "Content similarity", dAr: "تشابه التصنيف والمقامات والمؤدين مع ذوق المستخدم", dEn: "Similarity of genre, maqamat and performers to the user's taste" },
+              { key: "trending" as const, ar: "الرواج (احتياطي)", en: "Trending (fallback)", dAr: "الأعلى في درجة الاستماع المتلاشية لآخر ١٤ يوماً", dEn: "Top decaying listening score over the last 14 days" },
+            ].map((row) => (
+              <div key={row.key} className="flex items-start justify-between gap-3 rounded-2xl border border-line/70 bg-bg/35 px-3.5 py-3">
+                <div><div className="text-sm font-bold">{l(row.ar, row.en)}</div><div className="mt-0.5 text-[11px] leading-5 text-muted">{l(row.dAr, row.dEn)}</div></div>
+                <Toggle checked={sources[row.key]} onChange={(v) => setSources((prev) => ({ ...prev, [row.key]: v }))} label={row.en} />
+              </div>
+            ))}
+            {!anySource && <p className="rounded-xl bg-danger/10 px-3 py-2 text-xs text-danger">{l("يجب إبقاء مصدر واحد على الأقل مفعّلاً.", "At least one source must remain enabled.")}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={l("مدة صلاحية التوصيات (ساعات، 1–24)", "Recommendation TTL (hours, 1–24)")}><input type="number" min={1} max={24} className="input" value={ttl} onChange={(e) => setTtl(e.target.value)} /></Field>
+              <Field label={l("نافذة الرواج (أيام، 7–30)", "Trending window (days, 7–30)")}><input type="number" min={7} max={30} className="input" value={windowDays} onChange={(e) => setWindowDays(e.target.value)} /></Field>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={saveSettings} loading={busy === "save"} disabled={!anySource} icon={<Save size={16} />}>{l("حفظ وإعادة البناء", "Save & rebuild")}</Button>
+              <Button variant="secondary" onClick={rebuildRecs} loading={busy === "rebuild"} icon={<RefreshCw size={16} />}>{l("إعادة بناء التوصيات الآن", "Rebuild recommendations now")}</Button>
+              <Button variant="secondary" onClick={rebuildTrending} loading={busy === "trending"} icon={<Activity size={16} />}>{l("إعادة حساب الرواج", "Recompute trending")}</Button>
+            </div>
+          </div>
+        </section>
+        <section className="panel p-5">
+          <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><Database size={18} className="text-gold" /> {l("إحصاءات التخزين المؤقت", "Cache statistics")}</h2>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl bg-surface2/60 p-3.5"><div className="font-display text-2xl font-bold">{num(st.active_recommendations || 0, locale)}</div><div className="mt-0.5 text-[11px] text-muted">{l("توصية نشطة", "active recommendations")}</div></div>
+            <div className="rounded-2xl bg-surface2/60 p-3.5"><div className="font-display text-2xl font-bold">{num(st.profiles || 0, locale)}</div><div className="mt-0.5 text-[11px] text-muted">{l("ملف مستخدم + مجهول", "profiles (users + anonymous)")}</div></div>
+            <div className="rounded-2xl bg-surface2/60 p-3.5"><div className="font-display text-2xl font-bold">{num(st.expired_pending_rebuild || 0, locale)}</div><div className="mt-0.5 text-[11px] text-muted">{l("منتهية بانتظار إعادة البناء", "expired pending rebuild")}</div></div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {Object.entries(st.source_counts || {}).map(([k, v]: any) => <Badge key={k} tone="brand">{k}: {num(v, locale)}</Badge>)}
+            {!(Object.keys(st.source_counts || {}).length) && <span className="text-xs text-muted">{l("لا توصيات مخزنة بعد — شغّل إعادة البناء.", "No cached recommendations yet — run a rebuild.")}</span>}
+          </div>
+          <div className="mt-4 text-[11px] text-muted">{l("آخر إعادة حساب للرواج", "Trending last rebuilt")}: {st.trending_last_rebuilt_at ? formatDateTime(st.trending_last_rebuilt_at, locale) : "—"} • {l("مدة الصلاحية", "TTL")}: {num(st.ttl_hours || 6, locale)} {l("ساعات", "hours")}</div>
+          <h3 className="mb-2 mt-4 text-sm font-bold">{l("أعلى التسجيلات في الرواج الحالي", "Top tracks by current trending score")}</h3>
+          <div className="space-y-1.5">
+            {(data.top_trending || []).map((tr: any, i: number) => (
+              <div key={tr.id} className="flex items-center gap-2.5 rounded-xl border border-line/60 bg-bg/30 px-3 py-2 text-xs">
+                <span className="grid h-6 w-6 place-items-center rounded-lg bg-gold/15 font-bold text-gold">{num(i + 1, locale)}</span>
+                <span className="min-w-0 flex-1 truncate font-semibold">{tr.title}</span>
+                <span className="shrink-0 text-muted">{l("درجة", "score")} {num(Math.round((tr.trending_score || 0) * 100) / 100, locale)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+      <section className="panel overflow-x-auto p-0">
+        <div className="border-b border-line/70 px-5 py-3.5 font-display text-lg font-bold">{l("سجل عمليات إعادة البناء", "Rebuild runs")}</div>
+        <table className="table-base min-w-[760px]">
+          <thead><tr><th>#</th><th>{l("الحالة", "Status")}</th><th>{l("بدأت", "Started")}</th><th>{l("انتهت", "Finished")}</th><th>{l("المستخدمون", "Users")}</th><th>{l("العناصر", "Items")}</th><th>{l("التفاصيل", "Detail")}</th></tr></thead>
+          <tbody>
+            {(data.runs || []).map((r: any) => (
+              <tr key={r.id}><td className="text-xs">{r.id}</td><td><Badge tone={r.status === "DONE" ? "success" : r.status === "FAILED" ? "danger" : "gold"}>{r.status}</Badge></td><td className="text-xs">{formatDateTime(r.started_at, locale)}</td><td className="text-xs">{r.finished_at ? formatDateTime(r.finished_at, locale) : "—"}</td><td className="text-xs">{num(r.users_count || 0, locale)}</td><td className="text-xs">{num(r.items_count || 0, locale)}</td><td className="max-w-[260px] truncate font-mono text-[10px] text-muted ltr" title={JSON.stringify(r.detail)}>{r.detail ? JSON.stringify(r.detail) : "—"}</td></tr>
+            ))}
+            {!(data.runs || []).length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا عمليات إعادة بناء بعد.", "No rebuild runs yet.")}</td></tr>}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}
+
+// ===========================================================================
+// Hadith reference corpora
+// ===========================================================================
+export function StaffHadithAdminPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [corpora, setCorpora] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [entries, setEntries] = useState<any | null>(null);
+  const [entriesLoading, setEntriesLoading] = useState(false);
+  const [eq, setEq] = useState("");
+  const [epage, setEpage] = useState(1);
+  const [corpusModal, setCorpusModal] = useState<any | null | "new">(null);
+  const [cform, setCform] = useState<any>({});
+  const [entryModal, setEntryModal] = useState<any | null | "new">(null);
+  const [eform, setEform] = useState<any>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const eqTimer = useRef<number | null>(null);
+
+  const loadCorpora = useCallback(async (selectId?: string) => {
+    try {
+      const d = await get("/api/staff/hadith/corpora");
+      setCorpora(d.items || []);
+      setSelected((prev) => selectId || prev || d.items?.[0]?.id || null);
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [toast, locale]);
+  useEffect(() => { loadCorpora(); }, [loadCorpora]);
+
+  const loadEntries = useCallback(async () => {
+    if (!selected) { setEntries(null); return; }
+    setEntriesLoading(true);
+    try { setEntries(await get(`/api/staff/hadith/corpora/${selected}/entries?q=${encodeURIComponent(eq.trim())}&page=${epage}&per_page=25`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setEntriesLoading(false); }
+  }, [selected, eq, epage, toast, locale]);
+  useEffect(() => {
+    const tm = window.setTimeout(loadEntries, 250);
+    return () => window.clearTimeout(tm);
+  }, [loadEntries]);
+
+  const openCorpus = (c: any | "new") => {
+    setError(null); setCorpusModal(c);
+    if (c === "new") setCform({ name_ar: "", name_en: "", description_ar: "", description_en: "", source_url: "", enabled: true });
+    else setCform({ name_ar: c.name_ar, name_en: c.name_en, description_ar: c.description_ar, description_en: c.description_en, source_url: c.source_url, enabled: c.enabled });
+  };
+  const saveCorpus = async () => {
+    setError(null);
+    if (!String(cform.name_ar || "").trim()) return setError(l("اسم المجموعة بالعربية مطلوب.", "Arabic corpus name is required."));
+    setBusy("corpus");
+    try {
+      if (corpusModal === "new") { const d = await post("/api/staff/hadith/corpora", cform); toast(l("أُنشئت مجموعة الحديث.", "Hadith corpus created."), "success"); await loadCorpora(d.corpus.id); }
+      else { await patch(`/api/staff/hadith/corpora/${(corpusModal as any).id}`, cform); toast(l("حُدّثت المجموعة.", "Corpus updated."), "success"); await loadCorpora(); loadEntries(); }
+      setCorpusModal(null);
+    } catch (e) { setError(errText(e, locale)); } finally { setBusy(null); }
+  };
+  const deleteCorpus = async (c: any) => {
+    if (!window.confirm(l(`حذف مجموعة «${c.name_ar}» وجميع مدخلاتها (${num(c.entry_count, locale)})؟ لن تتأثر التسجيلات المنشورة لكن محاذاة الكلمات المستقبلية لن تجد هذا المرجع.`, `Delete corpus “${c.name_ar}” and all ${c.entry_count} entries? Published tracks remain, but future lyrics alignment will not find this reference.`))) return;
+    setBusy("delc");
+    try { await del(`/api/staff/hadith/corpora/${c.id}`); toast(l("حُذفت المجموعة ومدخلاتها.", "Corpus and entries deleted."), "success"); if (selected === c.id) setSelected(null); loadCorpora(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  const openEntry = (e: any | "new") => {
+    setError(null); setEntryModal(e);
+    if (e === "new") setEform({ book_ar: "", book_en: "", chapter_ar: "", chapter_en: "", number: "", text_ar: "", reference: "" });
+    else setEform({ book_ar: e.book_ar, book_en: e.book_en || "", chapter_ar: e.chapter_ar, chapter_en: e.chapter_en || "", number: String(e.number), text_ar: e.text_ar, reference: e.reference || "" });
+  };
+  const saveEntry = async () => {
+    setError(null);
+    if (!String(eform.book_ar || "").trim() || !String(eform.chapter_ar || "").trim() || !String(eform.text_ar || "").trim() || !String(eform.number || "").trim()) return setError(l("الكتاب والباب ورقم الحديث والنص حقول مطلوبة.", "Book, chapter, hadith number and text are required."));
+    setBusy("entry");
+    try {
+      if (entryModal === "new") await post(`/api/staff/hadith/corpora/${selected}/entries`, eform);
+      else await patch(`/api/staff/hadith/entries/${(entryModal as any).id}`, eform);
+      toast(l("حُفظ مدخل الحديث.", "Hadith entry saved."), "success");
+      setEntryModal(null); loadEntries(); loadCorpora();
+    } catch (e) { setError(errText(e, locale)); } finally { setBusy(null); }
+  };
+  const deleteEntry = async (e: any) => {
+    if (!window.confirm(l(`حذف الحديث رقم ${num(e.number, locale)} (${e.book_ar} / ${e.chapter_ar})؟`, `Delete hadith ${e.number} (${e.book_ar} / ${e.chapter_ar})?`))) return;
+    setBusy("dele");
+    try { await del(`/api/staff/hadith/entries/${e.id}`); toast(l("حُذف المدخل.", "Entry deleted."), "success"); loadEntries(); loadCorpora(); } catch (err) { toast(errText(err, locale), "error"); } finally { setBusy(null); }
+  };
+
+  if (loading && !corpora.length) return <PageLoader />;
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("مراجع الحديث (المجموعات والمدخلات)", "Hadith reference corpora")} desc={l("تستخدم محاذاة الكلمات المسودات النصية من المجموعات المفعّلة: يُطابق كتاب الحديث في حقل الرواية/المرجع مع أسماء الفصول والأرقام في العنوان الفرعي. عند غياب أي مرجع مفعّل فقط يتراجع النظام إلى النسخ الصوتي الخام لتسجيلات الحديث.", "Lyrics alignment uses textual entries from enabled corpora: the Hadith book in the conductor/reference field is matched against chapter names and numbers in the subtitle/reference field. Only when no enabled reference exists does the system fall back to raw transcription for Hadith tracks.")} actions={<Button onClick={() => openCorpus("new")} icon={<Plus size={16} />}>{l("مجموعة جديدة", "New corpus")}</Button>} />
+      <div className="grid gap-5 xl:grid-cols-[380px_minmax(0,1fr)]">
+        <div className="space-y-3">
+          {!corpora.length ? <EmptyState icon={<BookMarked size={26} />} title={l("لا توجد مجموعات حديث", "No Hadith corpora")} description={l("أنشئ مجموعة وأضف إليها الكتب والفصول والأحاديث.", "Create a corpus and add books, chapters and hadiths.")} /> : corpora.map((c: any) => (
+            <article key={c.id} className={cn("panel cursor-pointer p-4 transition", selected === c.id ? "border-gold/60 ring-1 ring-gold/25" : "hover:border-gold/40")} onClick={() => { setSelected(c.id); setEpage(1); setEq(""); }}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5"><h3 className="font-display text-lg font-bold">{c.name_ar}</h3><Badge tone={c.enabled ? "success" : "muted"}>{c.enabled ? l("مفعّلة", "Enabled") : l("معطّلة", "Disabled")}</Badge></div>
+                  {c.name_en && <div className="text-[11px] text-muted ltr">{c.name_en}</div>}
+                  <p className="mt-1.5 line-clamp-2 text-xs leading-6 text-muted">{c.description_ar}</p>
+                  <div className="mt-2 text-[11px] font-semibold text-gold">{l(`${num(c.entry_count, locale)} حديثاً`, `${c.entry_count} entries`)}{c.source_url ? <span className="ms-2 font-normal text-muted ltr">— {c.source_url}</span> : null}</div>
+                </div>
+                <div className="flex shrink-0 gap-1" onClick={(e) => e.stopPropagation()}>
+                  <button type="button" className="btn-icon h-8 w-8" onClick={() => openCorpus(c)} title={t("edit")} aria-label={t("edit")}><Edit3 size={14} /></button>
+                  <button type="button" className="btn-icon h-8 w-8 hover:border-danger/50 hover:text-danger" onClick={() => deleteCorpus(c)} title={t("delete")} aria-label={t("delete")}><Trash2 size={14} /></button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+        <div className="min-w-0">
+          {!selected ? <EmptyState icon={<BookMarked size={28} />} title={l("اختر مجموعة أو أنشئ واحدة", "Select or create a corpus")} /> : (
+            <section className="panel overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 p-4">
+                <div><h2 className="font-display text-lg font-bold">{l("مدخلات المجموعة", "Corpus entries")}</h2><p className="text-[11px] text-muted">{entries?.corpus?.name_ar}</p></div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative"><Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={eq} onChange={(e) => { setEq(e.target.value); setEpage(1); }} className="input h-9 rounded-full ps-8 text-xs" placeholder={l("ابحث في الكتاب/الباب/النص/الرقم…", "Search book/chapter/text/number…")} /></div>
+                  <Button size="sm" onClick={() => openEntry("new")} icon={<Plus size={14} />}>{l("حديث جديد", "New entry")}</Button>
+                </div>
+              </div>
+              {entriesLoading && !entries ? <div className="grid place-items-center py-12"><Spinner /></div> : !(entries?.items || []).length ? (
+                <div className="p-8 text-center text-sm text-muted">{l("لا مدخلات بعد في هذه المجموعة. أضف الكتب والفصول والأحاديث لتستخدمها محاذاة الكلمات.", "No entries in this corpus yet. Add books, chapters and hadiths for lyrics alignment.")}</div>
+              ) : (
+                <div className="divide-y divide-line/60">
+                  {entries.items.map((e: any) => (
+                    <article key={e.id} className="p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <Badge tone="brand">{e.book_ar}</Badge><Badge tone="gold">{e.chapter_ar}</Badge><Badge tone="muted">{l("حديث", "Hadith")} {num(e.number, locale)}</Badge>
+                            {e.reference && <span className="text-[11px] text-muted">{e.reference}</span>}
+                          </div>
+                          <p className="mt-2 text-[15px] leading-9 text-ink/90" dir="rtl">{e.text_ar}</p>
+                        </div>
+                        <div className="flex shrink-0 gap-1">
+                          <button type="button" className="btn-icon h-8 w-8" onClick={() => openEntry(e)} title={t("edit")} aria-label={t("edit")}><Edit3 size={14} /></button>
+                          <button type="button" className="btn-icon h-8 w-8 hover:border-danger/50 hover:text-danger" onClick={() => deleteEntry(e)} disabled={busy === "dele"} title={t("delete")} aria-label={t("delete")}><Trash2 size={14} /></button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+              {entries && entries.pages > 1 && <div className="flex items-center justify-center gap-2 border-t border-line/70 p-3"><Button size="sm" variant="secondary" disabled={epage <= 1} onClick={() => setEpage((p) => p - 1)}>{t("previous")}</Button><span className="text-xs text-muted">{num(epage, locale)} / {num(entries.pages, locale)}</span><Button size="sm" variant="secondary" disabled={epage >= entries.pages} onClick={() => setEpage((p) => p + 1)}>{t("next")}</Button></div>}
+            </section>
+          )}
+        </div>
+      </div>
+
+      <Modal open={!!corpusModal} onClose={() => setCorpusModal(null)} title={corpusModal === "new" ? l("مجموعة حديث جديدة", "New Hadith corpus") : l("تعديل المجموعة", "Edit corpus")} size="lg" footer={<><Button variant="secondary" onClick={() => setCorpusModal(null)}>{t("cancel")}</Button><Button onClick={saveCorpus} loading={busy === "corpus"} icon={<Save size={16} />}>{t("save")}</Button></>}>
+        <div className="space-y-4">
+          <ErrorBanner message={error} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("الاسم بالعربية", "Arabic name")} required><input className="input" value={cform.name_ar || ""} onChange={(e) => setCform({ ...cform, name_ar: e.target.value })} maxLength={160} /></Field>
+            <Field label={l("الاسم بالإنجليزية", "English name")}><input className="input ltr" dir="ltr" value={cform.name_en || ""} onChange={(e) => setCform({ ...cform, name_en: e.target.value })} maxLength={160} /></Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("الوصف بالعربية", "Arabic description")}><textarea className="input min-h-[76px]" value={cform.description_ar || ""} onChange={(e) => setCform({ ...cform, description_ar: e.target.value })} /></Field>
+            <Field label={l("الوصف بالإنجليزية", "English description")}><textarea className="input min-h-[76px] ltr" dir="ltr" value={cform.description_en || ""} onChange={(e) => setCform({ ...cform, description_en: e.target.value })} /></Field>
+          </div>
+          <Field label={l("رابط المصدر (اختياري)", "Source URL (optional)")}><input className="input ltr" dir="ltr" value={cform.source_url || ""} onChange={(e) => setCform({ ...cform, source_url: e.target.value })} placeholder="https://sunnah.com/…" /></Field>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-bg/35 px-3.5 py-3 text-sm font-semibold"><span>{l("المجموعة مفعّلة لمحاذاة الكلمات (المعطّلة تُتجاهل)", "Corpus enabled for lyrics alignment (disabled corpora are ignored)")}</span><Toggle checked={!!cform.enabled} onChange={(v) => setCform({ ...cform, enabled: v })} label="enabled" /></label>
+        </div>
+      </Modal>
+      <Modal open={!!entryModal} onClose={() => setEntryModal(null)} title={entryModal === "new" ? l("مدخل حديث جديد", "New Hadith entry") : l(`تعديل الحديث ${eform.number}`, `Edit hadith ${eform.number}`)} size="lg" footer={<><Button variant="secondary" onClick={() => setEntryModal(null)}>{t("cancel")}</Button><Button onClick={saveEntry} loading={busy === "entry"} icon={<Save size={16} />}>{t("save")}</Button></>}>
+        <div className="space-y-4">
+          <ErrorBanner message={error} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("الكتاب بالعربية", "Book (Arabic)")} required><input className="input" value={eform.book_ar || ""} onChange={(e) => setEform({ ...eform, book_ar: e.target.value })} maxLength={200} placeholder="كتاب الإيمان" /></Field>
+            <Field label={l("الكتاب بالإنجليزية", "Book (English)")}><input className="input ltr" dir="ltr" value={eform.book_en || ""} onChange={(e) => setEform({ ...eform, book_en: e.target.value })} maxLength={200} /></Field>
+            <Field label={l("الباب / الفصل بالعربية", "Chapter (Arabic)")} required><input className="input" value={eform.chapter_ar || ""} onChange={(e) => setEform({ ...eform, chapter_ar: e.target.value })} maxLength={200} placeholder="باب النصيحة" /></Field>
+            <Field label={l("الباب / الفصل بالإنجليزية", "Chapter (English)")}><input className="input ltr" dir="ltr" value={eform.chapter_en || ""} onChange={(e) => setEform({ ...eform, chapter_en: e.target.value })} maxLength={200} /></Field>
+            <Field label={l("رقم الحديث داخل الباب", "Hadith number in chapter")} required><input type="number" min={1} className="input ltr" dir="ltr" value={eform.number || ""} onChange={(e) => setEform({ ...eform, number: e.target.value })} /></Field>
+            <Field label={l("التخريج / المرجع (اختياري)", "Reference (optional)")}><input className="input" value={eform.reference || ""} onChange={(e) => setEform({ ...eform, reference: e.target.value })} maxLength={300} placeholder="صحيح مسلم 55" /></Field>
+          </div>
+          <Field label={l("نص الحديث بالعربية (يُستخدم في المحاذاة والمسودات)", "Hadith Arabic text (used for alignment & drafts)")} required><textarea className="input min-h-[160px] font-amiri text-xl leading-[2.1]" dir="rtl" value={eform.text_ar || ""} onChange={(e) => setEform({ ...eform, text_ar: e.target.value })} maxLength={8000} /></Field>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+// ===========================================================================
+// System settings
+// ===========================================================================
+export function StaffSettingsPage() {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [data, setData] = useState<any | null>(null);
+  const [vals, setVals] = useState<Record<string, any>>({});
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try { const d = await get("/api/staff/settings"); setData(d); setVals(d.values || {}); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [toast, locale]);
+  useEffect(() => { load(); }, [load]);
+  const set = (k: string, v: any) => setVals((prev) => ({ ...prev, [k]: v }));
+  const fields: { key: string; ar: string; en: string; descAr: string; descEn: string; type: "int" | "bool" }[] = [
+    { key: "analytics_retention_days", ar: "مدة الاحتفاظ بالتحليلات (أيام)", en: "Analytics retention (days)", descAr: "حذف أحداث التحليلات الأقدم تلقائياً.", descEn: "Automatically purge analytics events older than this.", type: "int" },
+    { key: "errors_retention_days", ar: "مدة الاحتفاظ بتقارير الأخطاء (أيام)", en: "Error reports retention (days)", descAr: "حذف مجموعات الأخطاء التي لم تتكرر خلال المدة.", descEn: "Purge error groups not seen within this window.", type: "int" },
+    { key: "audit_retention_days", ar: "مدة الاحتفاظ بسجل التدقيق (أيام)", en: "Audit trail retention (days)", descAr: "سجل التدقيق يبقى بعد حذف الفاعل حتى انقضاء المدة.", descEn: "Audit entries survive actor deletion until this retention expires.", type: "int" },
+    { key: "listening_retention_days", ar: "مدة الاحتفاظ بأحداث الاستماع (أيام)", en: "Listening events retention (days)", descAr: "تُستخدم للرواج والتوصيات ثم تُحذف.", descEn: "Used for trending and recommendations, then purged.", type: "int" },
+    { key: "download_copy_days", ar: "مدة الاحتفاظ بنسخ التنزيل (أيام)", en: "Download copy retention (days)", descAr: "حذف نسخ التنزيل الخاصة القديمة تلقائياً.", descEn: "Automatically remove old per-user download copies.", type: "int" },
+    { key: "download_ttl_minutes", ar: "صلاحية روابط التنزيل (دقائق)", en: "Download link TTL (minutes)", descAr: "مدة صلاحية الرابط الموقّع المؤقت للتنزيل.", descEn: "Lifetime of the time-limited signed download URL.", type: "int" },
+    { key: "recs_ttl_hours", ar: "مدة صلاحية التوصيات (ساعات)", en: "Recommendation TTL (hours)", descAr: "تنتهي التوصيات المخزنة بعدها وتُعاد بناؤها.", descEn: "Cached recommendations expire after this and are rebuilt.", type: "int" },
+    { key: "trending_window_days", ar: "نافذة الرواج المتلاشي (أيام)", en: "Decaying trending window (days)", descAr: "نصف عمر ٧ أيام داخل النافذة.", descEn: "Scores decay with a 7-day half-life inside this window.", type: "int" },
+    { key: "lyrics_auto_generate", ar: "توليد مسودة الكلمات تلقائياً بعد نجاح المعالجة", en: "Auto-generate lyrics draft after processing", descAr: "لا يُعتمد تلقائياً؛ يُنشئ مسودة فقط للمراجعة البشرية.", descEn: "Never auto-approved; creates a human-reviewed draft only.", type: "bool" },
+    { key: "rec_source_co_listening", ar: "مصدر التوصيات: الاستماع المشترك", en: "Recommendation source: co-listening", descAr: "استخدم إشارات المستمعين المشتركين.", descEn: "Use co-listening signals.", type: "bool" },
+    { key: "rec_source_content", ar: "مصدر التوصيات: تشابه المحتوى", en: "Recommendation source: content similarity", descAr: "استخدم التصنيف والمقامات والمؤدين.", descEn: "Use genre, maqamat and performer affinity.", type: "bool" },
+    { key: "rec_source_trending", ar: "مصدر التوصيات: الرواج", en: "Recommendation source: trending", descAr: "استخدم درجة الرواج المتلاشي كخيار احتياطي.", descEn: "Use decaying trending score as fallback.", type: "bool" },
+  ];
+  const save = async () => {
+    setBusy("save");
+    const payload: Record<string, any> = {};
+    for (const f of fields) {
+      if (f.type === "int") payload[f.key] = parseInt(String(vals[f.key]), 10);
+      else payload[f.key] = !!vals[f.key];
+    }
+    try { const d = await patch("/api/staff/settings", payload); setData(d.settings); setVals(d.settings.values); toast(l("حُفظت إعدادات النظام وسُجّلت في سجل التدقيق.", "System settings saved and audited."), "success"); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  const sweep = async () => {
+    setBusy("sweep");
+    try { const d = await post("/api/staff/maintenance/retention", {}); toast(l("نُفّذ تنظيف الاحتفاظ: " + Object.entries(d.counts || {}).map(([k, v]) => `${k}: ${v}`).join("، "), "Retention sweep: " + Object.entries(d.counts || {}).map(([k, v]) => `${k}: ${v}`).join(", ")), "success"); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  const drain = async () => {
+    setBusy("drain");
+    try { const d = await post("/api/staff/maintenance/outbox", {}); toast(l(`أُضيف إرسال صندوق الصادر إلى المهام (${d.job_id}).`, `Outbox delivery queued (job ${d.job_id}).`), "success"); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  if (loading && !data) return <PageLoader />;
+  if (!data) return <EmptyState title={t("error_generic")} />;
+  const sys = data.system || {};
+  const pk = sys.public_key || {};
+  const outbox = data.outbox || {};
+  return (
+    <div className="space-y-5">
+      <AdminHeader title={l("إعدادات النظام", "System settings")} desc={l("إعدادات تشغيلية شاملة: مدد الاحتفاظ للتحليلات والأخطاء والتدقيق والاستماع ونسخ التنزيل، وروابط التنزيل، ومصادر التوصيات، وتوليد الكلمات التلقائي. كل تغيير يُسجَّل في سجل التدقيق.", "Operational settings: retention for analytics, errors, audit, listening and download copies; download link TTL; recommendation sources; automatic lyrics drafting. Every change is recorded in the audit log.")} actions={<><Button variant="secondary" onClick={sweep} loading={busy === "sweep"} icon={<Trash2 size={15} />}>{l("تنفيذ تنظيف الاحتفاظ الآن", "Run retention sweep now")}</Button><Button variant="secondary" onClick={drain} loading={busy === "drain"} icon={<RefreshCw size={15} />}>{l("إرسال صندوق الصادر", "Drain notification outbox")}</Button><Button onClick={save} loading={busy === "save"} icon={<Save size={16} />}>{l("حفظ الإعدادات", "Save settings")}</Button></>} />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <section className="panel p-5">
+          <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><SettingsIcon size={18} className="text-gold" /> {l("الإعدادات القابلة للتغيير", "Configurable settings")}</h2>
+          <div className="space-y-3">
+            {fields.map((f) => (
+              <div key={f.key} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line/70 bg-bg/35 px-3.5 py-3">
+                <div className="min-w-0 flex-1"><div className="text-sm font-bold">{l(f.ar, f.en)}</div><div className="mt-0.5 text-[11px] leading-5 text-muted">{l(f.descAr, f.descEn)}</div><div className="mt-0.5 font-mono text-[10px] text-muted ltr">{f.key}</div></div>
+                {f.type === "bool" ? <Toggle checked={!!vals[f.key]} onChange={(v) => set(f.key, v)} label={f.en} /> : (
+                  <div className="flex items-center gap-1.5">
+                    <input type="number" min={data.rules?.[f.key]?.min} max={data.rules?.[f.key]?.max} value={vals[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} className="input h-9 w-24 rounded-xl px-3 py-1.5 text-sm font-bold" />
+                    <span className="text-[10px] text-muted ltr">{data.rules?.[f.key]?.min}–{data.rules?.[f.key]?.max}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+        <div className="space-y-5">
+          <section className="panel p-5">
+            <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><Database size={18} className="text-gold" /> {l("معلومات النظام (للقراءة فقط)", "Read-only system info")}</h2>
+            <dl className="space-y-2 text-xs">
+              {[
+                [l("البيئة", "Environment"), `${sys.env}${sys.production ? ` (${l("إنتاج", "production")})` : ` (${l("غير إنتاج — noindex", "non-production — noindex")})`}`],
+                [l("وضع البريد", "Email mode"), sys.email_mode === "smtp" ? l("SMTP مُضبط", "SMTP configured") : l("وضع السجل (بدون SMTP)", "Log mode (no SMTP)")],
+                [l("روابط التطوير", "Development links"), sys.dev_links_enabled ? l("مفعّلة (تُعرض للمسؤول فقط)", "Enabled (shown to admin only)") : l("معطّلة", "Disabled")],
+                [l("SMS", "SMS"), sys.sms_configured ? l("مُضبط", "Configured") : l("غير مُضبط", "Not configured")],
+                [l("Google", "Google sign-in"), sys.google_configured ? l("مُضبط", "Configured") : l("غير مُضبط", "Not configured")],
+                [l("نموذج Vosk", "Vosk model"), sys.vosk_model_configured ? l("متوفر", "Available") : l("غير متوفر", "Not available")],
+                [l("fpcalc (Chromaprint)", "fpcalc (Chromaprint)"), sys.fpcalc_installed ? l("مثبّت", "Installed") : l("غير مثبّت (بصمة طيفية بديلة)", "Not installed (spectral fallback)")],
+                [l("حدود الرفع", "Upload limits"), `${sys.upload_max_mb} MB • ${sys.max_batch_files} ${l("ملفاً/دفعة", "files/batch")} • ${sys.max_playlist_items} ${l("عنصراً/قائمة", "items/playlist")} • ${sys.max_section_items} ${l("عنصراً/قسم", "items/section")}`],
+              ].map(([k, v]: any) => <div key={k} className="flex justify-between gap-3 border-b border-line/50 pb-2 last:border-0"><dt className="shrink-0 font-semibold text-muted">{k}</dt><dd className="text-end leading-6 text-ink/85">{v}</dd></div>)}
+            </dl>
+          </section>
+          <section className="panel p-5">
+            <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><KeyRound size={18} className="text-gold" /> {l("مفتاح التوقيع العام", "Public signing key")}</h2>
+            <dl className="space-y-2 text-xs">
+              <div><dt className="font-semibold text-muted">{l("الخوارزمية", "Algorithm")}</dt><dd>{pk.algorithm}</dd></div>
+              <div><dt className="font-semibold text-muted">{l("معرّف المفتاح", "Key ID")}</dt><dd className="font-mono text-[11px] ltr">{pk.key_id}</dd></div>
+              <div><dt className="font-semibold text-muted">{l("البصمة", "Fingerprint")}</dt><dd className="break-all font-mono text-[11px] ltr">{pk.fingerprint}</dd></div>
+              <div><dt className="font-semibold text-muted">{l("المفتاح العام (Base64)", "Public key (Base64)")}</dt><dd className="break-all font-mono text-[11px] ltr">{pk.public_key_base64}</dd></div>
+            </dl>
+            <p className="mt-2 text-[11px] leading-6 text-muted">{l("المفتاح الخاص يبقى على الخادم فقط. انشره للتحقق المستقل: /api/verify/public-key", "The private key never leaves the server. Publish the public key for independent verification: /api/verify/public-key")}</p>
+            <div className="mt-2 flex flex-wrap gap-1.5">{Object.entries(outbox).map(([k, v]: any) => <Badge key={k} tone={k === "FAILED" ? "danger" : k === "SENT" ? "success" : k === "QUEUED" ? "gold" : "muted"}>{k}: {num(v, locale)}</Badge>)}</div>
+          </section>
+        </div>
+      </div>
+      <section className="panel overflow-x-auto p-0">
+        <div className="border-b border-line/70 px-5 py-3.5 font-display text-lg font-bold">{l("آخر رسائل صندوق الصادر (بريد/SMS)", "Recent outbox messages (email/SMS)")}</div>
+        <table className="table-base min-w-[820px]">
+          <thead><tr><th>{l("القناة", "Channel")}</th><th>{l("المستلم", "Recipient")}</th><th>{l("الموضوع", "Subject")}</th><th>{l("الحالة", "Status")}</th><th>{l("أُنشئ", "Created")}</th><th>{l("أُرسل", "Sent")}</th><th>{l("ملاحظة", "Note")}</th></tr></thead>
+          <tbody>
+            {(data.recent_outbox || []).map((o: any) => (
+              <tr key={o.id}>
+                <td><Badge tone={o.channel === "sms" ? "gold" : "brand"}>{o.channel.toUpperCase()}</Badge></td>
+                <td className="font-mono text-[11px] ltr" dir="ltr">{o.recipient}</td>
+                <td className="max-w-[240px] truncate text-xs">{o.subject || "—"}</td>
+                <td><Badge tone={o.status === "SENT" ? "success" : o.status === "FAILED" ? "danger" : o.status === "QUEUED" ? "gold" : "muted"}>{o.status}</Badge></td>
+                <td className="whitespace-nowrap text-xs">{formatDateTime(o.created_at, locale)}</td>
+                <td className="whitespace-nowrap text-xs">{o.sent_at ? formatDateTime(o.sent_at, locale) : "—"}</td>
+                <td className="max-w-[220px] truncate text-[11px] text-muted ltr" title={o.error || ""}>{o.error || "—"}</td>
+              </tr>
+            ))}
+            {!(data.recent_outbox || []).length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا رسائل في صندوق الصادر بعد.", "No outbox messages yet.")}</td></tr>}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,913 @@
+{
+ "assets": {
+  "quran_alafasy_fatiha": {
+   "file": "audio/quran_alafasy_fatiha.mp3",
+   "duration": 46.122,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 6031,
+     "text": "﻿بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+     "surah": 1,
+     "ayah": 1,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 6031,
+     "end_ms": 11565,
+     "text": "ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ",
+     "surah": 1,
+     "ayah": 2,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 11565,
+     "end_ms": 16137,
+     "text": "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+     "surah": 1,
+     "ayah": 3,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 16137,
+     "end_ms": 20739,
+     "text": "مَٰلِكِ يَوْمِ ٱلدِّينِ",
+     "surah": 1,
+     "ayah": 4,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 20739,
+     "end_ms": 27391,
+     "text": "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ",
+     "surah": 1,
+     "ayah": 5,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 27391,
+     "end_ms": 32935,
+     "text": "ٱهْدِنَا ٱلصِّرَٰطَ ٱلْمُسْتَقِيمَ",
+     "surah": 1,
+     "ayah": 6,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 32935,
+     "end_ms": 46122,
+     "text": "صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ",
+     "surah": 1,
+     "ayah": 7,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    }
+   ],
+   "kind": "quran",
+   "surah": 1
+  },
+  "quran_alafasy_ikhlas": {
+   "file": "audio/quran_alafasy_ikhlas.mp3",
+   "duration": 13.124,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 2917,
+     "text": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ قُلْ هُوَ ٱللَّهُ أَحَدٌ",
+     "surah": 112,
+     "ayah": 1,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 2917,
+     "end_ms": 5403,
+     "text": "ٱللَّهُ ٱلصَّمَدُ",
+     "surah": 112,
+     "ayah": 2,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 5403,
+     "end_ms": 8320,
+     "text": "لَمْ يَلِدْ وَلَمْ يُولَدْ",
+     "surah": 112,
+     "ayah": 3,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 8320,
+     "end_ms": 13124,
+     "text": "وَلَمْ يَكُن لَّهُۥ كُفُوًا أَحَدٌۢ",
+     "surah": 112,
+     "ayah": 4,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    }
+   ],
+   "kind": "quran",
+   "surah": 112
+  },
+  "quran_husary_falaq": {
+   "file": "audio/quran_husary_falaq.mp3",
+   "duration": 36.415,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 6297,
+     "text": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ قُلْ أَعُوذُ بِرَبِّ ٱلْفَلَقِ",
+     "surah": 113,
+     "ayah": 1,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 6297,
+     "end_ms": 11758,
+     "text": "مِن شَرِّ مَا خَلَقَ",
+     "surah": 113,
+     "ayah": 2,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 11758,
+     "end_ms": 19438,
+     "text": "وَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ",
+     "surah": 113,
+     "ayah": 3,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 19438,
+     "end_ms": 28657,
+     "text": "وَمِن شَرِّ ٱلنَّفَّٰثَٰتِ فِى ٱلْعُقَدِ",
+     "surah": 113,
+     "ayah": 4,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 28657,
+     "end_ms": 36415,
+     "text": "وَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ",
+     "surah": 113,
+     "ayah": 5,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    }
+   ],
+   "kind": "quran",
+   "surah": 113
+  },
+  "quran_husary_kawthar": {
+   "file": "audio/quran_husary_kawthar.mp3",
+   "duration": 22.57,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 8932,
+     "text": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ إِنَّآ أَعْطَيْنَٰكَ ٱلْكَوْثَرَ",
+     "surah": 108,
+     "ayah": 1,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 8932,
+     "end_ms": 14733,
+     "text": "فَصَلِّ لِرَبِّكَ وَٱنْحَرْ",
+     "surah": 108,
+     "ayah": 2,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 14733,
+     "end_ms": 22570,
+     "text": "إِنَّ شَانِئَكَ هُوَ ٱلْأَبْتَرُ",
+     "surah": 108,
+     "ayah": 3,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    }
+   ],
+   "kind": "quran",
+   "surah": 108
+  },
+  "quran_abdulbasit_fatiha": {
+   "file": "audio/quran_abdulbasit_fatiha.mp3",
+   "duration": 41.796,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 4364,
+     "text": "﻿بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+     "surah": 1,
+     "ayah": 1,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 4364,
+     "end_ms": 9667,
+     "text": "ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ",
+     "surah": 1,
+     "ayah": 2,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 9667,
+     "end_ms": 13692,
+     "text": "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+     "surah": 1,
+     "ayah": 3,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 13692,
+     "end_ms": 18239,
+     "text": "مَٰلِكِ يَوْمِ ٱلدِّينِ",
+     "surah": 1,
+     "ayah": 4,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 18239,
+     "end_ms": 23855,
+     "text": "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ",
+     "surah": 1,
+     "ayah": 5,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 23855,
+     "end_ms": 28663,
+     "text": "ٱهْدِنَا ٱلصِّرَٰطَ ٱلْمُسْتَقِيمَ",
+     "surah": 1,
+     "ayah": 6,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 28663,
+     "end_ms": 41796,
+     "text": "صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ",
+     "surah": 1,
+     "ayah": 7,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    }
+   ],
+   "kind": "quran",
+   "surah": 1
+  },
+  "quran_abdulbasit_duha": {
+   "file": "audio/quran_abdulbasit_duha.mp3",
+   "duration": 59.533,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 2067,
+     "text": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ وَٱلضُّحَىٰ",
+     "surah": 93,
+     "ayah": 1,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 2067,
+     "end_ms": 5413,
+     "text": "وَٱلَّيْلِ إِذَا سَجَىٰ",
+     "surah": 93,
+     "ayah": 2,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 5413,
+     "end_ms": 10481,
+     "text": "مَا وَدَّعَكَ رَبُّكَ وَمَا قَلَىٰ",
+     "surah": 93,
+     "ayah": 3,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 10481,
+     "end_ms": 16436,
+     "text": "وَلَلْءَاخِرَةُ خَيْرٌۭ لَّكَ مِنَ ٱلْأُولَىٰ",
+     "surah": 93,
+     "ayah": 4,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 16436,
+     "end_ms": 21844,
+     "text": "وَلَسَوْفَ يُعْطِيكَ رَبُّكَ فَتَرْضَىٰٓ",
+     "surah": 93,
+     "ayah": 5,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 21844,
+     "end_ms": 28034,
+     "text": "أَلَمْ يَجِدْكَ يَتِيمًۭا فَـَٔاوَىٰ",
+     "surah": 93,
+     "ayah": 6,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 28034,
+     "end_ms": 35712,
+     "text": "وَوَجَدَكَ ضَآلًّۭا فَهَدَىٰ",
+     "surah": 93,
+     "ayah": 7,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 35712,
+     "end_ms": 41745,
+     "text": "وَوَجَدَكَ عَآئِلًۭا فَأَغْنَىٰ",
+     "surah": 93,
+     "ayah": 8,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 41745,
+     "end_ms": 47466,
+     "text": "فَأَمَّا ٱلْيَتِيمَ فَلَا تَقْهَرْ",
+     "surah": 93,
+     "ayah": 9,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 47466,
+     "end_ms": 53630,
+     "text": "وَأَمَّا ٱلسَّآئِلَ فَلَا تَنْهَرْ",
+     "surah": 93,
+     "ayah": 10,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 53630,
+     "end_ms": 59533,
+     "text": "وَأَمَّا بِنِعْمَةِ رَبِّكَ فَحَدِّثْ",
+     "surah": 93,
+     "ayah": 11,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    }
+   ],
+   "kind": "quran",
+   "surah": 93
+  },
+  "quran_maher_ikhlas": {
+   "file": "audio/quran_maher_ikhlas.mp3",
+   "duration": 8.464,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 1907,
+     "text": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ قُلْ هُوَ ٱللَّهُ أَحَدٌ",
+     "surah": 112,
+     "ayah": 1,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 1907,
+     "end_ms": 3474,
+     "text": "ٱللَّهُ ٱلصَّمَدُ",
+     "surah": 112,
+     "ayah": 2,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 3474,
+     "end_ms": 5564,
+     "text": "لَمْ يَلِدْ وَلَمْ يُولَدْ",
+     "surah": 112,
+     "ayah": 3,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 5564,
+     "end_ms": 8464,
+     "text": "وَلَمْ يَكُن لَّهُۥ كُفُوًا أَحَدٌۢ",
+     "surah": 112,
+     "ayah": 4,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    }
+   ],
+   "kind": "quran",
+   "surah": 112
+  },
+  "quran_sudais_falaq": {
+   "file": "audio/quran_sudais_falaq.mp3",
+   "duration": 21.42,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 3187,
+     "text": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ قُلْ أَعُوذُ بِرَبِّ ٱلْفَلَقِ",
+     "surah": 113,
+     "ayah": 1,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 3187,
+     "end_ms": 6034,
+     "text": "مِن شَرِّ مَا خَلَقَ",
+     "surah": 113,
+     "ayah": 2,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 6034,
+     "end_ms": 10423,
+     "text": "وَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ",
+     "surah": 113,
+     "ayah": 3,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 10423,
+     "end_ms": 15569,
+     "text": "وَمِن شَرِّ ٱلنَّفَّٰثَٰتِ فِى ٱلْعُقَدِ",
+     "surah": 113,
+     "ayah": 4,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    },
+    {
+     "start_ms": 15569,
+     "end_ms": 21420,
+     "text": "وَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ",
+     "surah": 113,
+     "ayah": 5,
+     "source": "quran_ayah_clips",
+     "confidence": 0.98
+    }
+   ],
+   "kind": "quran",
+   "surah": 113
+  },
+  "adhan_maghrib": {
+   "file": "audio/adhan_maghrib.mp3",
+   "duration": 133.328,
+   "kind": "adhan",
+   "segments": null,
+   "source_note": "islamcan.com free adhan clip"
+  },
+  "nasheed_talaa_al_badr": {
+   "file": "audio/nasheed_talaa_al_badr.mp3",
+   "duration": 16.944,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 4032,
+     "text": "طَلَعَ البَدْرُ عَلَيْنَا مِنْ ثَنِيَّاتِ الوَدَاعِ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 4032,
+     "end_ms": 8208,
+     "text": "وَجَبَ الشُّكْرُ عَلَيْنَا مَا دَعَا لِلَّهِ دَاعِ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 8208,
+     "end_ms": 12360,
+     "text": "أَيُّهَا المَبْعُوثُ فِينَا جِئْتَ بِالأَمْرِ المُطَاعِ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 12360,
+     "end_ms": 16944,
+     "text": "جِئْتَ شَرَّفْتَ المَدِينَةَ مَرْحَبًا يَا خَيْرَ دَاعِ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    }
+   ],
+   "kind": "tts"
+  },
+  "nasheed_ya_tayba": {
+   "file": "audio/nasheed_ya_tayba.mp3",
+   "duration": 17.664,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 4344,
+     "text": "يَا طَيْبَةَ يَا طَيْبَةَ يَا طَيْبَةَ يَا طَيْبَةَ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 4344,
+     "end_ms": 8688,
+     "text": "يَا طَيْبَةَ يَا طَيْبَةَ يَا طَيْبَةَ يَا طَيْبَةَ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 8688,
+     "end_ms": 12840,
+     "text": "مَنْ جَاءَكِ بِالشَّوْقِ وَزَارَ قَبْرَ النَّبِيِّ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 12840,
+     "end_ms": 17664,
+     "text": "صَلَّى عَلَيْهِ اللهُ وَسَلَّمَ مَا غَرَّدَ طَيْرُ الحِمَى",
+     "source": "demo_tts",
+     "confidence": 0.93
+    }
+   ],
+   "kind": "tts"
+  },
+  "nasheed_ya_rab_salli": {
+   "file": "audio/nasheed_ya_rab_salli.mp3",
+   "duration": 14.04,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 3408,
+     "text": "يَا رَبِّ صَلِّ عَلَى مُحَمَّدْ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 3408,
+     "end_ms": 7008,
+     "text": "مَا سَارَ سَارٍ فِي البَرِّ وَالبَحْرِ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 7008,
+     "end_ms": 10416,
+     "text": "يَا رَبِّ صَلِّ عَلَى مُحَمَّدْ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 10416,
+     "end_ms": 14040,
+     "text": "خَيْرِ البَرَايَا وَخَيْرِ مَنْ سَارَا",
+     "source": "demo_tts",
+     "confidence": 0.93
+    }
+   ],
+   "kind": "tts"
+  },
+  "hidaa_ya_hadi_al_ees": {
+   "file": "audio/hidaa_ya_hadi_al_ees.mp3",
+   "duration": 14.232,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 3576,
+     "text": "يَا حَادِيَ العِيسِ قِفْ بِنَا فِي طَلَلْ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 3576,
+     "end_ms": 7344,
+     "text": "وَاذْكُرْ لَنَا مَنْ كَانَ فِي ذَاكَ الطَّلَلْ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 7344,
+     "end_ms": 10752,
+     "text": "يَا حَادِيَ العِيسِ عَلَى الرَّمْلِ غَنِّ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 10752,
+     "end_ms": 14232,
+     "text": "وَاذْكُرِ المَاضِي وَأَيَّامَ التَّلَاقِي",
+     "source": "demo_tts",
+     "confidence": 0.93
+    }
+   ],
+   "kind": "tts"
+  },
+  "duaa_qunut": {
+   "file": "audio/duaa_qunut.mp3",
+   "duration": 28.2,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 5040,
+     "text": "اللَّهُمَّ إِنَّا نَسْتَعِينُكَ وَنَسْتَغْفِرُكَ وَنُؤْمِنُ بِكَ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 5040,
+     "end_ms": 9648,
+     "text": "وَنَتَوَكَّلُ عَلَيْكَ وَنُثْنِي عَلَيْكَ الخَيْرَ كُلَّهُ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 9648,
+     "end_ms": 14832,
+     "text": "نَشْكُرُكَ وَلَا نَكْفُرُكَ وَنَخْلَعُ وَنَتْرُكُ مَنْ يَفْجُرُكَ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 14832,
+     "end_ms": 19440,
+     "text": "اللَّهُمَّ إِيَّاكَ نَعْبُدُ وَلَكَ نُصَلِّي وَنَسْجُدُ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 19440,
+     "end_ms": 24624,
+     "text": "وَإِلَيْكَ نَسْعَى وَنَحْفِدُ نَرْجُو رَحْمَتَكَ وَنَخْشَى عَذَابَكَ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 24624,
+     "end_ms": 28200,
+     "text": "إِنَّ عَذَابَكَ بِالكَافِرِينَ مُلْحَقٌ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    }
+   ],
+   "kind": "tts"
+  },
+  "duaa_safar": {
+   "file": "audio/duaa_safar.mp3",
+   "duration": 42.216,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 5136,
+     "text": "اللهُ أَكْبَرُ، اللهُ أَكْبَرُ، اللهُ أَكْبَرُ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 5136,
+     "end_ms": 10440,
+     "text": "سُبْحَانَ الَّذِي سَخَّرَ لَنَا هَذَا وَمَا كُنَّا لَهُ مُقْرِنِينَ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 10440,
+     "end_ms": 14184,
+     "text": "وَإِنَّا إِلَى رَبِّنَا لَمُنْقَلِبُونَ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 14184,
+     "end_ms": 19080,
+     "text": "اللَّهُمَّ إِنَّا نَسْأَلُكَ فِي سَفَرِنَا هَذَا البِرَّ وَالتَّقْوَى",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 19080,
+     "end_ms": 24672,
+     "text": "وَمِنَ العَمَلِ مَا تَرْضَى، اللَّهُمَّ هَوِّنْ عَلَيْنَا سَفَرَنَا هَذَا",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 24672,
+     "end_ms": 29568,
+     "text": "وَاطْوِ عَنَّا بُعْدَهُ، اللَّهُمَّ أَنْتَ الصَّاحِبُ فِي السَّفَرِ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 29568,
+     "end_ms": 34632,
+     "text": "وَأَنْتَ الخَلِيفَةُ فِي الأَهْلِ، اللَّهُمَّ إِنِّي أَعُوذُ بِكَ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 34632,
+     "end_ms": 39672,
+     "text": "مِنْ وَعْثَاءِ السَّفَرِ وَكَآبَةِ المَنْظَرِ وَسُوءِ المُنْقَلَبِ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    },
+    {
+     "start_ms": 39672,
+     "end_ms": 42216,
+     "text": "فِي المَالِ وَالأَهْلِ",
+     "source": "demo_tts",
+     "confidence": 0.93
+    }
+   ],
+   "kind": "tts"
+  },
+  "hadith_innama": {
+   "file": "audio/hadith_innama.mp3",
+   "duration": 50.376,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 8640,
+     "text": "عَنْ أَمِيرِ المُؤْمِنِينَ أَبِي حَفْصٍ عُمَرَ بْنِ الخَطَّابِ رَضِيَ اللهُ عَنْهُ قَالَ: سَمِعْتُ رَسُولَ اللهِ ﷺ يَقُولُ:",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب الأعمال بالنية",
+     "hadith_number": 1
+    },
+    {
+     "start_ms": 8640,
+     "end_ms": 13896,
+     "text": "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب الأعمال بالنية",
+     "hadith_number": 1
+    },
+    {
+     "start_ms": 13896,
+     "end_ms": 20208,
+     "text": "فَمَنْ كَانَتْ هِجْرَتُهُ إِلَى اللهِ وَرَسُولِهِ فَهِجْرَتُهُ إِلَى اللهِ وَرَسُولِهِ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب الأعمال بالنية",
+     "hadith_number": 1
+    },
+    {
+     "start_ms": 20208,
+     "end_ms": 31128,
+     "text": "وَمَنْ كَانَتْ هِجْرَتُهُ إِلَى دُنْيَا يُصِيبُهَا أَوِ امْرَأَةٍ يَنْكِحُهَا فَهِجْرَتُهُ إِلَى مَا هَاجَرَ إِلَيْهِ. رَوَاهُ البُخَارِيُّ وَمُسْلِمٌ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب الأعمال بالنية",
+     "hadith_number": 1
+    },
+    {
+     "start_ms": 31128,
+     "end_ms": 37608,
+     "text": "وَعَنْ أَبِي رُقَيَّةَ تَمِيمِ بْنِ أَوْسٍ الدَّارِيِّ رَضِيَ اللهُ عَنْهُ أَنَّ النَّبِيَّ ﷺ قَالَ:",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب النصيحة",
+     "hadith_number": 2
+    },
+    {
+     "start_ms": 37608,
+     "end_ms": 50376,
+     "text": "الدِّينُ النَّصِيحَةُ، قُلْنَا: لِمَنْ؟ قَالَ: لِلَّهِ وَلِكِتَابِهِ وَلِرَسُولِهِ وَلِأَئِمَّةِ المُسْلِمِينَ وَعَامَّتِهِمْ. رَوَاهُ مُسْلِمٌ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب النصيحة",
+     "hadith_number": 2
+    }
+   ],
+   "kind": "tts"
+  },
+  "hadith_adab": {
+   "file": "audio/hadith_adab.mp3",
+   "duration": 36.048,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 4632,
+     "text": "عَنْ أَبِي هُرَيْرَةَ رَضِيَ اللهُ عَنْهُ أَنَّ رَسُولَ اللهِ ﷺ قَالَ:",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب حفظ اللسان",
+     "hadith_number": 3
+    },
+    {
+     "start_ms": 4632,
+     "end_ms": 9528,
+     "text": "مَنْ كَانَ يُؤْمِنُ بِاللهِ وَاليَوْمِ الآخِرِ فَلْيَقُلْ خَيْرًا أَوْ لِيَصْمُتْ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب حفظ اللسان",
+     "hadith_number": 3
+    },
+    {
+     "start_ms": 9528,
+     "end_ms": 14136,
+     "text": "وَمَنْ كَانَ يُؤْمِنُ بِاللهِ وَاليَوْمِ الآخِرِ فَلْيُكْرِمْ جَارَهُ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب حفظ اللسان",
+     "hadith_number": 3
+    },
+    {
+     "start_ms": 14136,
+     "end_ms": 21696,
+     "text": "وَمَنْ كَانَ يُؤْمِنُ بِاللهِ وَاليَوْمِ الآخِرِ فَلْيُكْرِمْ ضَيْفَهُ. رَوَاهُ البُخَارِيُّ وَمُسْلِمٌ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب حفظ اللسان",
+     "hadith_number": 3
+    },
+    {
+     "start_ms": 21696,
+     "end_ms": 28320,
+     "text": "وَعَنْ أَبِي سَعِيدٍ سَعْدِ بْنِ مَالِكِ بْنِ سِنَانٍ الخُدْرِيِّ رَضِيَ اللهُ عَنْهُ أَنَّ رَسُولَ اللهِ ﷺ قَالَ:",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب لا ضرر ولا ضرار",
+     "hadith_number": 4
+    },
+    {
+     "start_ms": 28320,
+     "end_ms": 36048,
+     "text": "لَا ضَرَرَ وَلَا ضِرَارَ. حَدِيثٌ حَسَنٌ، رَوَاهُ ابْنُ مَاجَهْ وَالدَّارَقُطْنِيُّ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب لا ضرر ولا ضرار",
+     "hadith_number": 4
+    }
+   ],
+   "kind": "tts"
+  },
+  "hadith_lisan": {
+   "file": "audio/hadith_lisan.mp3",
+   "duration": 23.688,
+   "segments": [
+    {
+     "start_ms": 0,
+     "end_ms": 5064,
+     "text": "عَنْ أَبِي هُرَيْرَةَ رَضِيَ اللهُ عَنْهُ أَنَّ رَسُولَ اللهِ ﷺ قَالَ:",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب حفظ اللسان",
+     "hadith_number": 3
+    },
+    {
+     "start_ms": 5064,
+     "end_ms": 10752,
+     "text": "مَنْ كَانَ يُؤْمِنُ بِاللهِ وَاليَوْمِ الآخِرِ فَلْيَقُلْ خَيْرًا أَوْ لِيَصْمُتْ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب حفظ اللسان",
+     "hadith_number": 3
+    },
+    {
+     "start_ms": 10752,
+     "end_ms": 15696,
+     "text": "وَمَنْ كَانَ يُؤْمِنُ بِاللهِ وَاليَوْمِ الآخِرِ فَلْيُكْرِمْ جَارَهُ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب حفظ اللسان",
+     "hadith_number": 3
+    },
+    {
+     "start_ms": 15696,
+     "end_ms": 23688,
+     "text": "وَمَنْ كَانَ يُؤْمِنُ بِاللهِ وَاليَوْمِ الآخِرِ فَلْيُكْرِمْ ضَيْفَهُ. رَوَاهُ البُخَارِيُّ وَمُسْلِمٌ",
+     "source": "demo_tts",
+     "confidence": 0.93,
+     "chapter": "باب حفظ اللسان",
+     "hadith_number": 3
+    }
+   ],
+   "kind": "tts"
+  }
+ }
+}
