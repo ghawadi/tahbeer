@@ -6,6 +6,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -231,12 +232,30 @@ def root_redirect():
     return RedirectResponse("/ar", status_code=302)
 
 
+INDEX_HTML = DIST / "index.html"
+_EN_TITLE = "Tahbeer · تهبير — Curated Islamic Vocal Library"
+_EN_DESCRIPTION = (
+    "Tahbeer is an Arabic-first, bilingual library of curated Islamic vocal audio: "
+    "Quran recitations, nasheeds, huda, adhan, duaa and hadith recordings — human-reviewed with signed provenance."
+)
+
+
+def _spa_shell_html(full_path: str) -> bytes:
+    """Return the SPA shell, localized in the HTML head for English routes."""
+    raw = INDEX_HTML.read_text(encoding="utf-8")
+    if full_path == "en" or full_path.startswith("en/"):
+        raw = raw.replace('<html lang="ar" dir="rtl"', '<html lang="en" dir="ltr"', 1)
+        raw = re.sub(r"<title>.*?</title>", f"<title>{_EN_TITLE}</title>", raw, count=1, flags=re.S)
+        desc = _EN_DESCRIPTION.replace("&", "&amp;").replace('"', "&quot;")
+        raw = re.sub(r'(<meta name="description" content=")[^"]*(")', lambda m: m.group(1) + desc + m.group(2), raw, count=1)
+    return raw.encode("utf-8")
+
+
 @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
 def spa_fallback(full_path: str, request: Request):
     if full_path.startswith("api/") or full_path == "api":
         return JSONResponse(_error_payload("not_found", "API route not found."), status_code=404)
-    index = DIST / "index.html"
-    if not index.exists():
+    if not INDEX_HTML.exists():
         return PlainTextResponse("Tahbeer frontend has not been built yet. Run `npm run build` in frontend/.", status_code=503)
     # Serve real files at the dist root (favicon, theme-init.js, icons, etc.).
     if full_path:
@@ -251,7 +270,13 @@ def spa_fallback(full_path: str, request: Request):
         except ValueError:
             pass
     # SPA shell (HTML no-cache; hashed assets are immutable via /assets mount).
-    return FileResponse(str(index), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+    # The head is localized server-side for /en routes so crawlers and first paint
+    # see the right lang/dir/title/description before hydration.
+    html = _spa_shell_html(full_path)
+    cache = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+    if request.method == "HEAD":
+        return Response(b"", media_type="text/html; charset=utf-8", headers={**cache, "Content-Length": str(len(html))})
+    return Response(html, media_type="text/html; charset=utf-8", headers=cache)
 
 
 if __name__ == "__main__":

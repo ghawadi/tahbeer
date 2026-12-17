@@ -258,6 +258,24 @@ export function Header() {
     setSearchOpen(false);
   }, [location.pathname]);
 
+  // Localized default title/description for public pages (track pages set their own title).
+  useEffect(() => {
+    if (location.pathname.includes("/tracks/")) return;
+    document.title =
+      locale === "ar"
+        ? "تهبير · Tahbeer — مكتبة الصوت الإسلامي المنسّق"
+        : "Tahbeer · تهبير — Curated Islamic Vocal Library";
+    const meta = document.querySelector('meta[name="description"]');
+    if (meta) {
+      meta.setAttribute(
+        "content",
+        locale === "ar"
+          ? "تهبير — مكتبة صوتية إسلامية منسّقة ومراجعة من خبراء: تلاوات، أناشيد، حداء، أذان، أدعية وأحاديث. كل تسجيل موثّق بإسناد رقمي."
+          : "Tahbeer is an Arabic-first, bilingual library of curated Islamic vocal audio: Quran recitations, nasheeds, huda, adhan, duaa and hadith recordings — human-reviewed with signed provenance."
+      );
+    }
+  }, [locale, location.pathname]);
+
   const handleLogout = async () => {
     await logout();
     setProfileOpen(false);

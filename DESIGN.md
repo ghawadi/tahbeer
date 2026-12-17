@@ -423,7 +423,7 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 
 - **Production** (`TAHBEER_ENV=production`): `robots.txt` allows public pages, disallows `/api/`, `/*/staff`, locale utility pages (settings, notifications, library, upload, my-uploads) and points to `/sitemap.xml`. Sitemap lists both locales for static public pages, READY tracks (slug URLs) and performers. `/api/*` and any `/*/staff*` response also carries `X-Robots-Tag: noindex, nofollow`.
 - **Any other environment**: `robots.txt` is `Disallow: /`, and every response gets `X-Robots-Tag: noindex, nofollow`.
-- `index.html` carries bilingual title/description; runtime updates `document.title`/description per page; `/manifest.webmanifest` provides PWA metadata in Arabic/RTL; `/theme-init.js` prevents theme flash.
+- The SPA shell's head (`<html lang/dir>`, `<title>`, meta description) is localized server-side for `/en` routes before hydration, so crawlers and first paint see English metadata; the client keeps title/description in sync per locale and sets track-specific titles. The static `index.html` carries the Arabic defaults and links the PWA manifest (Arabic/RTL) and `/theme-init.js` to prevent theme flash.
 - Trailing-slash-free SPA fallback serves static root files (favicon, icons, theme-init) and returns 404 for unknown API paths with JSON error shape.
 
 ---
