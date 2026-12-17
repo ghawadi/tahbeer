@@ -9,6 +9,7 @@ import os
 import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -202,16 +203,20 @@ def sitemap():
     finally:
         conn.close()
     base = settings.app_origin
+
+    def enc(path: str) -> str:
+        return quote(path, safe="/:")
+
     urls = []
     for loc in ("ar", "en"):
         for p in ("", "/browse", "/performers", "/map", "/timeline", "/mushaf", "/hadith", "/verify", "/feedback", "/corrections"):
-            urls.append((f"{base}/{loc}{p}", "weekly", "1.0" if p == "" else "0.7"))
+            urls.append((enc(f"{base}/{loc}{p}"), "weekly", "1.0" if p == "" else "0.7"))
         for t in tracks:
-            urls.append((f"{base}/{loc}/tracks/{t['slug']}", "weekly", "0.8"))
+            urls.append((enc(f"{base}/{loc}/tracks/{t['slug']}"), "weekly", "0.8"))
         for p in performers:
-            urls.append((f"{base}/{loc}/performers/{p['id']}", "monthly", "0.5"))
+            urls.append((enc(f"{base}/{loc}/performers/{p['id']}"), "monthly", "0.5"))
     body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "\n".join(
-        f"  <url><loc>{u.replace('&', '&amp;')}</loc><changefreq>{cf}</changefreq><priority>{pr}</priority></url>" for u, cf, pr in urls
+        f"  <url><loc>{loc_url.replace('&', '&amp;')}</loc><changefreq>{cf}</changefreq><priority>{pr}</priority></url>" for loc_url, cf, pr in urls
     ) + "\n</urlset>\n"
     return Response(body, media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})
 
@@ -226,8 +231,8 @@ def root_redirect():
     return RedirectResponse("/ar", status_code=302)
 
 
-@app.get("/{full_path:path}", include_in_schema=False)
-def spa_fallback(full_path: str):
+@app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+def spa_fallback(full_path: str, request: Request):
     if full_path.startswith("api/") or full_path == "api":
         return JSONResponse(_error_payload("not_found", "API route not found."), status_code=404)
     index = DIST / "index.html"
@@ -246,8 +251,7 @@ def spa_fallback(full_path: str):
         except ValueError:
             pass
     # SPA shell (HTML no-cache; hashed assets are immutable via /assets mount).
-    html = index.read_text(encoding="utf-8")
-    return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+    return FileResponse(str(index), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
 if __name__ == "__main__":
