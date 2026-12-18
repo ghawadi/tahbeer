@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../lib/i18n";
 import { get, type Track } from "../lib/api";
-import { compactNum, hijriToday, num } from "../lib/format";
+import { compactNum, countPhrase, hijriToday, num } from "../lib/format";
 import { Avatar, Button, Cover, EmptyState, SectionHeader, Skeleton, cn } from "../components/ui";
 import { TrackCard as TrackCardComponent, TrackRow } from "../components/tracks";
 
@@ -36,7 +36,7 @@ function HeroVisual({ tracks, loading }: { tracks: Track[]; loading: boolean }) 
       ) : covers.length === 0 ? (
         <div className="relative z-10 flex h-56 w-56 flex-col items-center justify-center gap-2 rounded-[2rem] border border-gold/30 bg-surface text-center text-sm text-muted">
           <Sparkles className="text-gold" />
-          {`تهبير`}
+          {`تحبير`}
         </div>
       ) : (
         <>
@@ -144,7 +144,7 @@ export default function HomePage() {
               </span>
             </h1>
             <p className="mt-6 max-w-xl text-[15px] leading-8 text-muted sm:text-base">
-              {l("تلاوات قرآنية، أناشيد وحداء، أذان وأدعية وأحاديث — يراجعها خبراء بشريون، وتُقدَّم ببيانات قانونية مضبوطة وكلمات متزامنة وإثبات أصالة موقَّع يرافق كل تنزيل.", "Quran recitations, nasheeds and hidaa, adhan, supplications and hadith — reviewed by human experts, with precise canonical metadata, synchronized lyrics, and a signed proof of authenticity that travels with every download.")}
+              {l("تلاوات قرآنية، أناشيد وحداء، أذان وأدعية وأحاديث — ينتقيها ويحرّرها قُرّاء متخصصون، وتُقدَّم ببيانات مضمّنة مضبوطة وكلمات متزامنة وإثبات أصالة موقَّع يرافق كل تنزيل.", "Quran recitations, nasheeds and hidaa, adhan, supplications and hadith — curated and reviewed by specialist readers, with precise embedded metadata, synchronized lyrics, and a signed proof of authenticity that travels with every download.")}
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <Link to={to("/browse")} className="btn-gold h-12 px-6 text-[15px]">
@@ -159,10 +159,10 @@ export default function HomePage() {
             </div>
             <dl className="mt-9 grid max-w-lg grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                [data?.counts?.tracks ?? 0, l("تسجيلاً منشوراً", "published recordings"), Mic2],
-                [data?.counts?.performers ?? 0, l("مؤدياً", "performers"), UserRound],
-                [data?.counts?.places ?? 0, l("مكان تسجيل", "recording places"), MapPin],
-                [data?.counts?.surahs ?? 0, l("سورة مُفهرسة", "indexed surahs"), BookOpen],
+                [data?.counts?.tracks ?? 0, l("تسجيلات منشورة", "published recordings"), Mic2],
+                [data?.counts?.performers ?? 0, l("مؤدّون", "performers"), UserRound],
+                [data?.counts?.places ?? 0, l("أماكن تسجيل", "recording places"), MapPin],
+                [data?.counts?.surahs ?? 0, l("سور مفهرسة", "indexed surahs"), BookOpen],
               ].map(([value, label, Icon]: any) => (
                 <div key={label} className="rounded-2xl border border-line/70 bg-bg/45 px-3 py-3 backdrop-blur">
                   <div className="flex items-center gap-1.5 text-gold">
@@ -316,7 +316,7 @@ export default function HomePage() {
                   <div className="min-w-0 flex-1">
                     <div className="line-clamp-1 text-sm font-bold text-ink">{locale === "ar" ? p.name_ar : p.name_en || p.name_ar}</div>
                     <div className="line-clamp-1 text-[11px] text-muted">
-                      {locale === "ar" ? p.role_label_ar : p.role_label_en} • {l(`${num(p.ready_tracks, locale)} تسجيلاً`, `${p.ready_tracks} recordings`)}
+                      {locale === "ar" ? p.role_label_ar : p.role_label_en} • {countPhrase(p.ready_tracks, locale, "recording")}
                     </div>
                   </div>
                   <span className="shrink-0 text-xs font-bold text-gold">{compactNum(p.total_plays, locale)}</span>
@@ -375,7 +375,7 @@ export default function HomePage() {
       <section className="grid gap-4 rounded-[2rem] border border-gold/25 bg-gradient-to-br from-brand/10 via-surface to-gold/10 p-6 sm:grid-cols-3 sm:p-8">
         {[
           [ShieldCheck, l("إثبات أصالة موقَّع", "Signed proof of authenticity"), l("كل ملف منشور يحمل غلاف إثبات وتوقيعاً رقمياً وبصمة محتوى تُطابق سجلاً غير قابل للتعديل — حتى لو أزيلت الوسوم.", "Every published file carries a provenance envelope, digital signature and content fingerprint matched to an immutable registry — even if tags are stripped.")],
-          [BadgeCheck, l("مراجعة بشرية قبل النشر", "Human review before publishing"), l("لا يُنشر أي تسجيل تلقائياً. يراجع الخبراء التصنيف والمقامات والرواية والكلمات المتزامنة قبل الاعتماد.", "Nothing publishes automatically. Experts verify classification, maqamat, riwaya and synchronized lyrics before approval.")],
+          [BadgeCheck, l("مراجعة القُرّاء قبل النشر", "Editorial review before publishing"), l("لا يُنشر أي تسجيل تلقائياً. يراجع القُرّاء التصنيف والمقامات والرواية والكلمات المتزامنة قبل الاعتماد.", "Nothing publishes automatically. Our readers verify classification, maqamat, riwaya and synchronized lyrics before approval.")],
           [Heart, l("خصوصيتك محفوظة", "Your privacy is respected"), l("تقييماتك وملاحظاتك خاصة بك وحدك، لا تُفهرس ولا تظهر للآخرين ولا تُكتب إلا في نسخة تنزيلك.", "Your ratings and notes are private to you — never indexed, never shown to others, and embedded only in your own download copy.")],
         ].map(([Icon, title, desc]: any, i) => (
           <div key={i} className="flex gap-3.5">

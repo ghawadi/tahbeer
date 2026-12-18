@@ -53,7 +53,7 @@ def ffprobe_json(path: str | Path) -> dict:
         raise ValueError("ffprobe returned invalid data") from exc
 
 
-def canonical_engine_from_format(format_name: str) -> str | None:
+def engine_from_format(format_name: str) -> str | None:
     fmt = (format_name or "").lower()
     if "mp3" in fmt:
         return "mp3"
@@ -78,7 +78,7 @@ def probe_audio(path: str | Path, original_filename: str = "") -> dict:
     audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
     if not audio_streams:
         raise ValueError("لا يحتوي الملف على مسار صوتي / File has no audio stream")
-    engine = canonical_engine_from_format(fmt.get("format_name", ""))
+    engine = engine_from_format(fmt.get("format_name", ""))
     if not engine:
         raise ValueError("صيغة الصوت غير مدعومة / Unsupported audio format")
     a = audio_streams[0]
@@ -456,7 +456,7 @@ MAQAM_TEMPLATES: dict[str, list[int]] = {
 
 def suggest_maqamat(path: str | Path, top_k: int = 2) -> list[dict]:
     """Harmonic pitch-class template scoring. Advisory suggestion only — every
-    result is reviewed by a human expert before publication."""
+    result is reviewed by the editorial team before publication."""
     from .tagging import decode_pcm
 
     raw = decode_pcm(path, 8000, 1)
@@ -628,7 +628,7 @@ def _words_for_matching(text: str) -> list[str]:
 
 
 def suggest_quran_refs(text: str, ayah_rows: list[dict]) -> list[dict]:
-    """Advisory Quran surah/ayah suggestions by token overlap against canonical
+    """Advisory Quran surah/ayah suggestions by token overlap against standard
     Uthmani text. ``ayah_rows`` = [{surah, ayah, text_simple, ayah_count, name_ar}]."""
     qtokens = set(_words_for_matching(text))
     if len(qtokens) < 3:

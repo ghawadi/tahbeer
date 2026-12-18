@@ -32,9 +32,10 @@ import {
 import { useI18n } from "../../lib/i18n";
 import { useStaffAuth, useToast } from "../../context/AppContexts";
 import { del, errText, get, patch, post, uploadWithProgress, type Track } from "../../lib/api";
-import { formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../../lib/format";
+import { formatBytes, formatDateTime, formatDuration, num, timeAgo, countPhrase, arCount } from "../../lib/format";
 import { compactTags } from "../../lib/staffUtils";
 import { Badge, Button, Cover, EmptyState, Field, Modal, PageLoader, StatusBadge, Tabs, cn } from "../../components/ui";
+import { PerformersInput, PlaceInput, RecordingDateInput, TagsInput } from "../../components/inputs";
 import { HadithRefsEditor, QuranRefsEditor, type HadithRef, type QuranRef } from "./StaffWidgets";
 
 const TRACK_SORTS = [
@@ -72,8 +73,8 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [genreId, setGenreId] = useState("");
-  const [performerIds, setPerformerIds] = useState<string[]>([]);
-  const [placeId, setPlaceId] = useState("");
+  const [performerNames, setPerformerNames] = useState<string[]>([]);
+  const [placeName, setPlaceName] = useState("");
   const [maqamat, setMaqamat] = useState<string[]>([]);
   const [lyricists, setLyricists] = useState("");
   const [recDate, setRecDate] = useState("");
@@ -81,7 +82,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
   const [quranRefs, setQuranRefs] = useState<QuranRef[]>([]);
   const [hadithBook, setHadithBook] = useState("");
   const [hadithRefs, setHadithRefs] = useState<HadithRef[]>([]);
-  const [tags, setTags] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [remoteArt, setRemoteArt] = useState("");
   const [removeArt, setRemoveArt] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -94,8 +95,8 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
     setTrack(tr);
     setTitle(tr.title || "");
     setGenreId(tr.genre?.id || "");
-    setPerformerIds((tr.performers || []).map((p: any) => p.id));
-    setPlaceId(tr.place?.id || "");
+    setPerformerNames((tr.performers || []).map((p: any) => p.name_ar));
+    setPlaceName(tr.place ? (locale === "ar" ? tr.place.display_ar || tr.place.name_ar : tr.place.display_en || tr.place.name_ar) : "");
     setMaqamat(tr.maqamat || []);
     setLyricists((tr.lyricists || []).join("، "));
     const rec = tr.recording || {};
@@ -104,7 +105,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
     setQuranRefs(tr.quran_refs || []);
     setHadithBook(tr.hadith_book || "");
     setHadithRefs(tr.hadith_refs || []);
-    setTags((tr.tags || []).join("، "));
+    setTags(tr.tags || []);
     setRemoteArt("");
     setRemoveArt(false);
   };
@@ -132,16 +133,15 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
   const isLyricist = root === "nasheeds" || root === "hidaa";
   const maqamatAll: any[] = options?.maqamat || [];
   const riwayat: any[] = options?.riwayat || [];
-  const togglePerformer = (id: string) => setPerformerIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const toggleMaqam = (m: string) => setMaqamat((p) => (p.includes(m) ? p.filter((x) => x !== m) : [...p, m]));
 
   const save = async () => {
     setError(null);
     if (!track) return;
     const payload: any = {
-      title: title.trim(), genre_id: genreId, performer_ids: performerIds, place_id: placeId || null, maqamat,
+      title: title.trim(), genre_id: genreId, performer_names: performerNames, place_name: placeName.trim(), maqamat,
       lyricists: isLyricist ? lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : [],
-      custom_tags: compactTags(tags), recording_date: recDate.trim(),
+      custom_tags: tags, recording_date: recDate.trim(),
     };
     if (isQuran) { payload.riwaya_id = riwayaId; payload.quran_refs = quranRefs; }
     if (isHadith) { payload.hadith_book = hadithBook.trim(); payload.hadith_refs = hadithRefs; }
@@ -238,31 +238,25 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
                 <Link to={to(`/tracks/${track.slug || track.id}`)} className="btn-ghost btn-sm"><ExternalLink size={14} /> {l("صفحة التسجيل", "Track page")}</Link>
               </div>
             </div>
-            <Field label={l("العنوان القانوني (بالعربية)", "Canonical title (Arabic)")} required>
+            <Field label={l("العنوان (بالعربية)", "Title (Arabic)")} required>
               <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={l("نوع الصوت / التصنيف الأخص", "Audio type / most-specific genre")} required>
+              <Field label={l("نوع التسجيل", "Recording type")} required>
                 <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
-                  {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{g.path_ar || g.name_ar}</option>)}
+                  {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{locale === "ar" ? g.path_ar || g.name_ar : g.path_en || g.name_en || g.name_ar}</option>)}
                 </select>
               </Field>
-              <Field label={l("مكان التسجيل", "Recording place")}>
-                <select className="input" value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
-                  <option value="">{l("غير معروف (بدون مكان)", "Unknown (no place)")}</option>
-                  {(options?.places || []).map((p: any) => <option key={p.id} value={p.id}>{p.display_ar}</option>)}
-                </select>
+              <Field group label={l("مكان التسجيل", "Recording place")}>
+                <PlaceInput value={placeName} onChange={setPlaceName} options={options?.places || []} />
               </Field>
             </div>
-            <Field label={l("المؤدون (بالترتيب)", "Performers (ordered)")}>
-              <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto rounded-2xl border border-line bg-bg/40 p-2.5">
-                {performerIds.length > 0 && <div className="mb-1 flex w-full flex-wrap gap-1.5 border-b border-line/60 pb-2">{performerIds.map((id, i) => { const p = (options?.performers || []).find((x: any) => x.id === id); return <span key={id} className="inline-flex items-center gap-1 rounded-full bg-brand/12 px-2.5 py-1 text-[11px] font-semibold text-brand">{num(i + 1, locale)}. {p?.name_ar || id}<button type="button" onClick={() => togglePerformer(id)} className="rounded-full p-0.5 hover:bg-brand/20"><X size={11} /></button></span>; })}</div>}
-                {(options?.performers || []).map((p: any) => <button key={p.id} type="button" onClick={() => togglePerformer(p.id)} className={cn("chip py-1 transition", performerIds.includes(p.id) && "chip-active")}>{p.name_ar}</button>)}
-              </div>
+            <Field group label={l("المؤدون (بالترتيب)", "Performers (ordered)")}>
+              <PerformersInput value={performerNames} onChange={setPerformerNames} options={options?.performers || []} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={l("تاريخ التسجيل", "Recording date")} hint="YYYY / YYYY-MM / YYYY-MM-DD — فارغ للمسح">
-                <input className="input ltr" dir="ltr" value={recDate} onChange={(e) => setRecDate(e.target.value.trim())} maxLength={10} placeholder="2024-03-15" />
+              <Field group label={l("تاريخ التسجيل", "Recording date")}>
+                <RecordingDateInput value={recDate} onChange={setRecDate} locale={locale} />
               </Field>
               <Field label={l("المقامات", "Maqamat")}>
                 <div className="flex flex-wrap gap-1.5">
@@ -291,7 +285,9 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
               </>
             )}
             {isLyricist && <Field label={l("كاتب الكلمات", "Lyricist")}><input className="input" value={lyricists} onChange={(e) => setLyricists(e.target.value)} /></Field>}
-            <Field label={l("الوسوم المخصصة (بيانات منصة)", "Custom tags (platform data)")}><input className="input" value={tags} onChange={(e) => setTags(e.target.value)} placeholder={l("مفصولة بفاصلة", "Comma-separated")} /></Field>
+            <Field group label={l("الوسوم المخصصة (بيانات منصة)", "Custom tags (platform data)")}>
+              <TagsInput value={tags} onChange={setTags} />
+            </Field>
             <div className="rounded-2xl border border-line/70 bg-bg/35 p-3.5">
               <div className="mb-2 text-xs font-bold text-muted">{l("الغلاف", "Artwork")}</div>
               <div className="flex flex-wrap items-center gap-3">
@@ -310,7 +306,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
               <p className="mt-2 text-[11px] leading-5 text-muted">{l("الغلاف جزء من الحمولة الموقّعة: أي تغيّر في صورته يعيد وسم الرئيسي وتوقيعه ويزيد الإصدار بمقدار ١. الرفع الفوري إجراء منفصل عن حفظ النموذج.", "Artwork is part of the signed payload: any byte change re-tags/re-signs the master and increments the version by 1. Immediate upload is a separate action from saving this form.")}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-4">
-              <Button onClick={save} loading={busy === "save"} disabled={!!busy} icon={<Save size={16} />}>{l("حفظ البيانات القانونية", "Save canonical metadata")}</Button>
+              <Button onClick={save} loading={busy === "save"} disabled={!!busy} icon={<Save size={16} />}>{l("حفظ بيانات التسجيل", "Save track metadata")}</Button>
               <Button variant="secondary" onClick={onClose} disabled={!!busy}>{t("cancel")}</Button>
               <span className="text-[11px] text-muted">{l("الحفظ بدون تغيير في الحمولة الموقّعة لا يزيد الإصدار.", "Saving without a change to the signed payload does not increment the version.")}</span>
             </div>
@@ -340,7 +336,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
             {track.staff_lyrics && (
               <div className="rounded-2xl border border-line/70 bg-bg/35 p-4 text-xs leading-6">
                 <div className="font-bold">{l("الكلمات المتزامنة", "Synchronized lyrics")}: {track.staff_lyrics.status === "APPROVED" ? l("معتمدة ومضمّنة (v" + track.version + ")", "Approved & embedded (v" + track.version + ")") : l("مسودة", "Draft")}</div>
-                <div className="text-muted">{l(`${num(track.staff_lyrics.segment_count, locale)} مقطعاً`, `${track.staff_lyrics.segment_count} segments`)}{track.staff_lyrics.confidence != null ? ` • ${l("الثقة", "Confidence")} ${num(Math.round(track.staff_lyrics.confidence * 100), locale)}%` : ""}</div>
+                <div className="text-muted">{countPhrase(track.staff_lyrics.segment_count, locale, "segment")}{track.staff_lyrics.confidence != null ? ` • ${l("الثقة", "Confidence")} ${num(Math.round(track.staff_lyrics.confidence * 100), locale)}%` : ""}</div>
               </div>
             )}
             {staff?.role === "ADMIN" && (
@@ -435,12 +431,12 @@ export function StaffTracksPage() {
   const selectedIds = Array.from(selected);
   const bulk = async (action: "publish" | "unpublish" | "delete_failed") => {
     if (!selectedIds.length) return;
-    if (action === "delete_failed" && !window.confirm(l(`حذف ${num(selectedIds.length, locale)} تسجيلاً فاشلاً نهائياً؟`, `Permanently delete ${selectedIds.length} failed track(s)?`))) return;
+    if (action === "delete_failed" && !window.confirm(l(`حذف ${countPhrase(selectedIds.length, "ar", "recording")} فاشلاً نهائياً؟`, `Permanently delete ${countPhrase(selectedIds.length, "en", "recording")}?`))) return;
     setBusy(action);
     try {
       const d = await post("/api/staff/tracks/bulk", { action, ids: selectedIds });
       const failed = (d.results || []).filter((r: any) => !r.ok).length;
-      toast(action === "delete_failed" ? l(`حُذف ${num(d.deleted, locale)} تسجيلاً فاشلاً.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `Deleted ${d.deleted} failed track(s).${failed ? ` ${failed} failed.` : ""}`) : l(`${action === "publish" ? "نُشر" : "أُلغي نشر"} ${num(d.changed, locale)} تسجيلاً.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `${action === "publish" ? "Published" : "Unpublished"} ${d.changed} track(s).${failed ? ` ${failed} failed.` : ""}`), failed ? "info" : "success");
+      toast(action === "delete_failed" ? l(`حُذف ${arCount(d.deleted, "recording")} فاشلاً.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "recording")}.${failed ? ` ${failed} failed.` : ""}`) : l(`${action === "publish" ? "نُشر" : "أُلغي نشر"} ${arCount(d.changed, "recording")}.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `${action === "publish" ? "Published" : "Unpublished"} ${countPhrase(d.changed, "en", "recording")}.${failed ? ` ${failed} failed.` : ""}`), failed ? "info" : "success");
       setSelected(new Set());
       load();
     } catch (e) {
@@ -454,7 +450,7 @@ export function StaffTracksPage() {
     setBusy("search");
     try {
       const d = await post("/api/staff/search/rebuild", {});
-      toast(l(`أُعيد بناء الفهرس: ${num(d.indexed, locale)} تسجيلاً (READY + DRAFT).`, `Catalog rebuilt: ${d.indexed} tracks indexed (READY + DRAFT).`), "success");
+      toast(l(`أُعيد بناء الفهرس: ${arCount(d.indexed, "recording")} (READY + DRAFT).`, `Catalog rebuilt: ${countPhrase(d.indexed, "en", "recording")} indexed (READY + DRAFT).`), "success");
     } catch (e) {
       toast(errText(e, locale), "error");
     } finally {
@@ -466,7 +462,7 @@ export function StaffTracksPage() {
     setBusy("retag");
     try {
       const d = await post("/api/staff/tracks/retag-all", {});
-      toast(l(`أُضيفت إعادة وسم ${num(d.tracks, locale)} تسجيلاً إلى المهام (رقم ${d.job_id}).`, `Queued re-tag for ${d.tracks} tracks (job ${d.job_id}).`), "success");
+      toast(l(`أُضيفت إعادة وسم ${arCount(d.tracks, "recording")} إلى المهام (رقم ${d.job_id}).`, `Queued re-tag for ${countPhrase(d.tracks, "en", "recording")} (job ${d.job_id}).`), "success");
     } catch (e) {
       toast(errText(e, locale), "error");
     } finally {
@@ -503,7 +499,7 @@ export function StaffTracksPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">{l("إدارة التسجيلات", "Track management")}</h1>
-          <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("ابحث في كل التسجيلات بأي حالة، عدّل البيانات القانونية والوسوم، انشر أو ألغِ النشر، أعد الوسم، أو أعد بناء فهرس البحث. كل تعديل موقّع يزيد الإصدار بمقدار ١.", "Search all tracks in every status, edit canonical metadata and tags, publish or unpublish, re-tag, or rebuild the search catalog. Every signed edit increments the version by 1.")}</p>
+          <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("ابحث في كل التسجيلات بأي حالة، عدّل بيانات التسجيل والوسوم، انشر أو ألغِ النشر، أعد الوسم، أو أعد بناء فهرس البحث. كل تعديل موقّع يزيد الإصدار بمقدار ١.", "Search all tracks in every status, edit track metadata and tags, publish or unpublish, re-tag, or rebuild the search catalog. Every signed edit increments the version by 1.")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to={to("/staff/add")} className="btn-primary btn-sm"><Plus size={15} /> {l("إضافة تسجيلات", "Add tracks")}</Link>
@@ -622,8 +618,8 @@ export function StaffAddPage() {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [genreId, setGenreId] = useState("");
-  const [performerIds, setPerformerIds] = useState<string[]>([]);
-  const [placeId, setPlaceId] = useState("");
+  const [performerNames, setPerformerNames] = useState<string[]>([]);
+  const [placeName, setPlaceName] = useState("");
   const [maqamat, setMaqamat] = useState<string[]>([]);
   const [lyricists, setLyricists] = useState("");
   const [recDate, setRecDate] = useState("");
@@ -631,7 +627,7 @@ export function StaffAddPage() {
   const [quranRefs, setQuranRefs] = useState<QuranRef[]>([]);
   const [hadithBook, setHadithBook] = useState("");
   const [hadithRefs, setHadithRefs] = useState<HadithRef[]>([]);
-  const [tags, setTags] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [artFile, setArtFile] = useState<File | null>(null);
   const [remoteArt, setRemoteArt] = useState("");
   const [autoLyrics, setAutoLyrics] = useState(true);
@@ -672,9 +668,9 @@ export function StaffAddPage() {
     if (!title.trim()) return setError(l("العنوان مطلوب.", "Title is required."));
     if (!genreId) return setError(l("اختر التصنيف.", "Choose a genre."));
     const payload: any = {
-      title: title.trim(), genre_id: genreId, performer_ids: performerIds, place_id: placeId || null, maqamat,
+      title: title.trim(), genre_id: genreId, performer_names: performerNames, place_name: placeName.trim(), maqamat,
       lyricists: isLyricist ? lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : [],
-      custom_tags: compactTags(tags), auto_lyrics: autoLyrics,
+      custom_tags: tags, auto_lyrics: autoLyrics,
     };
     if (recDate.trim()) payload.recording_date = recDate.trim();
     if (remoteArt.trim()) payload.artwork_remote_url = remoteArt.trim();
@@ -690,7 +686,7 @@ export function StaffAddPage() {
       const d = await uploadWithProgress("/api/staff/direct-add", form, (p) => setProgress(p));
       setLastResult(d);
       toast(l(`أُضيف التسجيل «${d.track?.title}» بالإصدار ١ وجدولت معالجته. سيظهر منشوراً بعد نجاح المعالجة والتوقيع.`, `Track “${d.track?.title}” added at version 1 and queued for processing. It will publish once processing and signing succeed.`), "success");
-      setFile(null); setTitle(""); setGenreId(""); setPerformerIds([]); setPlaceId(""); setMaqamat([]); setLyricists(""); setRecDate(""); setQuranRefs([]); setHadithRefs([]); setHadithBook(""); setTags(""); setArtFile(null); setRemoteArt("");
+      setFile(null); setTitle(""); setGenreId(""); setPerformerNames([]); setPlaceName(""); setMaqamat([]); setLyricists(""); setRecDate(""); setQuranRefs([]); setHadithRefs([]); setHadithBook(""); setTags([]); setArtFile(null); setRemoteArt("");
       if (fileRef.current) fileRef.current.value = "";
       if (artRef.current) artRef.current.value = "";
     } catch (err) {
@@ -714,7 +710,7 @@ export function StaffAddPage() {
       const existing = new Set(prev.map((f) => `${f.name}-${f.size}`));
       const merged = [...prev];
       for (const f of accepted) { if (!existing.has(`${f.name}-${f.size}`)) merged.push(f); }
-      if (merged.length > maxBatch) { toast(l(`الحد الأقصى ${num(maxBatch, locale)} ملفاً في الدفعة الواحدة.`, `A batch accepts at most ${maxBatch} files.`), "info"); return merged.slice(0, maxBatch); }
+      if (merged.length > maxBatch) { toast(l(`الحد الأقصى ${countPhrase(maxBatch, "ar", "file")} في الدفعة الواحدة.`, `A batch accepts at most ${countPhrase(maxBatch, "en", "file")}.`), "info"); return merged.slice(0, maxBatch); }
       return merged;
     });
     setBatchResult(null);
@@ -730,7 +726,7 @@ export function StaffAddPage() {
     try {
       const d = await uploadWithProgress("/api/staff/batch-add", form, (p) => setBatchProgress(p));
       setBatchResult(d);
-      toast(l(`اكتملت الدفعة: ${num(d.accepted, locale)} مقبولاً و${num(d.rejected, locale)} مرفوضاً. الكلمات معطّلة لهذه الدفعة.`, `Batch finished: ${d.accepted} accepted, ${d.rejected} rejected. Lyrics are disabled for this batch.`), d.accepted ? "success" : "info");
+      toast(l(`اكتملت الدفعة: تم قبول ${num(d.accepted, locale)} ورفض ${num(d.rejected, locale)}. الكلمات معطّلة لهذه الدفعة.`, `Batch finished: ${d.accepted} accepted, ${d.rejected} rejected. Lyrics are disabled for this batch.`), d.accepted ? "success" : "info");
       if (d.accepted) setBatchFiles([]);
     } catch (e) {
       toast(errText(e, locale), "error");
@@ -739,14 +735,13 @@ export function StaffAddPage() {
     }
   };
 
-  const togglePerformer = (id: string) => setPerformerIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const toggleMaqam = (m: string) => setMaqamat((p) => (p.includes(m) ? p.filter((x) => x !== m) : [...p, m]));
 
   return (
     <div className="space-y-5">
       <div>
         <h1 className="font-display text-2xl font-bold">{l("الإضافة المباشرة والدفعية", "Direct-add & batch-add")}</h1>
-        <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("أضف تسجيلاً واحداً بنموذج قانوني كامل يُنشر بعد المعالجة بالإصدار ١، أو أضف حتى ٥٠ ملفاً مشبعاً بوسوم تهبير القانونية. الإضافة الدفعية تتطلب مطابقة تامة للتصنيفات وتُعطّل الكلمات تلقائياً.", "Add a single recording with a full canonical form (published at version 1 after processing), or add up to 50 files carrying Tahbeer canonical tags. Batch-add requires exact taxonomy matches and disables lyrics by default.")}</p>
+        <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار ١، أو أضف حتى ٥٠ ملفاً مشبعاً بوسوم تحبير المضمّنة. الإضافة الدفعية تتطلب مطابقة تامة للتصنيفات وتُعطّل الكلمات تلقائياً.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add up to 50 files carrying embedded Tahbeer tags. Batch-add requires exact taxonomy matches and disables lyrics by default.")}</p>
       </div>
       <Tabs value={tab} onChange={(v) => setTab(v as any)} className="w-fit" tabs={[{ id: "direct", label: l("إضافة مباشرة (ملف واحد)", "Direct-add (one file)") }, { id: "batch", label: l("إضافة دفعية (حتى ٥٠ ملفاً)", "Batch-add (up to 50 files)") }]} />
 
@@ -763,29 +758,26 @@ export function StaffAddPage() {
               </div>
             </section>
             <section className="panel space-y-3.5 p-5">
-              <h2 className="font-display text-lg font-bold">{l("النموذج القانوني", "Canonical form")}</h2>
+              <h2 className="font-display text-lg font-bold">{l("بيانات التسجيل", "Recording metadata")}</h2>
               <Field label={l("العنوان (بالعربية)", "Title (Arabic)")} required><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} /></Field>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={l("نوع الصوت / التصنيف الأخص", "Audio type / most-specific genre")} required>
+                <Field label={l("نوع التسجيل", "Recording type")} required>
                   <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
                     <option value="">{l("اختر التصنيف…", "Choose genre…")}</option>
-                    {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{g.path_ar || g.name_ar}</option>)}
+                    {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{locale === "ar" ? g.path_ar || g.name_ar : g.path_en || g.name_en || g.name_ar}</option>)}
                   </select>
                 </Field>
-                <Field label={l("مكان التسجيل", "Recording place")}>
-                  <select className="input" value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
-                    <option value="">{l("غير معروف", "Unknown")}</option>
-                    {(options?.places || []).map((p: any) => <option key={p.id} value={p.id}>{p.display_ar}</option>)}
-                  </select>
+                <Field group label={l("مكان التسجيل", "Recording place")}>
+                  <PlaceInput value={placeName} onChange={setPlaceName} options={options?.places || []} />
                 </Field>
               </div>
-              <Field label={l("المؤدون (بالترتيب)", "Performers (ordered)")}>
-                <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-2xl border border-line bg-bg/40 p-2.5">
-                  {(options?.performers || []).map((p: any) => <button key={p.id} type="button" onClick={() => togglePerformer(p.id)} className={cn("chip py-1 transition", performerIds.includes(p.id) && "chip-active")}>{num(performerIds.indexOf(p.id) + 1, locale) && performerIds.includes(p.id) ? `${num(performerIds.indexOf(p.id) + 1, locale)}. ` : ""}{p.name_ar}</button>)}
-                </div>
+              <Field group label={l("المؤدون (بالترتيب)", "Performers (ordered)")}>
+                <PerformersInput value={performerNames} onChange={setPerformerNames} options={options?.performers || []} />
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={l("تاريخ التسجيل", "Recording date")} hint="YYYY / YYYY-MM / YYYY-MM-DD"><input className="input ltr" dir="ltr" value={recDate} onChange={(e) => setRecDate(e.target.value.trim())} maxLength={10} placeholder="2024-03-15" /></Field>
+                <Field group label={l("تاريخ التسجيل", "Recording date")}>
+                  <RecordingDateInput value={recDate} onChange={setRecDate} locale={locale} />
+                </Field>
                 <Field label={l("المقامات", "Maqamat")}>
                   <div className="flex flex-wrap gap-1.5">{maqamatAll.map((m: any) => <button key={m.name_ar} type="button" onClick={() => toggleMaqam(m.name_ar)} className={cn("chip py-1.5 transition", maqamat.includes(m.name_ar) && "chip-active")}>{m.name_ar}</button>)}</div>
                 </Field>
@@ -803,7 +795,9 @@ export function StaffAddPage() {
                 </>
               )}
               {isLyricist && <Field label={l("كاتب الكلمات", "Lyricist")}><input className="input" value={lyricists} onChange={(e) => setLyricists(e.target.value)} /></Field>}
-              <Field label={l("وسوم مخصصة (غير مضمّنة)", "Custom tags (never embedded)")}><input className="input" value={tags} onChange={(e) => setTags(e.target.value)} placeholder={l("مفصولة بفاصلة", "Comma-separated")} /></Field>
+              <Field group label={l("وسوم مخصصة (غير مضمّنة)", "Custom tags (never embedded)")}>
+                <TagsInput value={tags} onChange={setTags} />
+              </Field>
             </section>
           </div>
           <aside className="space-y-5">
@@ -844,11 +838,11 @@ export function StaffAddPage() {
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           <section className="panel p-5">
             <h2 className="mb-2 font-display text-lg font-bold">{l("ملفات الدفعة", "Batch files")}</h2>
-            <p className="mb-3 text-xs leading-6 text-muted">{l("تُقرأ البيانات القانونية من وسوم الملفات نفسها (العنوان، المؤدون، المكان، المقامات، التصنيف، التاريخ، الرواية/الكتاب، العنوان الفرعي/الفصول). يجب أن تطابق أسماء التصنيفات والمؤدين والأماكن والمقامات والروايات/كتب الحديث القيم المعتمدة حرفياً، وإلا يُرفض الملف مع بيان السبب. الكلمات معطّلة لهذه الدفعة.", "Canonical fields are read from each file’s own tags (title, performers, place, maqamat, genre, date, riwaya/book, subtitle/chapters). Genre, performer, place, maqam and riwaya/Hadith names must match approved values exactly, otherwise that file is rejected with a reason. Lyrics are disabled for the batch.")}</p>
+            <p className="mb-3 text-xs leading-6 text-muted">{l("تُقرأ البيانات المضمّنة من وسوم الملفات نفسها (العنوان، المؤدون، المكان، المقامات، التصنيف، التاريخ، الرواية/الكتاب، العنوان الفرعي/الفصول). يجب أن تطابق أسماء التصنيفات والمؤدين والأماكن والمقامات والروايات/كتب الحديث القيم المعتمدة حرفياً، وإلا يُرفض الملف مع بيان السبب. الكلمات معطّلة لهذه الدفعة.", "Embedded metadata fields are read from each file’s own tags (title, performers, place, maqamat, genre, date, riwaya/book, subtitle/chapters). Genre, performer, place, maqam and riwaya/Hadith names must match approved values exactly, otherwise that file is rejected with a reason. Lyrics are disabled for the batch.")}</p>
             <div onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={(e) => { e.preventDefault(); setDragOver(false); addBatchFiles(e.dataTransfer.files); }} className={cn("flex flex-col items-center justify-center gap-2.5 rounded-3xl border-2 border-dashed p-7 text-center transition", dragOver ? "border-gold bg-gold/[0.06]" : "border-line bg-bg/40 hover:border-gold/50")}>
               <div className="grid h-14 w-14 place-items-center rounded-2xl bg-gold/15 text-gold"><UploadCloud size={26} /></div>
               <div className="font-bold">{l("اسحب عدة ملفات صوتية هنا أو اخترها", "Drop multiple audio files here or choose them")}</div>
-              <div className="text-xs text-muted">{l(`حتى ${num(maxBatch, locale)} ملفاً في الدفعة • كل ملف حتى ${num(maxMb, locale)} م.ب • لا تُفعَّل الكلمات`, `Up to ${maxBatch} files per batch • ${maxMb} MB per file • lyrics disabled`)}</div>
+              <div className="text-xs text-muted">{l(`حتى ${countPhrase(maxBatch, "ar", "file")} في الدفعة • كل ملف حتى ${num(maxMb, locale)} م.ب • لا تُفعَّل الكلمات`, `Up to ${countPhrase(maxBatch, "en", "file")} per batch • ${maxMb} MB per file • lyrics disabled`)}</div>
               <button type="button" className="btn-secondary btn-sm" onClick={() => batchRef.current?.click()}><Plus size={14} /> {l("اختيار ملفات", "Choose files")}</button>
               <input ref={batchRef} type="file" multiple accept=".mp3,.m4a,.flac,.wav,.ogg,.aac,.mp4,audio/*,video/mp4" className="hidden" onChange={(e) => { if (e.target.files) addBatchFiles(e.target.files); e.currentTarget.value = ""; }} />
             </div>
@@ -866,7 +860,7 @@ export function StaffAddPage() {
                 </ul>
                 {batchBusy && <div className="mt-3"><div className="mb-1 flex justify-between text-xs font-semibold"><span>{l("جارٍ رفع الدفعة…", "Uploading batch…")}</span><span>{num(batchProgress, locale)}%</span></div><div className="h-2 overflow-hidden rounded-full bg-surface2"><div className="h-full rounded-full bg-gold transition-[width]" style={{ width: `${batchProgress}%` }} /></div></div>}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs text-muted">{l(`${num(batchFiles.length, locale)} ملفاً جاهزاً`, `${batchFiles.length} file(s) ready`)}</span>
+                  <span className="text-xs text-muted">{l(`${arCount(batchFiles.length, "file")} جاهزة للإرسال`, `${countPhrase(batchFiles.length, "en", "file")} ready`)}</span>
                   <div className="flex gap-2">
                     <Button variant="ghost" size="sm" onClick={() => setBatchFiles([])} disabled={batchBusy}>{l("تفريغ القائمة", "Clear list")}</Button>
                     <Button onClick={submitBatch} loading={batchBusy} icon={<UploadCloud size={16} />}>{l("بدء الإضافة الدفعية", "Start batch-add")}</Button>

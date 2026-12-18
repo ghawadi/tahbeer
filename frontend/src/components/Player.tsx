@@ -488,8 +488,8 @@ export function ExpandedPlayer() {
                       : l("مؤدٍ غير معروف", "Unknown performer")}
                   </div>
                   <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
-                    {current.audio_type && <span className="rounded-full bg-surface2 px-2.5 py-1 font-semibold text-ink/80">{locale === "ar" ? current.audio_type.name_ar : current.audio_type.name_en || current.audio_type.name_ar}</span>}
-                    {current.genre && current.genre.id !== current.audio_type?.id && <span className="rounded-full bg-surface2 px-2.5 py-1 text-muted">{locale === "ar" ? current.genre.name_ar : current.genre.name_en || current.genre.name_ar}</span>}
+                    {current.genre && <span className="rounded-full bg-surface2 px-2.5 py-1 font-semibold text-ink/80">{locale === "ar" ? current.genre.name_ar : current.genre.name_en || current.genre.name_ar}</span>}
+                    {current.place && <span className="rounded-full bg-surface2 px-2.5 py-1 text-muted">{locale === "ar" ? current.place.display_ar : current.place.display_en}</span>}
                     {current.maqamat?.map((m) => (
                       <span key={m} className="rounded-full bg-gold/15 px-2.5 py-1 font-semibold text-gold">
                         {l("مقام", "Maqam")} {m}
@@ -592,8 +592,8 @@ export function ExpandedPlayer() {
                 {tab === "info" && (
                   <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pe-1 text-sm">
                     <div className="rounded-2xl bg-surface2/60 p-3.5">
-                      <div className="text-xs font-bold text-muted">{l("التصنيف", "Classification")}</div>
-                      <div className="mt-1 leading-7">{current.genre?.path_ar && locale === "ar" ? current.genre.path_ar : current.genre?.path_en || current.genre?.name_ar}</div>
+                      <div className="text-xs font-bold text-muted">{l("التصنيف", "Type")}</div>
+                      <div className="mt-1 leading-7">{current.genre ? (locale === "ar" ? current.genre.name_ar : current.genre.name_en || current.genre.name_ar) : "—"}</div>
                     </div>
                     {current.subtitle_ref && (
                       <div className="rounded-2xl bg-surface2/60 p-3.5">

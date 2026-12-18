@@ -92,7 +92,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolumeState] = useState<number>(() => {
     try {
-      const v = Number(localStorage.getItem("tb-volume"));
+      const raw = localStorage.getItem("tb-volume");
+      if (raw === null) return 0.85;
+      const v = Number(raw);
       return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.85;
     } catch {
       return 0.85;
@@ -267,7 +269,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       ms.metadata = new MediaMetadata({
         title: track.title,
         artist,
-        album: track.subtitle_ref || track.genre?.name_ar || "تهبير",
+        album: track.subtitle_ref || track.genre?.name_ar || "تحبير",
         artwork,
       });
     } catch {

@@ -26,6 +26,8 @@ from ..track_service import (
     ROOT_HADITH,
     ROOT_HIDAA,
     ROOT_NASHEEDS,
+    find_or_create_performer,
+    find_or_create_place,
     genre_root_id,
     invalidate_download_copies,
 )
@@ -579,7 +581,9 @@ async def submit_upload(
     title: str = Form(...),
     genre_id: str = Form(...),
     performer_ids: str = Form("[]"),
+    performer_names: str = Form("[]"),
     place_id: str = Form(""),
+    place_name: str = Form(""),
     recording_date: str = Form(""),
     lyricists: str = Form("[]"),
     hadith_book: str = Form(""),
@@ -591,7 +595,10 @@ async def submit_upload(
     if not title_clean or len(title_clean) > 300:
         raise HTTPException(400, {"code": "invalid_title", "message": "Title is required (max 300 characters)."})
     notes_clean = clean_multiline(notes, 1000)
-    perf_ids = [clean_str(x, 80) for x in _parse_json_list(performer_ids, "performer_ids", 20) if clean_str(x, 80)]
+    parsed_performer_ids = [clean_str(x, 80) for x in _parse_json_list(performer_ids, "performer_ids", 20) if clean_str(x, 80)]
+    parsed_performer_names = [re.sub(r"\s+", " ", clean_str(x, 160)).strip() for x in _parse_json_list(performer_names, "performer_names", 20)]
+    parsed_performer_names = [x for x in parsed_performer_names if x]
+    place_name_clean = clean_str(place_name, 200)
     lyricists_raw = [clean_str(x, 120) for x in _parse_json_list(lyricists, "lyricists", 10) if clean_str(x, 120)]
     date_clean = clean_str(recording_date, 10) or None
     r_y = r_m = r_d = None
@@ -650,13 +657,24 @@ async def submit_upload(
             genre = one(conn, "SELECT * FROM genres WHERE id = ?", (genre_id,))
             if not genre:
                 raise HTTPException(400, {"code": "invalid_genre", "message": "Unknown audio type."})
-            for pid in perf_ids:
-                if not one(conn, "SELECT id FROM performers WHERE id = ?", (pid,)):
-                    raise HTTPException(400, {"code": "invalid_performer", "message": "Unknown performer."})
-            place_clean = clean_str(place_id, 80) or None
-            if place_clean and not one(conn, "SELECT id FROM places WHERE id = ?", (place_clean,)):
-                raise HTTPException(400, {"code": "invalid_place", "message": "Unknown recording place."})
             root = genre_root_id(conn, genre_id)
+            perf_ids: list[str] = []
+            if parsed_performer_names:
+                for nm in parsed_performer_names:
+                    pid = find_or_create_performer(conn, nm, root)
+                    if pid not in perf_ids:
+                        perf_ids.append(pid)
+            else:
+                for pid in parsed_performer_ids:
+                    if not one(conn, "SELECT id FROM performers WHERE id = ?", (pid,)):
+                        raise HTTPException(400, {"code": "invalid_performer", "message": "Unknown performer."})
+                    perf_ids.append(pid)
+            if place_name_clean:
+                place_clean = find_or_create_place(conn, place_name_clean)
+            else:
+                place_clean = clean_str(place_id, 80) or None
+                if place_clean and not one(conn, "SELECT id FROM places WHERE id = ?", (place_clean,)):
+                    raise HTTPException(400, {"code": "invalid_place", "message": "Unknown recording place."})
             book_clean = clean_str(hadith_book, 200) or None if root == ROOT_HADITH else None
             final_lyricists = lyricists_raw if root in (ROOT_NASHEEDS, ROOT_HIDAA) else []
             now = now_iso()

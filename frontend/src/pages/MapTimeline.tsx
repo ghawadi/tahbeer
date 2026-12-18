@@ -8,7 +8,7 @@ import { useI18n } from "../lib/i18n";
 import { useAuth, useToast } from "../context/AppContexts";
 import { usePlayer } from "../context/PlayerContext";
 import { errText, get, type Track } from "../lib/api";
-import { formatDuration, formatDualDate, num } from "../lib/format";
+import { countPhrase, formatDuration, formatDualDate, num } from "../lib/format";
 import { ActiveChips, FiltersPanel, readBrowseState } from "../components/filters";
 import { Cover, Drawer, EmptyState, Spinner, cn } from "../components/ui";
 
@@ -88,6 +88,8 @@ export function MapPage() {
   const mapRef = useRef<L.Map | null>(null);
   const clusterRef = useRef<any>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const player = usePlayer();
   const actionsRef = useRef({ play: (tr: Track) => player.playTrack(tr, { queue: [tr] }), nav: (path: string) => nav(to(path)) });
   actionsRef.current = { play: (tr) => player.playTrack(tr, { queue: [tr] }), nav: (path) => nav(to(path)) };
@@ -133,7 +135,23 @@ export function MapPage() {
       maxZoom: 18,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
     }).addTo(map);
-    clusterRef.current = (L as any).markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 52, spiderfyOnMaxZoom: true });
+    clusterRef.current = (L as any).markerClusterGroup({
+      showCoverageOnHover: false,
+      maxClusterRadius: 52,
+      spiderfyOnMaxZoom: true,
+      iconCreateFunction: (cluster: any) => {
+        const total = cluster
+          .getAllChildMarkers()
+          .reduce((sum: number, m: any) => sum + Number(m.options?.trackCount || 0), 0);
+        const shown = total || cluster.getChildCount();
+        const sizeCls = shown < 10 ? "marker-cluster-small" : shown < 100 ? "marker-cluster-medium" : "marker-cluster-large";
+        return L.divIcon({
+          html: `<div><span>${num(shown, localeRef.current)}</span></div>`,
+          className: `marker-cluster ${sizeCls}`,
+          iconSize: new L.Point(40, 40),
+        });
+      },
+    });
     map.addLayer(clusterRef.current);
     return () => {
       map.remove();
@@ -154,6 +172,7 @@ export function MapPage() {
       if (typeof pl.latitude !== "number" || typeof pl.longitude !== "number") continue;
       const icon = L.divIcon({ className: "", html: `<div class="tb-marker"><span>${num(m.count, locale)}</span></div>`, iconSize: [38, 38], iconAnchor: [19, 36], popupAnchor: [0, -34] });
       const marker = L.marker([pl.latitude, pl.longitude], { icon, title: locale === "ar" ? pl.display_ar : pl.display_en, alt: pl.name_ar });
+      (marker.options as any).trackCount = Number(m.count || 0);
       const popup = document.createElement("div");
       popup.className = "space-y-2 text-start";
       const head = document.createElement("div");
@@ -162,7 +181,7 @@ export function MapPage() {
       title.textContent = locale === "ar" ? pl.name_ar : pl.name_ar;
       const sub = document.createElement("div");
       sub.className = "text-xs opacity-70";
-      sub.textContent = `${locale === "ar" ? pl.display_ar : pl.display_en} • ${num(m.count, locale)} ${l("تسجيلاً", "recordings")} • ${l("الدقة", "Precision")}: ${pl.precision}`;
+      sub.textContent = `${locale === "ar" ? pl.display_ar : pl.display_en} • ${countPhrase(m.count, locale, "recording")} • ${l("الدقة", "Precision")}: ${pl.precision}`;
       head.appendChild(title);
       head.appendChild(sub);
       popup.appendChild(head);
@@ -236,7 +255,7 @@ export function MapPage() {
       <div className="mb-4 flex flex-wrap items-center gap-2.5">
         <SearchBox value={state.q} onDebounced={(v) => setParam("q", v)} />
         <button type="button" onClick={() => setFiltersOpen(true)} className="btn-secondary btn-sm h-10 lg:hidden"><Filter size={15} /> {t("filters")}{activeFilterCount > 0 ? ` (${num(activeFilterCount, locale)})` : ""}</button>
-        <span className="text-xs text-muted">{loading ? <Spinner size={14} /> : data ? l(`${num(data.total_tracks, locale)} تسجيلاً في ${num(data.markers.length, locale)} مكاناً`, `${data.total_tracks} recordings across ${data.markers.length} places`) : ""}</span>
+        <span className="text-xs text-muted">{loading ? <Spinner size={14} /> : data ? l(`${countPhrase(data.total_tracks, "ar", "recording")} في ${countPhrase(data.markers.length, "ar", "place")}`, `${countPhrase(data.total_tracks, "en", "recording")} across ${countPhrase(data.markers.length, "en", "place")}`) : ""}</span>
       </div>
 
       <div className="flex items-start gap-6">
@@ -314,7 +333,7 @@ function TimelineItem({ tr, index }: { tr: Track; index: number }) {
         <Link to={to(`/tracks/${tr.slug || tr.id}`)} className="line-clamp-1 font-semibold text-ink transition hover:text-brand">{tr.title}</Link>
         <div className="mt-0.5 line-clamp-1 text-xs text-muted">
           {(tr.performers || []).map((p) => (locale === "ar" ? p.name_ar : p.name_en || p.name_ar)).join("، ") || l("مؤدٍ غير معروف", "Unknown performer")}
-          {tr.audio_type ? ` • ${locale === "ar" ? tr.audio_type.name_ar : tr.audio_type.name_en || tr.audio_type.name_ar}` : ""}
+          {tr.genre ? ` • ${locale === "ar" ? tr.genre.name_ar : tr.genre.name_en || tr.genre.name_ar}` : ""}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="rounded-full bg-gold/10 px-2 py-0.5 font-semibold text-gold">{prec === "day" ? date.long : prec === "month" ? date.long : date.long}</span>
@@ -452,7 +471,7 @@ export function TimelinePage() {
           <span className="px-2 text-[11px] font-semibold text-muted">{zoom === 0 ? l("سنوات", "Years") : zoom === 1 ? l("سنوات وأشهر", "Years & months") : l("سنوات وأشهر وأيام", "Years, months & days")}</span>
           <button type="button" onClick={() => setZoom((z) => Math.min(2, z + 1))} disabled={zoom >= 2} className="btn-icon h-8 w-8 border-transparent bg-transparent" title={l("تكبير التفصيل", "Zoom in")} aria-label={l("تكبير التفصيل", "Zoom in")}><ZoomIn size={15} /></button>
         </div>
-        <span className="text-xs text-muted">{loading ? <Spinner size={14} /> : data ? l(`${num(data.returned, locale)} من ${num(data.total, locale)} تسجيلاً مؤرخاً`, `${data.returned} of ${data.total} dated recordings`) : ""}</span>
+        <span className="text-xs text-muted">{loading ? <Spinner size={14} /> : data ? l(`عرض ${num(data.returned, locale)} من أصل ${countPhrase(data.total, "ar", "recording")}`, `Showing ${data.returned} of ${countPhrase(data.total, "en", "recording")}`) : ""}</span>
       </div>
 
       <div className="flex items-start gap-6">
@@ -476,7 +495,7 @@ export function TimelinePage() {
                   <div className="absolute start-0 top-1 hidden h-10 w-10 place-items-center rounded-2xl border border-gold/50 bg-surface font-display text-xs font-bold text-gold shadow-soft sm:grid">{num(yg.year, locale)}</div>
                   <div className="mb-3 flex items-baseline gap-2">
                     <h2 className="font-display text-2xl font-bold">{num(yg.year, locale)} <span className="text-base font-medium text-muted">{l("م", "CE")}</span></h2>
-                    <span className="text-xs text-muted">{l(`${num(countYear(yg), locale)} تسجيلاً`, `${countYear(yg)} recordings`)}</span>
+                    <span className="text-xs text-muted">{countPhrase(countYear(yg), locale, "recording")}</span>
                   </div>
                   {yg.yearItems.length > 0 && <div className="mb-4 space-y-2">{yg.yearItems.map(renderTrack)}</div>}
                   {zoom >= 1 &&
@@ -496,12 +515,12 @@ export function TimelinePage() {
                             </div>
                           ))}
                         {zoom < 2 && mg.days.length > 0 && (
-                          <button type="button" onClick={() => setZoom(2)} className="mb-1 inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"><ZoomIn size={13} /> {l(`عرض ${num(countDays(mg), locale)} تسجيلاً حسب اليوم`, `Show ${countDays(mg)} recordings by day`)}</button>
+                          <button type="button" onClick={() => setZoom(2)} className="mb-1 inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"><ZoomIn size={13} /> {l(`عرض ${countPhrase(countDays(mg), "ar", "recording")} حسب اليوم`, `Show ${countPhrase(countDays(mg), "en", "recording")} by day`)}</button>
                         )}
                       </div>
                     ))}
                   {zoom === 0 && yg.months.length > 0 && (
-                    <button type="button" onClick={() => setZoom(1)} className="text-xs font-semibold text-brand hover:underline">{l(`تكبير لعرض الأشهر (${num(countMonths(yg), locale)} تسجيلاً)`, `Zoom in for months (${countMonths(yg)} recordings)`)}</button>
+                    <button type="button" onClick={() => setZoom(1)} className="text-xs font-semibold text-brand hover:underline">{l(`تكبير لعرض الأشهر (${countPhrase(countMonths(yg), "ar", "recording")})`, `Zoom in for months (${countPhrase(countMonths(yg), "en", "recording")})`)}</button>
                   )}
                 </section>
               ))}

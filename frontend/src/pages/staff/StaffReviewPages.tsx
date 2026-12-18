@@ -41,9 +41,10 @@ import {
 import { useI18n } from "../../lib/i18n";
 import { useToast } from "../../context/AppContexts";
 import { del, errText, get, patch, post, put, type LyricSegment, type Track } from "../../lib/api";
-import { formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../../lib/format";
+import { countPhrase, formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../../lib/format";
 import { compactTags, prettyJson } from "../../lib/staffUtils";
 import { Badge, Button, Cover, Drawer, EmptyState, Field, Modal, PageLoader, Spinner, StatusBadge, Tabs, Waveform, cn } from "../../components/ui";
+import { PerformersInput, PlaceInput, RecordingDateInput, TagsInput } from "../../components/inputs";
 import { HadithRefsEditor, QuranRefsEditor, type HadithRef, type QuranRef } from "./StaffWidgets";
 
 // ===========================================================================
@@ -75,7 +76,7 @@ export function StaffDashboard() {
     setBusy("search");
     try {
       const d = await post("/api/staff/search/rebuild", {});
-      toast(l(`أُعيد بناء فهرس البحث: ${num(d.indexed, locale)} تسجيلاً.`, `Search catalog rebuilt: ${d.indexed} recordings indexed.`), "success");
+      toast(l(`أُعيد بناء فهرس البحث: ${countPhrase(d.indexed, "ar", "recording")}.`, `Search catalog rebuilt: ${countPhrase(d.indexed, "en", "recording")} indexed.`), "success");
       load();
     } catch (e) {
       toast(errText(e, locale), "error");
@@ -87,7 +88,7 @@ export function StaffDashboard() {
     setBusy("retag");
     try {
       const d = await post("/api/staff/tracks/retag-all", {});
-      toast(l(`أُضيفت إعادة وسم ${num(d.tracks, locale)} تسجيلاً إلى قائمة المهام (رقم ${d.job_id}). لن تتغير الإصدارات.`, `Queued re-tag for ${d.tracks} recordings (job ${d.job_id}). Versions will not change.`), "success");
+      toast(l(`أُضيفت إعادة وسم ${countPhrase(d.tracks, "ar", "recording")} إلى قائمة المهام (رقم ${d.job_id}). لن تتغير الإصدارات.`, `Queued re-tag for ${countPhrase(d.tracks, "en", "recording")} (job ${d.job_id}). Versions will not change.`), "success");
     } catch (e) {
       toast(errText(e, locale), "error");
     } finally {
@@ -255,7 +256,7 @@ export function StaffUploadsQueue() {
     setBusy(action);
     try {
       const d = await post("/api/staff/uploads/bulk", { ids, action, reason: reason.trim() });
-      toast(l(`تم ${action === "cancel" ? "إلغاء" : "رفض"} ${num(d.count, locale)} طلباً.${d.skipped.length ? ` تُخطي ${num(d.skipped.length, locale)}.` : ""}`, `${action === "cancel" ? "Cancelled" : "Rejected"} ${d.count} request(s).${d.skipped.length ? ` Skipped ${d.skipped.length}.` : ""}`), "success");
+      toast(l(`تم ${action === "cancel" ? "إلغاء" : "رفض"} ${countPhrase(d.count, "ar", "request")}.${d.skipped.length ? ` تم تخطي ${num(d.skipped.length, locale)}.` : ""}`, `${action === "cancel" ? "Cancelled" : "Rejected"} ${countPhrase(d.count, "en", "request")}.${d.skipped.length ? ` Skipped ${d.skipped.length}.` : ""}`), "success");
       setReason("");
       load();
     } catch (e) {
@@ -280,7 +281,7 @@ export function StaffUploadsQueue() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">{l("مراجعة طلبات الرفع", "Upload review queue")}</h1>
-          <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("تصل الملفات إلى حجر خاص، ويحللها النظام تلقائياً (فحص، موجة، نسخ أولي، اقتراحات سور ومقامات). راجع البيانات القانونية ثم اعتمد النسخة الأولى أو ارفض مع سبب إلزامي.", "Files arrive in private quarantine and are analysed automatically (probe, waveform, draft transcription, surah/maqam suggestions). Review canonical metadata, then approve version 1 or reject with a required reason.")}</p>
+          <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("تصل الملفات إلى حجر خاص، ويحللها النظام تلقائياً (فحص، موجة، نسخ أولي، اقتراحات سور ومقامات). راجع بيانات التسجيل ثم اعتمد النسخة الأولى أو ارفض مع سبب إلزامي.", "Files arrive in private quarantine and are analysed automatically (probe, waveform, draft transcription, surah/maqam suggestions). Review the recording metadata, then approve version 1 or reject with a required reason.")}</p>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); setPage(1); load(); }} className="relative min-w-[220px]">
           <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
@@ -381,8 +382,8 @@ export function StaffUploadDetail() {
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [genreId, setGenreId] = useState("");
-  const [performerIds, setPerformerIds] = useState<string[]>([]);
-  const [placeId, setPlaceId] = useState("");
+  const [performerNames, setPerformerNames] = useState<string[]>([]);
+  const [placeName, setPlaceName] = useState("");
   const [maqamat, setMaqamat] = useState<string[]>([]);
   const [lyricists, setLyricists] = useState("");
   const [hadithBook, setHadithBook] = useState("");
@@ -390,12 +391,17 @@ export function StaffUploadDetail() {
   const [quranRefs, setQuranRefs] = useState<QuranRef[]>([]);
   const [riwayaId, setRiwayaId] = useState("hafs");
   const [recDate, setRecDate] = useState("");
-  const [tags, setTags] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [remoteArt, setRemoteArt] = useState("");
   const [generateLyrics, setGenerateLyrics] = useState(true);
   const [rejectReason, setRejectReason] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const surahLabel = (n: number | string) => {
+    const s = surahs.find((x: any) => Number(x.number) === Number(n));
+    const name = s ? (locale === "ar" ? s.name_ar : s.name_en || s.name_ar) : "";
+    return name ? `${l("سورة", "Surah")} ${name}` : l("سورة", "Surah");
+  };
 
   const load = useCallback(async () => {
     if (!uploadId) return;
@@ -409,8 +415,10 @@ export function StaffUploadDetail() {
       if (!upload) {
         setTitle(u.title || "");
         setGenreId(u.genre_id || "");
-        setPerformerIds(u.performer_ids || []);
-        setPlaceId(u.place_id || "");
+        const allPerformers = opt?.performers || [];
+        setPerformerNames((u.performer_ids || []).map((id: string) => allPerformers.find((p: any) => p.id === id)?.name_ar || id).filter(Boolean));
+        const pl = (opt?.places || []).find((p: any) => p.id === u.place_id);
+        setPlaceName(pl ? (locale === "ar" ? pl.display_ar || pl.name_ar : pl.display_en || pl.name_ar) : "");
         setLyricists((u.lyricists || []).join("، "));
         setHadithBook(u.hadith_book || "");
         const y = u.recording_year;
@@ -469,17 +477,15 @@ export function StaffUploadDetail() {
     toast(l("أُضيفت السورة المقترحة إلى مراجع القرآن — راجعها قبل الاعتماد.", "Suggested surah added to Quran references — review before approval."), "info");
   };
   const toggleMaqam = (name: string) => setMaqamat((prev) => (prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]));
-  const togglePerformer = (id: string) => setPerformerIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const approve = async () => {
     setError(null);
     if (!title.trim()) return setError(l("العنوان مطلوب.", "Title is required."));
     if (!genreId) return setError(l("اختر التصنيف.", "Choose a genre."));
     const payload: any = {
-      title: title.trim(), genre_id: genreId, performer_ids: performerIds, place_id: placeId || null, maqamat, lyricists: isLyricist ? lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : [],
-      custom_tags: compactTags(tags), generate_lyrics: generateLyrics,
+      title: title.trim(), genre_id: genreId, performer_names: performerNames, place_name: placeName.trim(), maqamat, lyricists: isLyricist ? lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : [],
+      custom_tags: tags, generate_lyrics: generateLyrics, recording_date: recDate.trim(),
     };
-    if (recDate.trim()) payload.recording_date = recDate.trim();
     if (remoteArt.trim()) payload.artwork_remote_url = remoteArt.trim();
     if (isQuran) {
       payload.riwaya_id = riwayaId;
@@ -490,9 +496,9 @@ export function StaffUploadDetail() {
     }
     setBusy("approve");
     try {
-      const d = await post(`/api/staff/uploads/${uploadId}/approve`, payload);
+      await post(`/api/staff/uploads/${uploadId}/approve`, payload);
       toast(l(`اعتُمد الطلب وأُنشئ التسجيل بالإصدار ١. تجري المعالجة والتوقيع في الخلفية.`, `Request approved and track created at version 1. Processing and signing are running in the background.`), "success");
-      nav(to(`/staff/tracks?edit=${d.track_id}`));
+      nav(to("/staff/tracks"));
     } catch (e) {
       setError(errText(e, locale));
     } finally {
@@ -584,7 +590,7 @@ export function StaffUploadDetail() {
                     <ul className="mt-2 space-y-1.5">
                       {suggestions.quran.map((s: any, i: number) => (
                         <li key={i} className="flex items-center justify-between gap-2 text-xs">
-                          <span>{l("سورة", "Surah")} {s.surah} • {l("آيات", "ayahs")} {(s.ayahs || []).join(", ")} • {l("الثقة", "confidence")} {num(Math.round((s.confidence || 0) * 100), locale)}%</span>
+                          <span>{surahLabel(s.surah)} • {l("آيات", "ayahs")} {(s.ayahs || []).join(", ")} • {l("الثقة", "confidence")} {num(Math.round((s.confidence || 0) * 100), locale)}%</span>
                           {isQuran && <button type="button" className="btn-secondary btn-sm py-1" onClick={() => applySuggestionQuran(s)}>{l("استخدام", "Use")}</button>}
                         </li>
                       ))}
@@ -621,12 +627,12 @@ export function StaffUploadDetail() {
           </section>
         </div>
 
-        {/* Canonical form */}
+        {/* Review metadata form */}
         <div className="space-y-5">
           {isPending ? (
             <section className="panel p-5">
               <div className="mb-3 flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 font-display text-lg font-bold"><ShieldCheck size={18} className="text-gold" /> {l("النموذج القانوني للمراجعة", "Canonical review form")}</h2>
+                <h2 className="flex items-center gap-2 font-display text-lg font-bold"><ShieldCheck size={18} className="text-gold" /> {l("بيانات التسجيل للمراجعة", "Recording metadata for review")}</h2>
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
@@ -638,18 +644,8 @@ export function StaffUploadDetail() {
                     if (p.genre_id) setGenreId(p.genre_id);
                     if (tagsug.recording_date) setRecDate(String(tagsug.recording_date));
                     if (tagsug.lyricists?.length) setLyricists(tagsug.lyricists.join("، "));
-                    if (tagsug.performers?.length) {
-                      const ids: string[] = [];
-                      for (const nm of tagsug.performers) {
-                        const found = (options?.performers || []).find((x: any) => x.name_ar.trim().toLowerCase() === String(nm).trim().toLowerCase());
-                        if (found && !ids.includes(found.id)) ids.push(found.id);
-                      }
-                      if (ids.length) setPerformerIds(ids);
-                    }
-                    if (tagsug.place) {
-                      const found = (options?.places || []).find((x: any) => x.display_ar.trim() === String(tagsug.place).trim());
-                      if (found) setPlaceId(found.id);
-                    }
+                    if (tagsug.performers?.length) setPerformerNames(tagsug.performers.map((x: any) => String(x).trim()).filter(Boolean));
+                    if (tagsug.place) setPlaceName(String(tagsug.place).trim());
                     if (tagsug.maqamat?.length) {
                       const valid = tagsug.maqamat.filter((m: string) => maqamatAll.some((x: any) => x.name_ar === m));
                       if (valid.length) setMaqamat(valid);
@@ -662,36 +658,26 @@ export function StaffUploadDetail() {
               </div>
               {error && <p className="mb-3 flex items-start gap-2 rounded-2xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs leading-6 text-danger"><AlertTriangle size={15} className="mt-1 shrink-0" /> {error}</p>}
               <div className="space-y-3.5">
-                <Field label={l("العنوان القانوني (بالعربية)", "Canonical title (Arabic)")} required>
+                <Field label={l("العنوان (بالعربية)", "Title (Arabic)")} required>
                   <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
                 </Field>
-                <Field label={l("نوع الصوت / التصنيف الأخص", "Audio type / most-specific genre")} required>
+                <Field label={l("نوع التسجيل", "Recording type")} required>
                   <select className="input" value={genreId} onChange={(e) => { setGenreId(e.target.value); }}>
                     <option value="">{l("اختر التصنيف…", "Choose genre…")}</option>
                     {(options?.genres || []).map((g: any) => (
-                      <option key={g.id} value={g.id}>{g.path_ar || g.name_ar}</option>
+                      <option key={g.id} value={g.id}>{locale === "ar" ? g.path_ar || g.name_ar : g.path_en || g.name_en || g.name_ar}</option>
                     ))}
                   </select>
                 </Field>
-                <Field label={l("المؤدون (بالترتيب)", "Performers (ordered)")}>
-                  <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto rounded-2xl border border-line bg-bg/40 p-2.5">
-                    {performerIds.length > 0 && <div className="mb-1 flex w-full flex-wrap gap-1.5 border-b border-line/60 pb-2">{performerIds.map((id, i) => { const p = (options?.performers || []).find((x: any) => x.id === id); return <span key={id} className="inline-flex items-center gap-1 rounded-full bg-brand/12 px-2.5 py-1 text-[11px] font-semibold text-brand">{num(i + 1, locale)}. {p?.name_ar || id}<button type="button" onClick={() => togglePerformer(id)} className="rounded-full p-0.5 hover:bg-brand/20"><X size={11} /></button></span>; })}</div>}
-                    {(options?.performers || []).map((p: any) => (
-                      <button key={p.id} type="button" onClick={() => togglePerformer(p.id)} className={cn("chip py-1 transition", performerIds.includes(p.id) ? "chip-active" : "")}>{p.name_ar}</button>
-                    ))}
-                  </div>
+                <Field group label={l("المؤدون (بالترتيب)", "Performers (ordered)")}>
+                  <PerformersInput value={performerNames} onChange={setPerformerNames} options={options?.performers || []} />
                 </Field>
-                <div className="grid gap-3.5 sm:grid-cols-2">
-                  <Field label={l("مكان التسجيل", "Recording place")}>
-                    <select className="input" value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
-                      <option value="">{l("غير معروف", "Unknown")}</option>
-                      {(options?.places || []).map((p: any) => <option key={p.id} value={p.id}>{p.display_ar}</option>)}
-                    </select>
-                  </Field>
-                  <Field label={l("تاريخ التسجيل", "Recording date")} hint="YYYY / YYYY-MM / YYYY-MM-DD">
-                    <input className="input ltr" dir="ltr" value={recDate} onChange={(e) => setRecDate(e.target.value.trim())} placeholder="2024-03-15" maxLength={10} />
-                  </Field>
-                </div>
+                <Field group label={l("مكان التسجيل", "Recording place")}>
+                  <PlaceInput value={placeName} onChange={setPlaceName} options={options?.places || []} />
+                </Field>
+                <Field group label={l("تاريخ التسجيل", "Recording date")}>
+                  <RecordingDateInput value={recDate} onChange={setRecDate} locale={locale} />
+                </Field>
                 <Field label={l("المقامات (المعتمدة فقط)", "Maqamat (approved set only)")}>
                   <div className="flex flex-wrap gap-1.5">
                     {maqamatAll.map((m: any) => (
@@ -729,8 +715,8 @@ export function StaffUploadDetail() {
                   </Field>
                 )}
                 {!rootIdKnown(genreRoot) && <p className="rounded-xl bg-surface2/60 px-3 py-2 text-[11px] leading-6 text-muted">{l("اختر التصنيف لتظهر الحقول الشرطية الخاصة بنوع الصوت (الرواية والسور للقرآن، الكتاب والفصول للأحاديث، كاتب الكلمات للأناشيد والحداء).", "Choose a genre to reveal conditional fields (riwaya/Quran sets for recitations, book/chapters for Hadith, lyricist for nasheeds/hidaa).")}</p>}
-                <Field label={l("وسوم مخصصة (بيانات منصة للاكتشاف، غير مضمّنة)", "Custom tags (platform discovery data, never embedded)")}>
-                  <input className="input" value={tags} onChange={(e) => setTags(e.target.value)} placeholder={l("مفصولة بفاصلة", "Comma-separated")} />
+                <Field group label={l("وسوم مخصصة (بيانات منصة للاكتشاف، غير مضمّنة)", "Custom tags (platform discovery data, never embedded)")}>
+                  <TagsInput value={tags} onChange={setTags} />
                 </Field>
                 <Field label={l("استبدال الغلاف بصورة من رابط HTTPS (اختياري)", "Replace artwork with an HTTPS image URL (optional)")} hint={l("يُجلب من الخادم مع حظر العناوين الخاصة والمحلية وتحديد الحجم والنوع.", "Fetched server-side with SSRF protection, size cap and image-only validation.")}>
                   <input className="input ltr" dir="ltr" value={remoteArt} onChange={(e) => setRemoteArt(e.target.value)} placeholder="https://example.com/cover.jpg" />
@@ -803,7 +789,7 @@ export function StaffLyricsQueue() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">{l("مراجعة الكلمات المتزامنة", "Synchronized lyrics review")}</h1>
-          <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("يولّد النظام مسودة تلقائية (نص عثماني قانوني للقرآن مع محاذاة الأنفاس، أو نصوص مراجع الحديث، أو عبارات الأذان، أو نسخ صوتي للأناشيد). راجع كل مقطع ووقته ثم اعتمد — الاعتماد يضمّن الكلمات في الملف الرئيسي ويعيد توقيعه ويزيد الإصدار.", "Automation always produces a draft (canonical Uthmani text aligned by breath continuity for Quran, corpus text for Hadith, fixed phrases for Adhan, raw transcription for nasheeds). Review each segment and timing, then approve — approval embeds lyrics in the master, re-signs it and increments the version.")}</p>
+          <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("يولّد النظام مسودة تلقائية (نص عثماني معتمد للقرآن مع محاذاة الأنفاس، أو نصوص مراجع الحديث، أو عبارات الأذان، أو نسخ صوتي للأناشيد). راجع كل مقطع ووقته ثم اعتمد — الاعتماد يضمّن الكلمات في الملف الرئيسي ويعيد توقيعه ويزيد الإصدار.", "Automation always produces a draft (standard Uthmani text aligned by breath continuity for Quran, corpus text for Hadith, fixed phrases for Adhan, raw transcription for nasheeds). Review each segment and timing, then approve — approval embeds lyrics in the master, re-signs it and increments the version.")}</p>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); setPage(1); load(); }} className="relative min-w-[220px]">
           <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
@@ -829,7 +815,7 @@ export function StaffLyricsQueue() {
                 </div>
               </div>
               <div className="mt-3 grid grid-cols-3 gap-2 rounded-2xl bg-surface2/60 p-2.5 text-center text-[11px]">
-                <div><div className="font-bold text-ink">{num(it.lyrics.segment_count, locale)}</div><div className="text-muted">{l("مقطعاً", "segments")}</div></div>
+                <div className="flex flex-col justify-center"><div className="font-bold leading-5 text-ink">{countPhrase(it.lyrics.segment_count, locale, "segment")}</div></div>
                 <div><div className="font-bold text-ink">{it.lyrics.confidence != null ? `${num(Math.round(it.lyrics.confidence * 100), locale)}%` : "—"}</div><div className="text-muted">{l("الثقة", "confidence")}</div></div>
                 <div><div className="font-bold text-ink">{it.lyrics.updated_at ? timeAgo(it.lyrics.updated_at, locale) : "—"}</div><div className="text-muted">{l("آخر تحديث", "updated")}</div></div>
               </div>
@@ -869,8 +855,21 @@ export function StaffLyricsEditor() {
   const [busy, setBusy] = useState<string | null>(null);
   const [generateBusy, setGenerateBusy] = useState(false);
   const [audioTime, setAudioTime] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const segRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const [surahs, setSurahs] = useState<any[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    get("/api/surahs").then((d) => setSurahs(d.surahs || [])).catch(() => undefined);
+  }, []);
+
+  const surahName = (n: number | null | undefined) => {
+    if (!n) return "";
+    const s = surahs.find((x: any) => Number(x.number) === Number(n));
+    return s ? (locale === "ar" ? s.name_ar : s.name_en || s.name_ar) : "";
+  };
 
   const applyLyricsPayload = (lyr: any, keepTrack?: Track | null) => {
     setStatus(lyr?.status || null);
@@ -901,6 +900,26 @@ export function StaffLyricsEditor() {
   const dirty = JSON.stringify(segments) !== originalJson;
   const locked = status === "APPROVED";
   const durationMs = Math.round(Number(track?.duration_sec || 0) * 1000);
+
+  // The lyric section currently being played (used to highlight it and follow
+  // playback by scrolling the list while audio is running).
+  const activeSegIdx = useMemo(() => {
+    const ms = Math.round(audioTime * 1000);
+    let best = -1;
+    segments.forEach((s, i) => {
+      if (ms >= s.start_ms && ms < s.end_ms) best = i;
+    });
+    return best;
+  }, [segments, audioTime]);
+
+  useEffect(() => {
+    if (!isPlaying || activeSegIdx < 0) return;
+    const el = segRefs.current[activeSegIdx];
+    if (!el) return;
+    const focused = document.activeElement as HTMLElement | null;
+    if (focused && el.contains(focused) && (focused.tagName === "TEXTAREA" || focused.tagName === "INPUT")) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [activeSegIdx, isPlaying]);
 
   const errors = useMemo(() => {
     const errs: string[] = [];
@@ -1082,7 +1101,7 @@ export function StaffLyricsEditor() {
             setTrack(d.track);
             applyLyricsPayload(lyr, d.track);
             setGenerateBusy(false);
-            toast(l(`اكتمل التوليد: ${num(lyr.segment_count || 0, locale)} مقطعاً (${lyr.source || ""}). راجع المسودة ثم اعتمدها.`, `Generation finished: ${lyr.segment_count || 0} segments (${lyr.source || ""}). Review the draft and approve.`), "success");
+            toast(l(`اكتمل التوليد: ${countPhrase(lyr.segment_count || 0, "ar", "segment")} (${lyr.source || ""}). راجع المسودة ثم اعتمدها.`, `Generation finished: ${countPhrase(lyr.segment_count || 0, "en", "segment")} (${lyr.source || ""}). Review the draft and approve.`), "success");
             return;
           }
           if (status === "FAILED") {
@@ -1161,6 +1180,9 @@ export function StaffLyricsEditor() {
           className="w-full"
           preload="metadata"
           onTimeUpdate={(e) => setAudioTime((e.currentTarget as HTMLAudioElement).currentTime)}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+          onEnded={() => setIsPlaying(false)}
         />
         <div className="mt-2">
           <Waveform trackId={track.id} progress={durationMs ? (audioTime * 1000) / durationMs : 0} height={46} bars={110} activeClass="bg-gold" inactiveClass="bg-line" onSeek={(r) => { const a = audioRef.current; if (a) { a.currentTime = r * (Number(track.duration_sec) || 0); setAudioTime(a.currentTime); } }} />
@@ -1185,11 +1207,23 @@ export function StaffLyricsEditor() {
         />
       ) : (
         <div className="space-y-3">
-          {segments.map((seg, idx) => (
-            <motion.div key={seg.id ?? `new-${idx}`} layout className={cn("panel p-4", idx === segments.length - 1 && "mb-2")}>
+          {segments.map((seg, idx) => {
+            const isActive = idx === activeSegIdx;
+            return (
+            <motion.div
+              key={seg.id ?? `new-${idx}`}
+              ref={(el) => { segRefs.current[idx] = el as HTMLDivElement | null; }}
+              layout
+              className={cn(
+                "panel p-4 transition-shadow duration-200",
+                idx === segments.length - 1 && "mb-2",
+                isActive && "border-gold/80 bg-gold/[0.07] ring-2 ring-gold/30 shadow-lift"
+              )}
+            >
               <div className="mb-2.5 flex flex-wrap items-center gap-2">
-                <span className="grid h-7 w-7 place-items-center rounded-xl bg-brand/12 font-display text-xs font-bold text-brand">{num(idx + 1, locale)}</span>
-                {seg.surah && seg.ayah ? <Badge tone="brand">{l("سورة", "Surah")} {num(seg.surah, locale)} • {l("آية", "Ayah")} {num(seg.ayah, locale)}</Badge> : null}
+                <span className={cn("grid h-7 w-7 place-items-center rounded-xl font-display text-xs font-bold transition", isActive ? "bg-gold text-[#1b1407]" : "bg-brand/12 text-brand")}>{num(idx + 1, locale)}</span>
+                {isActive && <Badge tone="gold">{l("قيد التشغيل", "Playing")}</Badge>}
+                {seg.surah && seg.ayah ? <Badge tone="brand">{surahName(seg.surah) ? `${l("سورة", "Surah")} ${surahName(seg.surah)} • ` : ""}{l("آية", "Ayah")} {num(seg.ayah, locale)}</Badge> : null}
                 {seg.chapter && <Badge tone="muted">{seg.chapter}{seg.hadith_number ? ` • ${l("حديث", "hadith")} ${num(seg.hadith_number, locale)}` : ""}</Badge>}
                 {seg.confidence != null && <Badge tone={seg.confidence >= 0.75 ? "success" : seg.confidence >= 0.5 ? "gold" : "danger"}>{l("الثقة", "Confidence")} {num(Math.round(seg.confidence * 100), locale)}%</Badge>}
                 {seg.source && <span className="text-[10px] text-muted">{seg.source}</span>}
@@ -1230,7 +1264,8 @@ export function StaffLyricsEditor() {
                 </div>
               </div>
             </motion.div>
-          ))}
+            );
+          })}
           {!locked && (
             <div className="flex justify-center">
               <Button variant="secondary" onClick={() => addSegment()} icon={<Plus size={16} />}>{l("إضافة مقطع في النهاية", "Add segment at the end")}</Button>
@@ -1418,7 +1453,7 @@ export function StaffCorrectionsQueue() {
 }
 
 const PROP_LABELS_STAFF: Record<string, [string, string]> = {
-  title: ["العنوان", "Title"], genre_id: ["التصنيف", "Genre"], performer_ids: ["المؤدون", "Performers"], place_id: ["مكان التسجيل", "Place"],
+  title: ["العنوان", "Title"], genre_id: ["نوع التسجيل", "Recording type"], performer_ids: ["المؤدون", "Performers"], performer_names: ["المؤدون", "Performers"], place_id: ["مكان التسجيل", "Place"], place_name: ["مكان التسجيل", "Place"],
   maqamat: ["المقامات", "Maqamat"], lyricists: ["كاتب الكلمات", "Lyricist"], quran_refs: ["السور والآيات", "Quran sets"], riwaya_id: ["الرواية", "Riwaya"],
   hadith_book: ["كتاب الحديث", "Hadith book"], hadith_refs: ["فصول وأرقام الأحاديث", "Hadith sets"], recording_date: ["تاريخ التسجيل", "Recording date"],
   recording_year: ["سنة التسجيل", "Recording year"], custom_tags: ["الوسوم المخصصة", "Custom tags"],

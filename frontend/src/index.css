@@ -85,14 +85,15 @@
     accent-color: rgb(var(--c-brand));
   }
   h1, h2, h3, .font-display {
-    font-family: "Reem Kufi", "IBM Plex Sans Arabic", system-ui, sans-serif;
+    font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif;
+    letter-spacing: -0.005em;
   }
   html[lang="en"] h1,
   html[lang="en"] h2,
   html[lang="en"] h3,
   html[lang="en"] .font-display {
-    font-family: "Reem Kufi", "Inter", system-ui, sans-serif;
-    letter-spacing: -0.01em;
+    font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
+    letter-spacing: -0.02em;
   }
 }
 
@@ -332,7 +333,7 @@ html[dir="rtl"] .mushaf-turning-prev {
 .marker-cluster-large div {
   background-color: rgb(12 92 83 / 0.92) !important;
   color: #fff !important;
-  font-family: "Reem Kufi", sans-serif;
+  font-family: "IBM Plex Sans Arabic", sans-serif;
   font-weight: 700;
 }
 [data-theme="dark"] .marker-cluster-small div,

@@ -37,18 +37,17 @@ import { get, type Track } from "../lib/api";
 import { hijriToday, initials, num } from "../lib/format";
 import { Avatar, Badge, Button, Cover, Drawer, Modal, Spinner, cn } from "./ui";
 import { PlayerBar, ExpandedPlayer } from "./Player";
+import { Logo } from "./Logo";
 
 function Brand({ compact }: { compact?: boolean }) {
-  const { l, to } = useI18n();
+  const { to } = useI18n();
   return (
     <Link to={to("/")} className="group flex items-center gap-2.5" aria-label="Tahbeer">
-      <img src="/favicon.svg" alt="" className="h-10 w-10 rounded-2xl shadow-soft transition group-hover:scale-105" />
-      {!compact && (
-        <span className="flex flex-col leading-none">
-          <span className="font-display text-[22px] font-bold tracking-tight text-ink">تهبير</span>
-          <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.28em] text-gold">TAHBEER</span>
-        </span>
-      )}
+      <Logo className={compact ? "h-9 w-auto transition group-hover:scale-[1.03]" : "h-10 w-auto transition group-hover:scale-[1.03]"} />
+      <span className="flex flex-col leading-none">
+        <span className="font-display text-[20px] font-bold tracking-tight text-ink">تحبير</span>
+        <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.28em] text-gold">TAHBEER</span>
+      </span>
     </Link>
   );
 }
@@ -148,10 +147,10 @@ function SearchOverlay({ open, onClose }: { open: boolean; onClose: () => void }
             <div className="flex flex-wrap gap-2">
               {[
                 [l("الفاتحة", "Al-Fatihah"), "/browse?q=الفاتحة"],
-                [l("تراويح", "Taraweeh"), "/browse?audio_type=taraweeh"],
-                [l("أناشيد", "Nasheeds"), "/browse?audio_type=nasheeds"],
+                [l("تراويح", "Taraweeh"), "/browse?genre=taraweeh"],
+                [l("أناشيد", "Nasheeds"), "/browse?genre=nasheeds"],
                 [l("مقام بيات", "Maqam Bayati"), "/browse?maqam=بيات"],
-                [l("أذان", "Adhan"), "/browse?audio_type=adhan"],
+                [l("أذان", "Adhan"), "/browse?genre=adhan"],
               ].map(([label, path]) => (
                 <Link key={path} to={to(path!)} onClick={onClose} className="chip transition hover:border-gold/60 hover:text-gold">
                   {label}
@@ -174,7 +173,7 @@ function SearchOverlay({ open, onClose }: { open: boolean; onClose: () => void }
                         <div className="line-clamp-1 text-sm font-bold">{tr.title}</div>
                         <div className="line-clamp-1 text-xs text-muted">
                           {(tr.performers || []).map((p) => (locale === "ar" ? p.name_ar : p.name_en || p.name_ar)).join("، ")}
-                          {tr.audio_type ? ` • ${locale === "ar" ? tr.audio_type.name_ar : tr.audio_type.name_en}` : ""}
+                          {tr.genre ? ` • ${locale === "ar" ? tr.genre.name_ar : tr.genre.name_en || tr.genre.name_ar}` : ""}
                         </div>
                       </div>
                       {tr.maqamat?.[0] && <span className="hidden rounded-full bg-gold/10 px-2 py-0.5 text-[11px] text-gold sm:inline">{tr.maqamat[0]}</span>}
@@ -263,15 +262,15 @@ export function Header() {
     if (location.pathname.includes("/tracks/")) return;
     document.title =
       locale === "ar"
-        ? "تهبير · Tahbeer — مكتبة الصوت الإسلامي المنسّق"
-        : "Tahbeer · تهبير — Curated Islamic Vocal Library";
+        ? "تحبير · Tahbeer — مكتبة الصوت الإسلامي المنسّق"
+        : "Tahbeer · تحبير — Curated Islamic Vocal Library";
     const meta = document.querySelector('meta[name="description"]');
     if (meta) {
       meta.setAttribute(
         "content",
         locale === "ar"
-          ? "تهبير — مكتبة صوتية إسلامية منسّقة ومراجعة من خبراء: تلاوات، أناشيد، حداء، أذان، أدعية وأحاديث. كل تسجيل موثّق بإسناد رقمي."
-          : "Tahbeer is an Arabic-first, bilingual library of curated Islamic vocal audio: Quran recitations, nasheeds, huda, adhan, duaa and hadith recordings — human-reviewed with signed provenance."
+          ? "تحبير — مكتبة صوتية إسلامية منسّقة يراجعها فريق التحرير: تلاوات، أناشيد، حداء، أذان، أدعية وأحاديث. كل تسجيل موثّق بإسناد رقمي."
+          : "Tahbeer is an Arabic-first, bilingual library of curated Islamic vocal audio: Quran recitations, nasheeds, huda, adhan, duaa and hadith recordings — editorially reviewed with signed provenance."
       );
     }
   }, [locale, location.pathname]);
@@ -459,10 +458,10 @@ export function Footer() {
         <div>
           <Brand />
           <p className="mt-4 max-w-sm text-sm leading-7 text-muted">
-            {l("مكتبة صوتية إسلامية منسّقة: كل تلاوة وأنشودة وحداء وأذان ودعاء وحديث يراجعه خبراء بشريون، ويُوصف ببيانات قانونية دقيقة وكلمات متزامنة، ويُوقَّع ليحمل إثبات أصالته معه.", "A curated Islamic vocal library: every recitation, nasheed, hidaa, adhan, dua and hadith is reviewed by human experts, described with accurate canonical metadata and synced lyrics, and signed so its provenance travels with the file.")}
+            {l("مكتبة صوتية إسلامية منسّقة: كل تلاوة وأنشودة وحداء وأذان ودعاء وحديث ينتقيه ويحرّره قُرّاء متخصصون، ويُوصف ببيانات مضمّنة دقيقة وكلمات متزامنة، ويُوقَّع ليحمل إثبات أصالته معه.", "A curated Islamic vocal library: every recitation, nasheed, hidaa, adhan, dua and hadith is curated and reviewed by specialist readers, described with precise embedded metadata and synced lyrics, and signed so its provenance travels with the file.")}
           </p>
           <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold">
-            <BadgeCheck size={15} /> {l("مراجعة بشرية • توقيع Ed25519", "Human-reviewed • Ed25519 signed")}
+            <BadgeCheck size={15} /> {l("مراجعة القُرّاء • توقيع Ed25519", "Editorially reviewed • Ed25519 signed")}
           </div>
         </div>
         <div>
@@ -515,7 +514,7 @@ export function Footer() {
       </div>
       <div className="relative border-t border-line/60">
         <div className="container-page flex flex-wrap items-center justify-between gap-2 py-4 text-xs text-muted">
-          <span>© {new Date().getFullYear()} {l("تهبير — Tahbeer", "Tahbeer — تهبير")}</span>
+          <span>© {new Date().getFullYear()} {l("تحبير — Tahbeer", "Tahbeer — تحبير")}</span>
           <span className="inline-flex items-center gap-1.5"><Volume2 size={13} className="text-gold" /> {l("الصوت يرافقك حيث ذهبت", "Sound that travels with you")}</span>
         </div>
       </div>

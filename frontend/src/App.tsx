@@ -6,6 +6,7 @@ import { PlayerProvider } from "./context/PlayerContext";
 import { I18nProvider, useI18n } from "./lib/i18n";
 import PublicLayout from "./components/PublicLayout";
 import StaffLayout, { AdminOnly, StaffLoginPage } from "./components/StaffLayout";
+import { Logo } from "./components/Logo";
 import HomePage from "./pages/Home";
 import BrowsePage from "./pages/Browse";
 import TrackPage from "./pages/Track";
@@ -155,7 +156,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg px-4 py-10 text-ink">
         <div className="panel max-w-md p-8 text-center">
-          <img src="/favicon.svg" alt="" className="mx-auto h-14 w-14 rounded-2xl" />
+          <Logo className="mx-auto h-12 w-auto" />
           <h1 className="mt-4 font-display text-2xl font-bold">{isAr ? "حدث خطأ غير متوقع في الواجهة" : "An unexpected interface error occurred"}</h1>
           <p className="mt-2 text-sm leading-7 text-muted">{isAr ? "سجّلنا التقرير التقني تلقائياً دون أي بيانات شخصية. يمكنك إعادة تحميل الصفحة أو العودة إلى الرئيسية." : "A technical report was recorded automatically without personal data. Reload the page or return home."}</p>
           <div className="mt-5 flex justify-center gap-2">

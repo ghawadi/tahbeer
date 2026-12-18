@@ -86,7 +86,7 @@ const D: Record<string, [string, string]> = {
   volume: ["مستوى الصوت", "Volume"],
   mute: ["كتم", "Mute"],
   unmute: ["إلغاء الكتم", "Unmute"],
-  verified_authentic: ["أصلي من تهبير", "Authentic Tahbeer file"],
+  verified_authentic: ["أصلي من تحبير", "Authentic Tahbeer file"],
   role_staff: ["فريق المراجعة", "Review staff"],
   admin: ["مدير", "Admin"],
   reviewer: ["مراجع", "Reviewer"],

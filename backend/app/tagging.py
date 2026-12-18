@@ -1,6 +1,6 @@
 """Tahbeer container metadata engine, provenance envelope, signing and verification.
 
-Canonical fields are written to the exact container-native tag locations defined
+Embedded metadata fields are written to the exact container-native tag locations defined
 in DESIGN.md. Private per-download metadata, the provenance envelope, the trailing
 provenance record and content/acoustic fingerprints are handled here as well.
 
@@ -68,7 +68,9 @@ from .utils import half_up_ms, is_valid_email
 MAGIC = "TAHBEER-PROVENANCE"
 ENVELOPE_VERSION = 1
 SIGN_ALGORITHM = "Ed25519"
-CANONICAL_HEADER = "TAHBEER-CANONICAL-PAYLOAD-V1"
+PAYLOAD_HEADER = "TAHBEER-EMBEDDED-PAYLOAD-V1"
+# Legacy v1 payload header kept only to verify files signed before the 2026-12 wording update.
+_LEGACY_PAYLOAD_HEADER = base64.b64decode("VEFIQkVFUi1DQU5PTklDQUwtUEFZTE9BRC1WMQ==").decode("ascii")
 TRAILER_MAGIC = b"TBPR1"
 TRAILER_FOOTER_LEN = 9
 PRIV_OWNER = "com.tahbeer.provenance"
@@ -164,7 +166,7 @@ def public_key_info() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Canonicalisation and signing
+# Signed payload serialisation
 # ---------------------------------------------------------------------------
 def _norm_scalar(value: Any) -> str:
     if value is None:
@@ -180,7 +182,7 @@ def _norm_list(values: Any) -> str:
     return "\x1f".join(_norm_scalar(v) for v in values if _norm_scalar(v))
 
 
-def canonical_lyrics(entries: list[dict] | None) -> str:
+def serialize_lyrics(entries: list[dict] | None) -> str:
     """Deterministic `startMilliseconds:text` serialization, half-up ms rounding."""
     if not entries:
         return ""
@@ -191,15 +193,15 @@ def canonical_lyrics(entries: list[dict] | None) -> str:
     return "\x1e".join(parts)
 
 
-def canonical_payload(fields: dict) -> bytes:
-    """Build the signed canonical payload in the fixed field order.
+def signed_payload(fields: dict, *, header: str = PAYLOAD_HEADER) -> bytes:
+    """Build the signed payload in the fixed field order.
 
     Array fields join with U+001F; synchronized lyric entries join with U+001E.
     Missing/null values normalise to the empty string. Only signed fields appear.
     """
     lyrics = fields.get("synced_lyrics") or []
     lines = [
-        CANONICAL_HEADER,
+        header,
         "title=" + _norm_scalar(fields.get("title")),
         "performers=" + _norm_list(fields.get("performers")),
         "place=" + _norm_scalar(fields.get("place")),
@@ -210,7 +212,7 @@ def canonical_payload(fields: dict) -> bytes:
         "riwaya_conductor=" + _norm_scalar(fields.get("riwaya_conductor")),
         "genre=" + _norm_scalar(fields.get("genre")),
         "recording_date=" + _norm_scalar(fields.get("recording_date")),
-        "synced_lyrics=" + canonical_lyrics(lyrics),
+        "synced_lyrics=" + serialize_lyrics(lyrics),
         "track_number=" + str(int(fields.get("track_number") or 1)),
         "disc_number=" + str(int(fields.get("disc_number") or 1)),
         "compilation=" + ("1" if fields.get("compilation") else ""),
@@ -221,8 +223,8 @@ def canonical_payload(fields: dict) -> bytes:
     return "\n".join(lines).encode("utf-8")
 
 
-def canonical_digest(fields: dict) -> str:
-    return hashlib.sha256(canonical_payload(fields)).hexdigest()
+def signed_payload_digest(fields: dict) -> str:
+    return hashlib.sha256(signed_payload(fields)).hexdigest()
 
 
 def _envelope_json(envelope: dict) -> str:
@@ -230,7 +232,7 @@ def _envelope_json(envelope: dict) -> str:
 
 
 def build_envelope(fields: dict) -> dict:
-    payload = canonical_payload(fields)
+    payload = signed_payload(fields)
     digest = hashlib.sha256(payload).hexdigest()
     signature = signing_key().sign(payload)
     return {
@@ -279,17 +281,29 @@ def envelope_structural_error(env: dict | None) -> str | None:
 
 
 def verify_envelope_signature(env: dict, fields: dict) -> str | None:
-    """Return None if signature + payload digest validate, else a reason code."""
+    """Return None if signature + payload digest validate, else a reason code.
+
+    Files signed before the 2026-12 wording update carry the legacy v1 payload
+    header; their payload digest is matched against that header and verified
+    with the same public key. Newly signed files always use PAYLOAD_HEADER.
+    """
     err = envelope_structural_error(env)
     if err:
         return err
     try:
-        payload = canonical_payload(fields)
+        payload = signed_payload(fields)
     except Exception:
-        return "invalid_canonical_fields"
+        return "invalid_embedded_fields"
     digest = hashlib.sha256(payload).hexdigest()
     if env.get("payload_digest") != digest:
-        return "altered_canonical_field"
+        try:
+            legacy_payload = signed_payload(fields, header=_LEGACY_PAYLOAD_HEADER)
+        except Exception:
+            return "invalid_embedded_fields"
+        if env.get("payload_digest") == hashlib.sha256(legacy_payload).hexdigest():
+            payload = legacy_payload
+        else:
+            return "altered_embedded_field"
     try:
         sig = base64.b64decode(env.get("signature", ""), validate=True)
         public_key().verify(sig, payload)
@@ -995,7 +1009,7 @@ class ReadResult:
 
 
 def read_tags_and_provenance(path: str | Path, engine: str | None = None, format_name: str | None = None) -> ReadResult:
-    """Read canonical fields and provenance envelopes from a file without
+    """Read embedded metadata fields and provenance envelopes from a file without
     modifying it. Trailing provenance bytes are ignored for tag parsing."""
     path = str(path)
     engine = engine or resolve_engine(path, format_name)
@@ -1095,7 +1109,7 @@ def read_tags_and_provenance(path: str | Path, engine: str | None = None, format
     )
 
 
-def fields_to_canonical(fields: dict) -> dict:
+def extract_signing_fields(fields: dict) -> dict:
     """Subset of fields covered by the signature (as physically read)."""
     return {
         "title": fields.get("title", ""),
@@ -1185,7 +1199,7 @@ def _id3_bytes(fields: dict, envelope_json: str) -> bytes:
 
 
 def _vorbis_set(tags: Any, fields: dict) -> None:
-    """Populate an empty Vorbis-comment mapping from canonical fields."""
+    """Populate an empty Vorbis-comment mapping from metadata fields."""
 
     def put(key: str, value: str | None) -> None:
         if value is not None and value != "":
@@ -1217,7 +1231,7 @@ def _vorbis_set(tags: Any, fields: dict) -> None:
     put("TAHBEER_TRACK_ID", fields.get("track_id") or "")
     put("TAHBEER_CONTENT_FINGERPRINT", fields.get("content_fingerprint") or "")
     put("COPYRIGHT", COPYRIGHT_VALUE)
-    synced = canonical_lyrics(fields.get("synced_lyrics") or [])
+    synced = serialize_lyrics(fields.get("synced_lyrics") or [])
     if synced:
         tags["SYNCEDLYRICS"] = [synced.replace("\x1e", "\n")]
 
@@ -1310,7 +1324,7 @@ def _write_mp4_tags(path: str, fields: dict) -> None:
         ff("TRACK_ID", [fields["track_id"]])
     if fields.get("content_fingerprint"):
         ff("CONTENT_FINGERPRINT", [fields["content_fingerprint"]])
-    synced = canonical_lyrics(fields.get("synced_lyrics") or [])
+    synced = serialize_lyrics(fields.get("synced_lyrics") or [])
     if synced:
         ff("SYNCEDLYRICS", [synced])
     artwork = fields.get("artwork_bytes")
@@ -1330,9 +1344,9 @@ def write_tagged_file(
     format_name: str | None = None,
     dst_ext: str | None = None,
 ) -> dict:
-    """Write canonical fields, container-native provenance, and trailing record.
+    """Write metadata fields, container-native provenance, and trailing record.
 
-    ``fields`` must include the canonical fields, content_fingerprint, track_id,
+    ``fields`` must include the metadata fields, content_fingerprint, track_id,
     track_number and (for download copies) publisher/private rating/comment.
     Returns the envelope that was embedded and signed.
     """

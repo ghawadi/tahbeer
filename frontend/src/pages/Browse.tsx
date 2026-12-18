@@ -24,7 +24,7 @@ import {
 import { useI18n } from "../lib/i18n";
 import { useAuth, useStaffAuth, useToast } from "../context/AppContexts";
 import { del, errText, get, patch, post, qs, type Track } from "../lib/api";
-import { num } from "../lib/format";
+import { num, countPhrase, arCount } from "../lib/format";
 import { ActiveChips, FiltersPanel, readBrowseState } from "../components/filters";
 import { TrackCard, Stars } from "../components/tracks";
 import { Button, Drawer, EmptyState, Field, Modal, Pagination, Spinner, cn } from "../components/ui";
@@ -33,7 +33,7 @@ const SORTS: { value: string; ar: string; en: string }[] = [
   { value: "upload_date", ar: "تاريخ الإضافة", en: "Upload date" },
   { value: "title", ar: "العنوان", en: "Title" },
   { value: "recording_date", ar: "تاريخ التسجيل", en: "Recording date" },
-  { value: "audio_type", ar: "نوع الصوت", en: "Audio type" },
+  { value: "audio_type", ar: "التصنيف", en: "Type" },
   { value: "length", ar: "المدة", en: "Length" },
   { value: "performer", ar: "المؤدي", en: "Performer" },
   { value: "place", ar: "المكان", en: "Place" },
@@ -61,7 +61,7 @@ function BulkPlaylistModal({ open, onClose, selectedIds, onDone }: { open: boole
     setBusy(true);
     try {
       const d = await post("/api/library/bulk", { action: "playlist_add", track_ids: selectedIds, playlist_id: pid });
-      toast(l(`أُضيف ${num(d.affected, locale)} تسجيلاً إلى قائمة التشغيل.`, `${d.affected} recording(s) added to the playlist.`), "success");
+      toast(l(`تمت إضافة ${countPhrase(d.affected, "ar", "recording")} إلى قائمة التشغيل.`, `Added ${countPhrase(d.affected, "en", "recording")} to the playlist.`), "success");
       onDone();
       onClose();
     } catch (e) {
@@ -97,7 +97,7 @@ function BulkRateModal({ open, onClose, selectedIds, onDone }: { open: boolean; 
     setBusy(true);
     try {
       const d = await post("/api/library/bulk", { action: "rating", track_ids: selectedIds, rating });
-      toast(l(`حُفظ تقييمك الخاص لـ ${num(d.affected, locale)} تسجيلاً.`, `Your private rating was saved for ${d.affected} recording(s).`), "success");
+      toast(l(`حُفظ تقييمك الخاص على ${countPhrase(d.affected, "ar", "recording")}.`, `Your private rating was saved for ${countPhrase(d.affected, "en", "recording")}.`), "success");
       onDone();
       onClose();
     } catch (e) {
@@ -148,7 +148,7 @@ function BulkEditModal({ open, onClose, selectedIds, onDone }: { open: boolean; 
     try {
       const d = await post("/api/staff/tracks/bulk", { action: "edit", ids: selectedIds, fields });
       const failed = (d.results || []).filter((r: any) => !r.ok);
-      toast(l(`عُدّل ${num(d.changed, locale)} تسجيلاً.${failed.length ? ` تعذر تعديل ${num(failed.length, locale)}.` : ""}`, `${d.changed} recording(s) updated.${failed.length ? ` ${failed.length} failed.` : ""}`), failed.length ? "info" : "success");
+      toast(l(`تم تحديث ${countPhrase(d.changed, "ar", "recording")}.${failed.length ? ` تعذر تعديل ${countPhrase(failed.length, "ar", "recording")}.` : ""}`, `Updated ${countPhrase(d.changed, "en", "recording")}.${failed.length ? ` ${failed.length} failed.` : ""}`), failed.length ? "info" : "success");
       onDone(d.results);
       onClose();
     } catch (e) {
@@ -158,9 +158,9 @@ function BulkEditModal({ open, onClose, selectedIds, onDone }: { open: boolean; 
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title={l(`تعديل جماعي لـ ${num(selectedIds.length, locale)} تسجيلاً`, `Bulk edit ${selectedIds.length} recording(s)`)} size="lg" footer={<><Button variant="secondary" onClick={onClose}>{t("cancel")}</Button><Button onClick={apply} loading={busy}>{t("apply")}</Button></>}>
+    <Modal open={open} onClose={onClose} title={l(`تعديل جماعي: ${countPhrase(selectedIds.length, "ar", "recording")}`, `Bulk edit: ${countPhrase(selectedIds.length, "en", "recording")}`)} size="lg" footer={<><Button variant="secondary" onClick={onClose}>{t("cancel")}</Button><Button onClick={apply} loading={busy}>{t("apply")}</Button></>}>
       <div className="space-y-4">
-        <p className="rounded-2xl bg-surface2/70 p-3 text-xs leading-6 text-muted">{l("الحقول الفارغة لن تُغيَّر. أي تعديل يغيّر البيانات القانونية الموقّعة سيعيد توقيع الملف الرئيسي ويزيد إصداره بمقدار ١ لكل تسجيل.", "Empty fields are left unchanged. Any change to signed canonical metadata re-signs the master and increments each affected recording’s version by exactly 1.")}</p>
+        <p className="rounded-2xl bg-surface2/70 p-3 text-xs leading-6 text-muted">{l("الحقول الفارغة لن تُغيَّر. أي تعديل يغيّر البيانات المضمّنة الموقّعة سيعيد توقيع الملف الرئيسي ويزيد إصداره بمقدار ١ لكل تسجيل.", "Empty fields are left unchanged. Any change to signed embedded metadata re-signs the master and increments each affected recording’s version by exactly 1.")}</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={l("نوع الصوت / التصنيف", "Audio type / genre")}>
             <select className="input" value={genre} onChange={(e) => setGenre(e.target.value)}>
@@ -228,7 +228,7 @@ function BulkBar({ selectedIds, staff, onClear, onChanged }: { selectedIds: stri
     setBusy(action);
     try {
       const d = await post("/api/library/bulk", { action, track_ids: selectedIds });
-      toast(l(`تم تحديث ${num(d.affected, locale)} تسجيلاً.`, `${d.affected} recording(s) updated.`), "success");
+      toast(l(`تم تحديث ${countPhrase(d.affected, "ar", "recording")}.`, `Updated ${countPhrase(d.affected, "en", "recording")}.`), "success");
       onChanged();
     } catch (e) {
       toast(errText(e, locale), "error");
@@ -241,7 +241,7 @@ function BulkBar({ selectedIds, staff, onClear, onChanged }: { selectedIds: stri
     try {
       const d = await post("/api/staff/tracks/bulk", { action, ids: selectedIds });
       const failed = (d.results || []).filter((r: any) => !r.ok).length;
-      toast(l(`${action === "publish" ? "نُشر" : "أُلغي نشر"} ${num(d.changed, locale)} تسجيلاً.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `${action === "publish" ? "Published" : "Unpublished"} ${d.changed} recording(s).${failed ? ` ${failed} failed.` : ""}`), failed ? "info" : "success");
+      toast(l(`${action === "publish" ? "نُشر" : "أُلغي نشر"} ${countPhrase(d.changed, "ar", "recording")}.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `${action === "publish" ? "Published" : "Unpublished"} ${countPhrase(d.changed, "en", "recording")}.${failed ? ` ${failed} failed.` : ""}`), failed ? "info" : "success");
       onChanged();
     } catch (e) {
       toast(errText(e, locale), "error");
@@ -516,7 +516,7 @@ export default function BrowsePage() {
           </div>
           <select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={state.sort} onChange={(e) => setSort(e.target.value)} aria-label={t("sort_by")}>
             {SORTS.map((s) => (
-              <option key={s.value} value={s.value}>{l(`ترتيب: ${s.ar}`, `Sort: ${s.en}`)}</option>
+              <option key={s.value} value={s.value}>{l(s.ar, s.en)}</option>
             ))}
           </select>
           <button type="button" className="btn-icon h-10 w-10" onClick={toggleOrder} title={effectiveOrder === "asc" ? l("تصاعدي", "Ascending") : l("تنازلي", "Descending")} aria-label={l("عكس الترتيب", "Reverse order")}>
@@ -581,7 +581,7 @@ export default function BrowsePage() {
       </div>
 
       {/* Mobile/tablet filters drawer */}
-      <Drawer open={filtersOpen} onClose={() => setFiltersOpen(false)} title={t("filters")} footer={<Button className="w-full" onClick={() => setFiltersOpen(false)}>{l(`عرض ${num(data?.total ?? 0, locale)} نتيجة`, `Show ${data?.total ?? 0} results`)}</Button>}>
+      <Drawer open={filtersOpen} onClose={() => setFiltersOpen(false)} title={t("filters")} footer={<Button className="w-full" onClick={() => setFiltersOpen(false)}>{l(`عرض ${countPhrase(data?.total ?? 0, "ar", "result")}`, `Show ${countPhrase(data?.total ?? 0, "en", "result")}`)}</Button>}>
         <FiltersPanel facets={data?.facets} state={state} onToggle={toggleFilter} onSet={setParam} onClear={clearAll} onLogin={() => { setFiltersOpen(false); nav(`${to("/login")}?next=${encodeURIComponent(location.pathname + location.search)}`); }} hideClear={false} />
       </Drawer>
 

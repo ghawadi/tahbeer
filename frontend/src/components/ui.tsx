@@ -70,9 +70,10 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={cn("skeleton", className)} />;
 }
 
-export function Field({ label, hint, error, required, children, className }: { label?: string; hint?: string; error?: string; required?: boolean; children: React.ReactNode; className?: string }) {
+export function Field({ label, hint, error, required, children, className, group }: { label?: string; hint?: string; error?: string; required?: boolean; children: React.ReactNode; className?: string; group?: boolean }) {
+  const Wrapper: any = group ? "div" : "label";
   return (
-    <label className={cn("block", className)}>
+    <Wrapper className={cn("block", className)}>
       {label && (
         <span className="label">
           {label} {required && <span className="text-danger">*</span>}
@@ -81,7 +82,7 @@ export function Field({ label, hint, error, required, children, className }: { l
       {children}
       {hint && !error && <span className="mt-1 block text-[11px] leading-5 text-muted">{hint}</span>}
       {error && <span className="mt-1 block text-[11px] font-medium text-danger">{error}</span>}
-    </label>
+    </Wrapper>
   );
 }
 
@@ -95,8 +96,9 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn("relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition", checked ? "border-brand bg-brand" : "border-line bg-surface2", disabled && "opacity-50")}
+      dir="ltr"
     >
-      <span className={cn("inline-block h-4 w-4 rounded-full bg-white shadow transition", checked ? "translate-x-[22px]" : "translate-x-[3px]")} />
+      <span className={cn("inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200", checked ? "translate-x-[23px]" : "translate-x-[3px]")} />
     </button>
   );
 }

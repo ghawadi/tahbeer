@@ -294,12 +294,12 @@ def compute_facets(conn, filters: dict, *, status: str = "READY", user: dict | N
 
     # Cities
     where, params = base({"cities"})
-    data = rows(conn, f"SELECT pl.city_ar AS value, MIN(pl.city_en) AS city_en, COUNT(DISTINCT t.id) AS count FROM tracks t JOIN places pl ON pl.id = t.place_id WHERE {where} GROUP BY pl.city_ar ORDER BY count DESC, pl.city_ar", params)
+    data = rows(conn, f"SELECT pl.city_ar AS value, MIN(pl.city_en) AS city_en, COUNT(DISTINCT t.id) AS count FROM tracks t JOIN places pl ON pl.id = t.place_id WHERE {where} AND TRIM(pl.city_ar) != '' GROUP BY pl.city_ar ORDER BY count DESC, pl.city_ar", params)
     facets["cities"] = [{"value": d["value"], "name_ar": d["value"], "name_en": d["city_en"] or d["value"], "count": int(d["count"])} for d in data]
 
     # Countries
     where, params = base({"countries"})
-    data = rows(conn, f"SELECT pl.country_ar AS value, MIN(pl.country_en) AS country_en, COUNT(DISTINCT t.id) AS count FROM tracks t JOIN places pl ON pl.id = t.place_id WHERE {where} GROUP BY pl.country_ar ORDER BY count DESC, pl.country_ar", params)
+    data = rows(conn, f"SELECT pl.country_ar AS value, MIN(pl.country_en) AS country_en, COUNT(DISTINCT t.id) AS count FROM tracks t JOIN places pl ON pl.id = t.place_id WHERE {where} AND TRIM(pl.country_ar) != '' GROUP BY pl.country_ar ORDER BY count DESC, pl.country_ar", params)
     facets["countries"] = [{"value": d["value"], "name_ar": d["value"], "name_en": d["country_en"] or d["value"], "count": int(d["count"])} for d in data]
 
     # Location categories

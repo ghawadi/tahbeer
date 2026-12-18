@@ -56,10 +56,25 @@ GENRES = [
 
 RIWAYAT = [
     ("hafs", "حفص عن عاصم", "hafs-kfqc"),
-    ("warsh", "ورش عن نافع", "warsh-kfqc"),
-    ("qalun", "قالون عن نافع", "qalon-kfqc"),
-    ("douri", "الدوري عن أبي عمرو", "douri-kfqc"),
     ("shubah", "شعبة عن عاصم", "shubah-kfqc"),
+    ("qalun", "قالون عن نافع", "qalon-kfqc"),
+    ("warsh", "ورش عن نافع", "warsh-kfqc"),
+    ("bazzi", "البزي عن ابن كثير", None),
+    ("qunbul", "قنبل عن ابن كثير", None),
+    ("douri", "الدوري عن أبي عمرو", "douri-kfqc"),
+    ("susi", "السوسي عن أبي عمرو", None),
+    ("hisham", "هشام عن ابن عامر", None),
+    ("ibn_dhakwan", "ابن ذكوان عن ابن عامر", None),
+    ("khalaf_hamza", "خلف عن حمزة", None),
+    ("khallad", "خلاد عن حمزة", None),
+    ("abu_alharith", "أبو الحارث عن الكسائي", None),
+    ("douri_kisai", "الدوري عن الكسائي", None),
+    ("ibn_wardan", "ابن وردان عن أبي جعفر", None),
+    ("ibn_jammaz", "ابن جماز عن أبي جعفر", None),
+    ("ruways", "رويس عن يعقوب", None),
+    ("rawh", "روح عن يعقوب", None),
+    ("ishaq", "إسحاق عن خلف العاشر", None),
+    ("idris", "إدريس عن خلف العاشر", None),
 ]
 
 LOCATION_CATEGORIES = [
@@ -77,7 +92,7 @@ PLACES = [
     ("madinah-masjid", "المسجد النبوي", None, "المدينة المنورة", "Madinah", "السعودية", "Saudi Arabia", 24.4686, 39.6142, "exact", "holy-mosques"),
     ("quba-mosque", "مسجد قباء", None, "المدينة المنورة", "Madinah", "السعودية", "Saudi Arabia", 24.4392, 39.6172, "exact", "mosques"),
     ("ala-wadi", "صحراء العلا", "وادي القرى", "العلا", "AlUla", "السعودية", "Saudi Arabia", 26.6047, 37.9236, "approximate", "heritage-sites"),
-    ("riyadh-studio", "استوديو تهبير الصوتي", "حي الملقا", "الرياض", "Riyadh", "السعودية", "Saudi Arabia", 24.7749, 46.6063, "exact", "studios"),
+    ("riyadh-studio", "استوديو تحبير الصوتي", "حي الملقا", "الرياض", "Riyadh", "السعودية", "Saudi Arabia", 24.7749, 46.6063, "exact", "studios"),
     ("jeddah-studio", "استوديو المدينة للإنتاج", "حي الروضة", "جدة", "Jeddah", "السعودية", "Saudi Arabia", 21.5665, 39.1598, "approximate", "studios"),
     ("cairo-radio", "استوديو الإذاعة المصرية", None, "القاهرة", "Cairo", "مصر", "Egypt", 30.0444, 31.2357, "city", "radio-studios"),
     ("cairo-sayyida", "مسجد السيدة زينب", None, "القاهرة", "Cairo", "مصر", "Egypt", 30.0319, 31.2423, "approximate", "historic-mosques"),
@@ -151,7 +166,7 @@ def seed_settings(conn) -> None:
         "max_batch_add_files": settings.max_batch_files,
         "max_section_items": settings.max_section_items,
         "max_playlist_items": settings.max_playlist_items,
-        "site_name_ar": "تهبير",
+        "site_name_ar": "تحبير",
         "site_name_en": "Tahbeer",
     }
     now = now_iso()
@@ -172,6 +187,7 @@ def seed_taxonomy(conn) -> None:
         )
     for i, (rid, name_ar, edition) in enumerate(RIWAYAT):
         conn.execute("INSERT OR IGNORE INTO riwayat(id, name_ar, edition, position) VALUES (?,?,?,?)", (rid, name_ar, edition, i))
+        conn.execute("UPDATE riwayat SET name_ar = ?, position = ? WHERE id = ?", (name_ar, i, rid))
     refresh_genre_paths(conn)
 
 
@@ -278,7 +294,7 @@ def seed_places_and_people(conn) -> None:
 def seed_users(conn) -> dict[str, str]:
     now = now_iso()
     wanted = [
-        (settings.default_admin_email, settings.default_admin_password, "مدير تهبير", "ADMIN", "ar"),
+        (settings.default_admin_email, settings.default_admin_password, "مدير تحبير", "ADMIN", "ar"),
         ("reviewer@tahbeer.local", "TahbeerReview!2026", "سارة القحطاني", "REVIEWER", "ar"),
         ("listener@tahbeer.local", "TahbeerList!2026", "نورة العتيبي", "REGISTERED", "ar"),
         ("listener2@tahbeer.local", "TahbeerList2!2026", "خالد الشمري", "REGISTERED", "ar"),
@@ -395,7 +411,6 @@ def seed_demo(conn, users: dict[str, str]) -> None:
     uploader_id = users.get("listener") or users.get("admin")
     reviewer_id = users.get("reviewer") or users.get("admin")
     admin_id = users.get("admin") or reviewer_id
-    art_dir = settings.seed_assets_dir / "artwork"
     created: dict[str, dict] = {}
 
     for index, spec in enumerate(TRACK_SPECS):
@@ -425,19 +440,11 @@ def seed_demo(conn, users: dict[str, str]) -> None:
         payload["custom_tags"] = spec.get("tags", [])
         resolved = resolve_track_payload(conn, payload, None)
 
-        # Artwork copy (bytes unchanged).
+        # Artwork: tracks without custom artwork receive generated default artwork
+        # (with minimal track info) during processing.
         artwork_rel = None
         artwork_mime = None
         artwork_sha = None
-        art_src = art_dir / f"{spec['art']}.png"
-        if art_src.exists():
-            art_bytes = art_src.read_bytes()
-            art_dst = settings.storage_dir / "public" / "artwork" / f"{track_id}.png"
-            art_dst.parent.mkdir(parents=True, exist_ok=True)
-            art_dst.write_bytes(art_bytes)
-            artwork_rel = str(art_dst.relative_to(settings.data_dir)).replace("\\", "/")
-            artwork_mime = "image/png"
-            artwork_sha = __import__("hashlib").sha256(art_bytes).hexdigest()
 
         # Quarantine copy.
         q_dir = settings.storage_dir / "quarantine" / upload_id
@@ -478,6 +485,7 @@ def seed_demo(conn, users: dict[str, str]) -> None:
     _seed_sections(conn, created)
     _seed_library_and_listening(conn, users, created)
     set_setting("seed_demo_done", True, conn)
+    set_setting("default_artwork_v1_done", True, conn)
     audit("seed.demo_catalog", {"id": admin_id, "email": settings.default_admin_email, "role": "ADMIN"}, "catalog", None, f"Seeded demo catalog with {len(created)} tracks and queued processing jobs", conn=conn)
     log.info("seeded demo catalog metadata for %d tracks (processing queued)", len(created))
 
@@ -506,7 +514,7 @@ def _seed_sections(conn, created: dict[str, dict]) -> None:
     sid = f"hijri-{h.year}-{h.month:02d}"
     conn.execute(
         "INSERT OR IGNORE INTO curated_sections(id, name_ar, name_en, description_ar, description_en, kind, starts_at, ends_at, is_active, position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-        (sid, f"مجالس {month_ar}", f"{month_en} Gatherings", f"مختارات تناسب أيام {month_ar} من عام {h.year} هـ: تلاوات وأناشيد وأدعية للاستماع والتأمل.", f"Recordings chosen for the days of {month_en} {h.year} AH: recitations, nasheeds and supplications for reflection.", "hijri_seasonal", iso(start), iso(end), 1, 1, now, now),
+        (sid, f"نفحات {month_ar}", f"{month_en} Reflections", f"مختارات تناسب أيام {month_ar} من عام {h.year} هـ: تلاوات وأناشيد وأدعية للاستماع والتأمل.", f"Recordings chosen for the days of {month_en} {h.year} AH: recitations, nasheeds and supplications for reflection.", "hijri_seasonal", iso(start), iso(end), 1, 1, now, now),
     )
     seasonal_items = ["a1f4b007", "a1f4b002", "a1f4b010", "a1f4b00c", "a1f4b006"]
     for pos, tid in enumerate(seasonal_items):
@@ -607,6 +615,32 @@ def _seed_library_and_listening(conn, users: dict[str, str], created: dict[str, 
             )
 
 
+def apply_content_updates(conn) -> int:
+    """Idempotent text migrations for existing deployments: refreshed Arabic brand
+    name, seasonal section wording and the expanded riwayat list."""
+    changed = 0
+    brand_tables = [
+        ("system_settings", "value", "key = 'site_name_ar' AND value LIKE '%تهبير%'"),
+        ("performers", "name_ar", "name_ar LIKE '%تهبير%'"),
+        ("performers", "bio_ar", "bio_ar LIKE '%تهبير%'"),
+        ("places", "name_ar", "name_ar LIKE '%تهبير%'"),
+        ("curated_sections", "name_ar", "name_ar LIKE '%تهبير%'"),
+        ("curated_sections", "description_ar", "description_ar LIKE '%تهبير%'"),
+        ("curated_section_items", "note_ar", "note_ar LIKE '%تهبير%'"),
+        ("users", "name", "name LIKE '%تهبير%'"),
+    ]
+    for table, col, where in brand_tables:
+        cur = conn.execute(f"UPDATE {table} SET {col} = REPLACE({col}, 'تهبير', 'تحبير') WHERE {where}")
+        changed += max(0, cur.rowcount)
+    cur = conn.execute(
+        "UPDATE curated_sections SET name_ar = REPLACE(name_ar, 'مجالس ', 'نفحات '), "
+        "name_en = REPLACE(name_en, ' Gatherings', ' Reflections') "
+        "WHERE kind = 'hijri_seasonal' AND name_ar LIKE 'مجالس %'"
+    )
+    changed += max(0, cur.rowcount)
+    return changed
+
+
 def seed_all() -> None:
     with db(write=True) as conn:
         seed_settings(conn)
@@ -615,7 +649,17 @@ def seed_all() -> None:
         seed_hadith(conn)
         seed_places_and_people(conn)
         users = seed_users(conn)
+        changed = apply_content_updates(conn)
+        if changed:
+            enqueue_job(conn, "rebuild_search", {}, max_attempts=1, dedupe=True)
     # Demo catalog gets its own transaction; job rows are committed before worker start.
     with db(write=True) as conn:
         seed_demo(conn, users)
+    # Existing deployments from before the info-rich default artwork update:
+    # regenerate demo artwork (and any missing artwork) once in the background.
+    with db(write=True) as conn:
+        if not get_setting("default_artwork_v1_done", False, conn):
+            if scalar(conn, "SELECT COUNT(*) FROM tracks", default=0) > 0:
+                enqueue_job(conn, "refresh_default_artwork", {"trigger": "content_update"}, max_attempts=1, dedupe=True)
+            set_setting("default_artwork_v1_done", True, conn)
     log.info("seeding complete")

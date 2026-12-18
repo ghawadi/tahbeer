@@ -28,6 +28,60 @@ export function compactNum(value: number, locale: Locale): string {
   }
 }
 
+// Correct Arabic counted-noun agreement:
+// 0 → plural, 1 → singular phrase, 2 → dual phrase, 3–10 → plural genitive,
+// 11–99 → singular accusative, 100+ → singular genitive.
+type CountForms = { one: string; two: string; few: string; many: string; hundred: string; enOne: string; enOther: string };
+const COUNT_FORMS: Record<string, CountForms> = {
+  recording: { one: "تسجيل واحد", two: "تسجيلان", few: "تسجيلات", many: "تسجيلاً", hundred: "تسجيل", enOne: "recording", enOther: "recordings" },
+  segment: { one: "مقطع واحد", two: "مقطعان", few: "مقاطع", many: "مقطعاً", hundred: "مقطع", enOne: "segment", enOther: "segments" },
+  performer: { one: "مؤدٍ واحد", two: "مؤديان", few: "مؤدّين", many: "مؤدياً", hundred: "مؤدٍ", enOne: "performer", enOther: "performers" },
+  place: { one: "مكان واحد", two: "مكانان", few: "أماكن", many: "مكاناً", hundred: "مكان", enOne: "place", enOther: "places" },
+  surah: { one: "سورة واحدة", two: "سورتان", few: "سور", many: "سورة", hundred: "سورة", enOne: "surah", enOther: "surahs" },
+  ayah: { one: "آية واحدة", two: "آيتان", few: "آيات", many: "آية", hundred: "آية", enOne: "ayah", enOther: "ayahs" },
+  day: { one: "يوم واحد", two: "يومان", few: "أيام", many: "يوماً", hundred: "يوم", enOne: "day", enOther: "days" },
+  hour: { one: "ساعة واحدة", two: "ساعتان", few: "ساعات", many: "ساعة", hundred: "ساعة", enOne: "hour", enOther: "hours" },
+  minute: { one: "دقيقة واحدة", two: "دقيقتان", few: "دقائق", many: "دقيقة", hundred: "دقيقة", enOne: "minute", enOther: "minutes" },
+  second: { one: "ثانية واحدة", two: "ثانيتان", few: "ثوانٍ", many: "ثانية", hundred: "ثانية", enOne: "second", enOther: "seconds" },
+  file: { one: "ملف واحد", two: "ملفان", few: "ملفات", many: "ملفاً", hundred: "ملف", enOne: "file", enOther: "files" },
+  playlist: { one: "قائمة تشغيل واحدة", two: "قائمتا تشغيل", few: "قوائم تشغيل", many: "قائمة تشغيل", hundred: "قائمة تشغيل", enOne: "playlist", enOther: "playlists" },
+  user: { one: "مستخدم واحد", two: "مستخدمان", few: "مستخدمون", many: "مستخدماً", hundred: "مستخدم", enOne: "user", enOther: "users" },
+  request: { one: "طلب واحد", two: "طلبان", few: "طلبات", many: "طلباً", hundred: "طلب", enOne: "request", enOther: "requests" },
+  error: { one: "خطأ واحد", two: "خطآن", few: "أخطاء", many: "خطأً", hundred: "خطأ", enOne: "error", enOther: "errors" },
+  genre: { one: "تصنيف واحد", two: "تصنيفان", few: "تصنيفات", many: "تصنيفاً", hundred: "تصنيف", enOne: "genre", enOther: "genres" },
+  page: { one: "صفحة واحدة", two: "صفحتان", few: "صفحات", many: "صفحة", hundred: "صفحة", enOne: "page", enOther: "pages" },
+  result: { one: "نتيجة واحدة", two: "نتيجتان", few: "نتائج", many: "نتيجة", hundred: "نتيجة", enOne: "result", enOther: "results" },
+  item: { one: "عنصر واحد", two: "عنصران", few: "عناصر", many: "عنصراً", hundred: "عنصر", enOne: "item", enOther: "items" },
+  copy: { one: "نسخة واحدة", two: "نسختان", few: "نسخ", many: "نسخة", hundred: "نسخة", enOne: "copy", enOther: "copies" },
+  entry: { one: "مدخل واحد", two: "مدخلان", few: "مدخلات", many: "مدخلاً", hundred: "مدخل", enOne: "entry", enOther: "entries" },
+  hadith: { one: "حديث واحد", two: "حديثان", few: "أحاديث", many: "حديثاً", hundred: "حديث", enOne: "hadith", enOther: "hadiths" },
+  play: { one: "مرة تشغيل واحدة", two: "مرتا تشغيل", few: "مرات تشغيل", many: "مرة تشغيل", hundred: "مرة تشغيل", enOne: "play", enOther: "plays" },
+};
+
+/** Arabic counted-noun phrase with locale digits, e.g. ٥ مقاطع / ١٥ مقطعاً. */
+export function arCount(n: number | null | undefined, key: string): string {
+  const count = Math.max(0, Number(n) || 0);
+  const f = COUNT_FORMS[key];
+  const label = key;
+  if (!f) return `${num(count, "ar")} ${label}`;
+  if (count === 1) return f.one;
+  if (count === 2) return f.two;
+  const nText = num(count, "ar");
+  if (count >= 3 && count <= 10) return `${nText} ${f.few}`;
+  if (count >= 11 && count <= 99) return `${nText} ${f.many}`;
+  if (count >= 100) return `${nText} ${f.hundred}`;
+  return `${nText} ${f.few}`;
+}
+
+/** Localized counted-noun phrase: correct Arabic plural/agreement plus English plural. */
+export function countPhrase(n: number | null | undefined, locale: Locale, key: string): string {
+  const count = Math.max(0, Number(n) || 0);
+  const f = COUNT_FORMS[key];
+  if (!f) return `${num(count, locale)} ${key}`;
+  if (locale === "ar") return arCount(count, key);
+  return `${num(count, "en")} ${count === 1 ? f.enOne : f.enOther}`;
+}
+
 export function formatDuration(totalSeconds: number | null | undefined, locale: Locale = "ar", forceHours = false): string {
   const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
   const h = Math.floor(s / 3600);
@@ -42,9 +96,9 @@ export function formatDurationWords(totalSeconds: number | null | undefined, loc
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   if (locale === "ar") {
-    if (h > 0) return `${num(h, "ar")} س ${num(m, "ar")} د`;
-    if (m > 0) return `${num(m, "ar")} دقيقة`;
-    return `${num(s, "ar")} ثانية`;
+    if (h > 0) return `${arCount(h, "hour")} و${arCount(m, "minute")}`;
+    if (m > 0) return arCount(m, "minute");
+    return arCount(s, "second");
   }
   if (h > 0) return `${h}h ${m}m`;
   if (m > 0) return `${m} min`;

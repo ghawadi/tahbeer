@@ -67,6 +67,7 @@ export const DURATION_LABELS: Record<string, [string, string]> = {
 };
 
 function FacetSection({ title, icon, children, defaultOpen = true, badge }: { title: string; icon?: React.ReactNode; children: React.ReactNode; defaultOpen?: boolean; badge?: number }) {
+  const { locale } = useI18n();
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="border-b border-line/70 py-3 last:border-0">
@@ -74,7 +75,7 @@ function FacetSection({ title, icon, children, defaultOpen = true, badge }: { ti
         <span className="flex items-center gap-2">
           {icon && <span className="text-gold">{icon}</span>}
           {title}
-          {badge ? <span className="rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-bold text-white dark:text-[#041817]">{num(badge, "ar")}</span> : null}
+          {badge ? <span className="rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-bold text-white dark:text-[#041817]">{num(badge, locale)}</span> : null}
         </span>
         {open ? <ChevronUp size={16} className="text-muted" /> : <ChevronDown size={16} className="text-muted" />}
       </button>
@@ -199,28 +200,13 @@ export function FiltersPanel({
         )}
       </div>
 
-      <FacetSection title={l("نوع الصوت", "Audio type")} badge={state.multi.audio_type?.length || 0}>
-        <div className="flex flex-wrap gap-1.5">
-          {(f.audio_types || []).map((it: any) => {
-            const active = state.multi.audio_type?.includes(it.id);
-            return (
-              <button key={it.id} type="button" onClick={() => onToggle("audio_type", it.id)} className={cn("chip py-1.5 transition", active && "chip-active")} aria-pressed={active}>
-                {locale === "ar" ? it.name_ar : it.name_en || it.name_ar}
-                <span className="rounded-full bg-surface2 px-1.5 text-[10px] text-muted">{num(it.count, locale)}</span>
-              </button>
-            );
-          })}
-          {!(f.audio_types || []).length && <p className="text-xs text-muted">{l("لا توجد تصنيفات في النتائج الحالية.", "No audio types in the current results.")}</p>}
-        </div>
-      </FacetSection>
-
-      <FacetSection title={l("التصنيف النوعي", "Genre")} badge={state.multi.genre?.length || 0} defaultOpen={false}>
+      <FacetSection title={l("التصنيف", "Type")} badge={state.multi.genre?.length || 0}>
         <OptionList
-          items={(f.genres || []).map((g: any) => ({ value: g.id, label: locale === "ar" ? g.path_ar || g.name_ar : g.path_en || g.name_en || g.name_ar, count: g.count }))}
+          items={(f.genres || []).map((g: any) => ({ value: g.id, label: locale === "ar" ? g.name_ar : g.name_en || g.name_ar, count: g.count }))}
           selected={state.multi.genre || []}
           onToggle={(v) => onToggle("genre", v)}
           searchable
-          maxVisible={8}
+          maxVisible={9}
         />
       </FacetSection>
 
@@ -407,7 +393,7 @@ export function ActiveChips({ facets, state, onToggle, onSet, onClear, onRemoveQ
       }
       case "surahs": {
         const x = (f.surahs || []).find((i: any) => String(i.number) === value);
-        return x ? (locale === "ar" ? x.name_ar : x.name_en || x.name_ar) : `${l("سورة", "Surah")} ${value}`;
+        return x ? (locale === "ar" ? x.name_ar : x.name_en || x.name_ar) : value;
       }
       case "riwayat": {
         const x = (f.riwayat || []).find((i: any) => i.id === value);

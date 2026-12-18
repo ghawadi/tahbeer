@@ -64,10 +64,10 @@ def _create_auth_token(conn, user_id: str, purpose: str, ttl_minutes: int) -> st
 
 def _send_verification(user: dict, token: str) -> dict:
     link = f"{settings.app_origin}/{user.get('locale') or 'ar'}/verify-email?token={token}"
-    subject = "تأكيد بريدك في تهبير / Verify your Tahbeer email"
+    subject = "تأكيد بريدك في تحبير / Verify your Tahbeer email"
     body = (
         f"مرحباً {user.get('name') or ''},\n\n"
-        f"لتأكيد بريدك الإلكتروني في تهبير افتح الرابط التالي خلال 24 ساعة:\n{link}\n\n"
+        f"لتأكيد بريدك الإلكتروني في تحبير افتح الرابط التالي خلال 24 ساعة:\n{link}\n\n"
         f"Confirm your Tahbeer email within 24 hours:\n{link}\n\n"
         "إن لم تكن أنت من أنشأ هذا الحساب فتجاهل هذه الرسالة."
     )
@@ -77,7 +77,7 @@ def _send_verification(user: dict, token: str) -> dict:
 
 def _send_reset(user: dict, token: str) -> dict:
     link = f"{settings.app_origin}/{user.get('locale') or 'ar'}/reset-password?token={token}"
-    subject = "إعادة تعيين كلمة المرور في تهبير / Reset your Tahbeer password"
+    subject = "إعادة تعيين كلمة المرور في تحبير / Reset your Tahbeer password"
     body = (
         f"مرحباً {user.get('name') or ''},\n\n"
         f"لإعادة تعيين كلمة المرور افتح الرابط التالي خلال 30 دقيقة:\n{link}\n\n"

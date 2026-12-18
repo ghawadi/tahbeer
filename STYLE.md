@@ -1,6 +1,6 @@
 # Tahbeer — Style Guide
 
-The visual language of **تهبير · Tahbeer**: a calm, editorial, manuscript-inspired interface that feels at home in Arabic first and English second. This document is the reference for tokens, typography, layout, components, motion and bilingual copy.
+The visual language of **تحبير · Tahbeer**: a calm, editorial, manuscript-inspired interface that feels at home in Arabic first and English second. This document is the reference for tokens, typography, layout, components, motion and bilingual copy.
 
 For architecture and data rules see [DESIGN.md](DESIGN.md); for setup see [README.md](README.md).
 
@@ -8,7 +8,7 @@ For architecture and data rules see [DESIGN.md](DESIGN.md); for setup see [READM
 
 ## 1. Brand essence
 
-- **Name**: تهبير (Tahbeer) — from *tahbīr*, adorning/refining a recitation with care. English wordmark: **Tahbeer**.
+- **Name**: تحبير (Tahbeer) — from *tahbīr*, adorning/refining a recitation with care. English wordmark: **Tahbeer**.
 - **Tagline (AR)**: *صوتٌ يُروى بإسناد، ومكتبةٌ تُنتقى بعناية.*
 - **Tagline (EN)**: *Authentic voices, carefully curated.*
 - **Personality**: scholarly, serene, warm, precise. A digital manuscript room rather than a streaming billboard.
@@ -17,7 +17,7 @@ For architecture and data rules see [DESIGN.md](DESIGN.md); for setup see [READM
   - **Warm parchment** (`bg`, `surface`) — aged paper in light mode; deep pine-teal night in dark mode.
   - **Muted gold** (`gold`) — illumination, borders, active lyric, star ratings, small ornaments.
   - **Geometric star & arch patterns** — low-opacity SVG backgrounds (`.pattern-stars`, `.pattern-arch`, `divider-gold`) used sparingly on hero and section headers; never behind dense text.
-  - **Artwork tiles** — square cover art with jewel-tone gradients (emerald, teal, indigo, amber, rose, sand, midnight, slate) echoing Islamic geometric tiles; generated in `seed_assets/artwork` and normalized to consistent radii.
+  - **Artwork tiles** — square cover art with jewel-tone gradients (emerald, teal, indigo, amber, rose, sand, midnight, slate) and subtle geometric stars echoing Islamic manuscript tiles; default covers are generated server-side as 800×800 PNGs carrying minimal track info (type, title, performer, place), and uploaded artwork is validated and normalized. Consistent radii are applied in UI.
 - **Do**: generous whitespace, calm surfaces, one accent per action, readable line lengths, soft elevation.
 - **Don't**: neon gradients, glassmorphism overuse, decorative Arabic calligraphy used as texture, mixed Latin/Arabic display type in the same line unless unavoidable (e.g. "Tahbeer" wordmark lock-up in the header).
 
@@ -60,7 +60,7 @@ Fonts are **self-hosted via Fontsource** (no external font CDN, CSP-friendly):
 
 | Role | Font | Weights | Notes |
 |---|---|---|---|
-| Display / headings | **Reem Kufi** | 400–700 | `font-display` and all `h1–h3`; geometric Kufi, bilingual-capable for Latin headings too |
+| Display / headings | **IBM Plex Sans Arabic** (Arabic) + **Inter** (English) | 600–700 | `font-display` and all `h1–h3`; Arabic headings use IBM Plex Sans Arabic, English headings switch to Inter via `html[lang="en"]` |
 | UI body (Arabic) | **IBM Plex Sans Arabic** | 300–700 | `font-sans` default; designed for Arabic UI legibility |
 | UI body (English) | **Inter** | 400–700 | `font-latin` / applied to `html[lang="en"] body`; Latin numerals and English copy |
 | Quranic text / ayahs | **Amiri Quran** | 400 | `.font-quran` for Uthmani ayah text, with tashkeel |
@@ -134,7 +134,7 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 - **Active filter summary** above results: removable chips + "clear all" + result count, reflecting URL state.
 
 ### 6.3 Cards
-- **Track card** (`components/tracks.tsx`): cover image (square, hover brightness shift) with overlay controls: centered gold circular play button (translucent 90% opacity, slides/fades up on hover/focus-within, always visible on touch), top-start badges (audio type, synced lyrics), bottom-start duration pill; below: title link (clamped 2 lines, brand hover), performer line, meta row (genre chip, place, rating stars if rated, actions: favorite, playlist, rate, download). The whole card lifts with `.card-lift` and shadow; card is an `<article>`; nested interactive elements never wrap in a parent `<a>`.
+- **Track card** (`components/tracks.tsx`): cover image (square, hover brightness shift) with overlay controls: centered gold circular play button (translucent 90% opacity, slides/fades up on hover/focus-within, always visible on touch), top-start badges (leaf genre, synced lyrics), bottom-start duration pill; below: title link (clamped 2 lines, brand hover), performer line, place/city line, compact meta row (play count, date, rating stars if rated, actions: favorite, playlist, rate, download). The whole card lifts with `.card-lift` and shadow; card is an `<article>`; nested interactive elements never wrap in a parent `<a>`. Public cards never expose the audio-type taxonomy or genre path.
 - **Row/list view**: compact horizontal layout with index/play, 48px artwork, title/performer, meta chips, duration, actions; used for search results, queue items, staff pickers.
 - **Panel**: `.panel` for content containers; header with kicker/title + optional actions; consistent internal padding.
 - **Performer card**: circular portrait (or calligraphic initial fallback), name, role chip, counts.
@@ -142,7 +142,7 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 - **Skeletons**: `.skeleton` pulsing `surface2` blocks matching the final card/list dimensions.
 
 ### 6.4 Navigation
-- **Public header**: sticky translucent surface with blur and bottom hairline. Order (RTL start→end): brand lock-up (teal rounded tile + "Tahbeer" wordmark, linking home) → primary nav links (Home, Browse, Mushaf, Hadith, Performers, Map, Timeline) with active indicator (brand/gold underline or pill) → search button (opens command-style search overlay/sheet) → theme toggle (cycles system → light → dark, icon reflects state, aria-label describes next state) → language switch → upload CTA (gold or secondary pill) → account menu (avatar/initial or login button). Mobile collapses nav into a menu sheet; search remains one tap away.
+- **Public header**: sticky translucent surface with blur and bottom hairline. Order (RTL start→end): brand lock-up (`Logo` colored mihrab/sound-wave mark + «تحبير» wordmark, linking home) → primary nav links (Home, Browse, Mushaf, Hadith, Performers, Map, Timeline) with active indicator (brand/gold underline or pill) → search button (opens command-style search overlay/sheet) → theme toggle (cycles system → light → dark, icon reflects state, aria-label describes next state) → language switch → upload CTA (gold or secondary pill) → account menu (avatar/initial or login button). Mobile collapses nav into a menu sheet; search remains one tap away.
 - **Footer**: brand + tagline, quick links grouped bilingual, indexing-safe note, asset credits (including OpenStreetMap attribution requirement), locale/theme shortcuts, copyright line without year noise.
 - **Staff layout**: left/start sidebar (desktop) with grouped nav and role-filtered items, top bar with page title, staff identity + role badge, link back to public site, logout; mobile uses a drawer. The visual language stays consistent (same tokens) but denser tables and forms.
 
@@ -152,9 +152,10 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 - **States**: loading spinner on play button; error toast + inline retry; autoplay blocked prompts gentle "tap play" hint; offline/unavailable disables controls with explanatory text.
 
 ### 6.6 Forms & modals
-- `.input` (rounded-2xl, `bg-bg/60`, 1px line, focus ring `brand/20` + brand border), `.label` above, optional hint below in muted text, error text in `danger` with icon. Textareas auto-grow where reasonable. Selects use native styling with custom chevron respecting direction. Checkboxes/toggles use brand accent; radio groups use segmented cards for 2–3 options.
+- `.input` (rounded-2xl, `bg-bg/60`, 1px line, focus ring `brand/20` + brand border), `.label` above, optional hint below in muted text, error text in `danger` with icon. Textareas auto-grow where reasonable. Selects use native styling with custom chevron respecting direction. Checkboxes/toggles use brand accent; radio groups use segmented cards for 2–3 options. Binary switches use `role="switch"` with an LTR-isolated track (`dir="ltr"`) so the knob geometry is consistent in RTL.
 - Forms always show a clear primary submit (loading state, disabled while submitting) and a secondary cancel/back.
-- **Modals**: overlay `bg-black/50` + backdrop blur, centered `.panel` with max-height and internal scroll, title + close button, Escape closes, focus trapped, body scroll locked. Destructive confirmations use a red button and restate the exact item name and consequence; for permanent track deletion the action requires explicit confirmation.
+- **Shared metadata inputs** (`components/inputs.tsx`): `PerformersInput` and `PlaceInput` are chip/combobox fields accepting free-text values in addition to existing catalog suggestions (resolved find-or-create on save); `RecordingDateInput` collects a friendly year with optional month/day and precision; `TagsInput` creates chips from Enter/comma input. Composite controls use `<Field group>` rather than nesting interactive elements inside `<label>`.
+- **Modals**: overlay `bg-black/50` + backdrop blur, centered `.panel` with max-height and internal scroll, title + close button, Escape closes, focus trapped, body scroll locked. Destructive confirmations use a red button and restate the exact item name and consequence; for permanent track deletion the action requires explicit confirmation. The correction request modal offers only title, audio type, performer, recording place and recording date, with free-text performers/place and the friendly date input.
 - **Toasts**: top/start or bottom-center stack above the player, semantic icon + color (success/danger/info), readable in both locales, auto-dismiss with pause on hover, never sole feedback for destructive/approval actions (state updates remain visible on screen).
 - **Tables** (staff): `.table-base` — sticky header on scroll where useful, muted uppercase/small headers start-aligned, row hover `surface2/60`, numeric columns aligned consistently, actions as icon buttons with tooltips; row click never conflicts with inner buttons. Pagination or "load more" with counts. Bulk-selection bars appear pinned above the table when items are selected.
 
@@ -163,7 +164,7 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 - **Mushaf page**: framed parchment sheet (`.mushaf-frame`) with gold hairline, hover ayah highlight (`.ayah-hotspot`), selected ayah (brand fill/stroke), ayahs with recitations (`.ayah-reciters`). Page-turn animation classes `.mushaf-turning-next` / `-prev` with RTL-aware transform origins; side panel shows page surahs, selected ayah text in Amiri Quran, and recitations with "play from ayah" buttons. Swipe and arrow-key navigation respects RTL.
 - **Timeline**: horizontal or vertical era rail with grouped cards, zoom controls, date badges (dual calendar), track mini-cards.
 - **Map**: rounded-2xl bordered container, Leaflet controls themed via CSS, custom teardrop markers, cluster circles in brand, popup cards with track/place summary and link.
-- **Staff review screen**: split view — audio player + waveform + snapshot/metadata on one side, editable form and approve/reject decision (reason required for reject) on the other; sticky action bar.
+- **Staff review screen**: split view — audio player + waveform + snapshot/metadata on one side, editable form (free-text performers/place, friendly date, tags) and approve/reject decision (reason required for reject) on the other; sticky action bar. Approving an upload returns directly to the Tracks list; the staff lyrics editor highlights the active section during playback and auto-scrolls the list as playback advances.
 - **Analytics**: Recharts line/bar/pie cards in `.panel`s, consistent token colors (brand, gold, success, danger, muted series), legends localized, CSV export button; responsive grid.
 
 ---
@@ -181,8 +182,8 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 ## 8. Iconography & imagery
 
 - **Icons**: `lucide-react` outline style, stroke ~1.75–2, sizes 16/18/20/24. Directional icons (arrow-left/right, chevrons, skip) mirror in RTL via logical handling; non-directional icons (play, heart, download, shield, wave, map-pin, moon/sun) never mirror. Decorative icons are `aria-hidden`; icon-only controls carry `aria-label` + `title` in the active locale.
-- **Artwork**: square, maximum clarity at 400×400 and 96×96; jewel-tone geometric medallions generated for seed tracks; uploaded artwork is validated, resized/compressed and served as normalized PNG/JPEG. Always use `object-cover` with reserved aspect ratio to avoid layout shift, `loading="lazy"` below the fold, and a tinted initial/ornament fallback when missing.
-- **Brand mark**: teal rounded square tile with a gold arch/star motif and "تهبير" or "T"; header lock-up pairs it with the bilingual name. Icons/favicon/PWA icons live in `frontend/public/` and are generated by `tools/make_brand_assets.py`.
+- **Artwork**: square, maximum clarity at 400×400 and 96×96; when no artwork is uploaded, the pipeline generates an 800×800 cover before signing, featuring the type, title, performer and place on a jewel-tone geometric tile (Pillow + Arabic shaping with bundled IBM Plex Sans Arabic TTFs). Uploaded artwork is validated, resized/compressed and served as normalized PNG/JPEG. Always use `object-cover` with reserved aspect ratio to avoid layout shift, `loading="lazy"` below the fold, and a tinted initial/ornament fallback when missing.
+- **Brand mark**: colored mihrab/sound-wave mark in brand teal, gold and soft gold, rendered by the theme-aware `Logo` component in the public header/footer, auth shell and staff console. Standalone `logo.svg`, `logo-light.svg`, `logo-mono.svg` and `favicon.svg` plus PWA icons (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) live in `frontend/public/`.
 - **Patterns**: only as low-contrast ornament (≤16–22% opacity) at the edges/hero; keep text zones clean.
 
 ---
@@ -222,12 +223,15 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 | توثيق / إثبات | Provenance | Signature + metadata authenticity |
 | أصلي | Authentic | Verification verdict |
 | معدَّل | Tampered | Verification verdict |
-| ليس من تهبير | Not Tahbeer | Verification verdict |
+| ليس من تحبير | Not Tahbeer | Verification verdict |
 | رفع / رفع تسجيلاً | Upload | Listener contribution |
 | تصحيح / تصحيحات | Correction / Corrections | Metadata/lyric issue report |
 | ملاحظات | Feedback | Platform feedback |
 | لوحة التحكم | Dashboard / Staff console | Staff area |
+| القُرّاء / فريق التحرير | Curation team / editors | People who review submissions and edit metadata |
 
+- **Public taxonomy**: only the leaf (most specific) genre is shown publicly (e.g., «تراويح»); full hierarchy paths appear only in the staff taxonomy page.
+- **Counts & plurals**: use the Arabic count helpers in `lib/format.ts` (`arCount` / `countPhrase`) so agreement is correct (e.g., «٥ مقاطع», «٣ تسجيلات»); never hardcode singular-only count strings. Surahs are always named (e.g., «سورة الإخلاص»), never referenced by number alone. Use «البيانات المضمّنة» / «embedded metadata» for metadata wording in visible copy.
 - **Buttons** are verb-first and concrete: "شغّل الكل" / "Play all", "احفظ التغييرات" / "Save changes", "اعتمد التسجيل" / "Approve upload", "أعد التوليد" / "Regenerate". Destructive verbs are explicit: "احذف نهائياً" / "Delete permanently".
 - **Errors**: say what happened, why (if known), and the next action; never expose stack traces or raw English server messages in Arabic UI — map API codes to bilingual copy where possible and show a retry path.
 - **Empty states**: friendly, one sentence of context + one primary action ("لا توجد نتائج بعد. جرّب توسيع نطاق البحث أو تصفّح التصنيفات." / "No results yet. Try widening your filters or browse by genre.").

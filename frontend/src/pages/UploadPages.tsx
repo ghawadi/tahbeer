@@ -8,6 +8,7 @@ import { errText, get, post, type Track } from "../lib/api";
 import { formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../lib/format";
 import { uploadWithProgress } from "../lib/api";
 import { Badge, Button, Cover, EmptyState, Field, PageLoader, StatusBadge, Tabs, cn } from "../components/ui";
+import { PerformersInput, PlaceInput, RecordingDateInput } from "../components/inputs";
 
 const ACCEPT = ".mp3,.m4a,.flac,.wav,.ogg,.aac,.mp4,audio/mpeg,audio/mp4,audio/flac,audio/wav,audio/ogg,audio/aac,video/mp4";
 
@@ -21,8 +22,8 @@ export function UploadPage() {
   const [config, setConfig] = useState<any | null>(null);
   const [title, setTitle] = useState("");
   const [genreId, setGenreId] = useState("");
-  const [performerIds, setPerformerIds] = useState<string[]>([]);
-  const [placeId, setPlaceId] = useState("");
+  const [performerNames, setPerformerNames] = useState<string[]>([]);
+  const [placeName, setPlaceName] = useState("");
   const [recDate, setRecDate] = useState("");
   const [lyricists, setLyricists] = useState("");
   const [hadithBook, setHadithBook] = useState("");
@@ -109,6 +110,10 @@ export function UploadPage() {
     const roots = genres.filter((g: any) => !g.parent_id);
     return roots.map((r: any) => ({ root: r, items: genres.filter((g: any) => g.id !== r.id && (g.path_ar || "").startsWith((r.path_ar || r.name_ar) + " /")) }));
   }, [genres]);
+  const leafGenres = useMemo(
+    () => genres.filter((g: any) => !genres.some((x: any) => x.parent_id === g.id)),
+    [genres]
+  );
   const selectedGenre = genres.find((g: any) => g.id === genreId);
   const rootId = selectedGenre ? (genreGroups.find((gr: any) => gr.root.id === selectedGenre.id)?.root.id || genreGroups.find((gr: any) => gr.items.some((x: any) => x.id === selectedGenre.id))?.root.id) : null;
   const isLyricistType = rootId === "nasheeds" || rootId === "hidaa";
@@ -135,8 +140,8 @@ export function UploadPage() {
     form.append("audio", file);
     form.append("title", title.trim());
     form.append("genre_id", genreId);
-    form.append("performer_ids", JSON.stringify(performerIds));
-    form.append("place_id", placeId);
+    form.append("performer_names", JSON.stringify(performerNames));
+    form.append("place_name", placeName.trim());
     form.append("recording_date", recDate.trim());
     form.append("lyricists", JSON.stringify(isLyricistType ? lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : []));
     form.append("hadith_book", isHadith ? hadithBook.trim() : "");
@@ -160,7 +165,7 @@ export function UploadPage() {
       <div className="mb-6">
         <div className="kicker"><UploadCloud size={14} /> {l("المساهمة في المكتبة", "Contribute to the library")}</div>
         <h1 className="mt-1 font-display text-3xl font-bold sm:text-4xl">{l("ارفع تسجيلاً للمراجعة", "Submit a recording for review")}</h1>
-        <p className="mt-2 max-w-3xl text-sm leading-7 text-muted">{l("ارفع ملفاً صوتياً بصيغة مدعومة. يُحفظ في حجر خاص، ويحلله النظام تلقائياً، ثم يراجعه فريق بشري قبل النشر. لا يُنشر أي شيء تلقائياً.", "Upload a supported audio file. It is stored in a private quarantine, analysed automatically, then reviewed by a human before publishing. Nothing publishes automatically.")}</p>
+        <p className="mt-2 max-w-3xl text-sm leading-7 text-muted">{l("ارفع ملفاً صوتياً بصيغة مدعومة. يُحفظ في حجر خاص، ويحلله النظام تلقائياً، ثم يراجعه فريق التحرير قبل النشر. لا يُنشر أي شيء تلقائياً.", "Upload a supported audio file. It is stored in a private quarantine, analysed automatically, then reviewed by our editorial team before publishing. Nothing publishes automatically.")}</p>
       </div>
 
       <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -214,49 +219,30 @@ export function UploadPage() {
           <section className="panel space-y-4 p-5">
             <div>
               <h2 className="font-display text-lg font-bold">{l("٢. البيانات الأساسية", "2. Basic metadata")}</h2>
-              <p className="mt-1 text-xs leading-6 text-muted">{l("املأ ما تعرفه بدقة؛ سيراجع الفريق الحقول القانونية ويضبط المراجع القرآنية أو الحديثية والتنسيق النهائي أثناء المراجعة.", "Fill in what you know accurately; staff will review canonical fields and set Quran/Hadith references and final formatting during review.")}</p>
+              <p className="mt-1 text-xs leading-6 text-muted">{l("املأ ما تعرفه بدقة؛ سيراجع فريق التحرير البيانات المضمّنة ويضبط المراجع القرآنية أو الحديثية والتنسيق النهائي أثناء المراجعة.", "Fill in what you know accurately; our editors will review the embedded metadata and set Quran/Hadith references and final formatting during review.")}</p>
             </div>
             <Field label={l("العنوان", "Title")} required>
               <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder={l("مثال: سورة الفاتحة — تراويح المسجد الحرام", "e.g. Surah Al-Fatihah — Taraweeh at the Grand Mosque")} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={l("نوع الصوت / التصنيف", "Audio type / genre")} required>
+              <Field label={l("نوع التسجيل", "Recording type")} required>
                 <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
-                  <option value="">{l("اختر التصنيف…", "Choose a genre…")}</option>
-                  {genreGroups.map((gr: any) => (
-                    <optgroup key={gr.root.id} label={gr.root.name_ar}>
-                      <option value={gr.root.id}>{gr.root.name_ar} — {l("الأصل", "root")}</option>
-                      {gr.items.map((g: any) => (
-                        <option key={g.id} value={g.id}>{g.path_ar || g.name_ar}</option>
-                      ))}
-                    </optgroup>
+                  <option value="">{l("اختر النوع…", "Choose a type…")}</option>
+                  {leafGenres.map((g: any) => (
+                    <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>
                   ))}
                 </select>
               </Field>
-              <Field label={l("مكان التسجيل (اختياري)", "Recording place (optional)")} hint={l("اختر من الأماكن المعتمدة؛ يمكن للفريق ضبطه لاحقاً.", "Choose an approved place; staff can refine it later.")}>
-                <select className="input" value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
-                  <option value="">{l("غير معروف / غير محدد", "Unknown / unspecified")}</option>
-                  {(options?.places || []).map((p: any) => (
-                    <option key={p.id} value={p.id}>{p.display_ar}</option>
-                  ))}
-                </select>
+              <Field group label={l("مكان التسجيل (اختياري)", "Recording place (optional)")}>
+                <PlaceInput value={placeName} onChange={setPlaceName} options={options?.places || []} placeholder={l("اكتب اسم المكان أو اختر من القائمة…", "Type the place name or choose from the list…")} />
               </Field>
             </div>
-            <Field label={l("المؤدون (اختر كل من ينطبق)", "Performers (choose all that apply)")} hint={l("المؤدون المتاحون في المكتبة فقط؛ إن لم يكن المؤدي موجوداً اتركه فارغاً واذكره في الملاحظات.", "Only performers already in the library; if missing, leave empty and mention it in notes.")}>
-              <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto rounded-2xl border border-line bg-bg/40 p-3">
-                {(options?.performers || []).map((p: any) => {
-                  const active = performerIds.includes(p.id);
-                  return (
-                    <button key={p.id} type="button" onClick={() => setPerformerIds((prev) => (active ? prev.filter((x) => x !== p.id) : [...prev, p.id]))} className={cn("chip py-1.5 transition", active && "chip-active")} aria-pressed={active}>
-                      {p.name_ar} <span className="text-[10px] text-muted">{p.role_label_ar}</span>
-                    </button>
-                  );
-                })}
-              </div>
+            <Field group label={l("المؤدون", "Performers")}>
+              <PerformersInput value={performerNames} onChange={setPerformerNames} options={options?.performers || []} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={l("تاريخ التسجيل (اختياري)", "Recording date (optional)")} hint={l("YYYY أو YYYY-MM أو YYYY-MM-DD — الدقة تُشتق من الصيغة.", "YYYY, YYYY-MM or YYYY-MM-DD — precision follows the format.")}>
-                <input className="input ltr text-start" dir="ltr" value={recDate} onChange={(e) => setRecDate(e.target.value.trim())} placeholder="2024 أو 2024-03 أو 2024-03-15" maxLength={10} />
+              <Field group label={l("تاريخ التسجيل (اختياري)", "Recording date (optional)")}>
+                <RecordingDateInput value={recDate} onChange={setRecDate} locale={locale} />
               </Field>
               {isLyricistType && (
                 <Field label={l("كاتب الكلمات (للأناشيد والحداء)", "Lyricist (nasheeds & hidaa)")}>
@@ -300,7 +286,7 @@ export function UploadPage() {
               {[
                 l("يُحفظ الملف في حجر خاص ولا يظهر للعامة.", "The file is stored in private quarantine and never shown publicly."),
                 l("يفحصه النظام تلقائياً: الصيغة، المدة، الموجة، البصمات، ونسخ أولي للكلمات واقتراحات السور والمقام.", "Automation probes it: format, duration, waveform, fingerprints, draft transcription and surah/maqam suggestions."),
-                l("يراجع فريق بشري البيانات والتصنيف والكلمات المتزامنة، ثم يوافق أو يرفض مع سبب.", "Human reviewers verify metadata, classification and lyrics, then approve or reject with a reason."),
+                l("يراجع فريق التحرير البيانات والتصنيف والكلمات المتزامنة، ثم يوافق أو يرفض مع سبب.", "Our editorial team reviews metadata, classification and lyrics, then approves or rejects with a reason."),
                 l("عند الموافقة يُعالَج الملف الرئيسي ويُوقَّع ويظهر في المكتبة، وتصلك إشعاراتك.", "On approval the master is processed, signed and published, and you receive notifications."),
               ].map((txt, i) => (
                 <li key={i} className="flex gap-2.5"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-gold/15 text-[11px] font-bold text-gold">{num(i + 1, locale)}</span><span>{txt}</span></li>
@@ -362,7 +348,7 @@ export function MyUploadsPage() {
 
   const genreName = (id: string | null) => {
     const g = (options?.genres || []).find((x: any) => x.id === id);
-    return g ? g.path_ar || g.name_ar : id || "—";
+    return g ? (locale === "ar" ? g.name_ar : g.name_en || g.name_ar) : id || "—";
   };
   const items = data?.items || [];
   const counts = data?.counts || {};
@@ -391,7 +377,7 @@ export function MyUploadsPage() {
         <EmptyState
           icon={<Music2 size={28} />}
           title={status === "ALL" ? l("لم ترفع أي تسجيل بعد", "You have not uploaded anything yet") : l("لا توجد طلبات بهذه الحالة", "No requests with this status")}
-          description={l("شارك تسجيلاً صوتياً ومرّره على مراجعة الخبراء ليصبح جزءاً من المكتبة.", "Share a vocal recording and send it through expert review to become part of the library.")}
+          description={l("شارك تسجيلاً صوتياً ويمرّره فريق التحرير للمراجعة ليصبح جزءاً من المكتبة.", "Share a vocal recording and send it through editorial review to become part of the library.")}
           action={<Link to={to("/upload")} className="btn-primary">{l("ارفع تسجيلك الأول", "Upload your first recording")}</Link>}
         />
       ) : (

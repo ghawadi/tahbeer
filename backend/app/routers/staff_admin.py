@@ -33,7 +33,7 @@ from ..track_service import (
     APPROVED_MAQAMAT,
     TrackValidationError,
     _master_abs,
-    build_canonical_fields,
+    build_signed_fields,
     finalize_signed_change,
     genre_descendants,
     genre_root_id,
@@ -71,7 +71,7 @@ def _capture_old_fields(conn, track_ids: list[str]) -> dict[str, dict]:
         master = _master_abs(track.get("master_path"))
         if not master or not master.exists() or not track.get("content_fingerprint"):
             continue
-        out[tid] = build_canonical_fields(conn, tid)
+        out[tid] = build_signed_fields(conn, tid)
     return out
 
 
@@ -150,7 +150,7 @@ def admin_respond_feedback(feedback_id: str, payload: FeedbackRespondIn, request
         if fb.get("user_id"):
             user = one(conn, "SELECT id, locale FROM users WHERE id = ?", (fb["user_id"],))
             loc = (user or {}).get("locale") or "ar"
-            create_notification(conn, fb["user_id"], "feedback_response", "ردّ فريق تهبير على ملاحظتك", "Tahbeer team responded to your feedback",
+            create_notification(conn, fb["user_id"], "feedback_response", "ردّ فريق تحبير على ملاحظتك", "Tahbeer team responded to your feedback",
                                 f"بخصوص «{fb['title']}»: {text}", f"Regarding “{fb['title']}”: {text}", f"/{loc}/feedback")
         else:
             queue_contact_message(conn, email=fb.get("contact_email"), phone=fb.get("contact_phone"), subject="Tahbeer — feedback response / رد على ملاحظتك",
@@ -403,7 +403,7 @@ def admin_update_genre(genre_id: str, request: Request, response: Response, payl
                 track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
                 if track:
                     index_track(conn, tid)
-            _resign_captured(conn, old_fields, admin, "genre_rename", f"Genre renamed to «{name_ar}» — canonical genre re-embedded")
+            _resign_captured(conn, old_fields, admin, "genre_rename", f"Genre renamed to «{name_ar}» — embedded genre field updated")
         # Refresh search index for all descendants because the denormalised path changed.
         desc = set(genre_descendants(conn, genre_id))
         if desc:
@@ -515,7 +515,7 @@ def admin_update_performer(performer_id: str, request: Request, response: Respon
         sets = ", ".join(f"{k} = ?" for k in fields)
         if fields:
             conn.execute(f"UPDATE performers SET {sets}, updated_at = ? WHERE id = ?", list(fields.values()) + [now_iso(), performer_id])
-        resigned = _resign_captured(conn, old_fields, admin, "performer_rename", f"Performer renamed to «{fields.get('name_ar', p['name_ar'])}» — canonical performer credit re-embedded") if rename else []
+        resigned = _resign_captured(conn, old_fields, admin, "performer_rename", f"Performer renamed to «{fields.get('name_ar', p['name_ar'])}» — embedded performer credit updated") if rename else []
         p2 = one(conn, "SELECT * FROM performers WHERE id = ?", (performer_id,))
         audit("performer.update", admin, "performer", performer_id, f"Updated performer «{p2['name_ar']}»", before=before, after={**fields, "resigned_tracks": len(resigned)}, conn=conn)
         return {"performer": _performer_admin(conn, p2), "resigned_tracks": len(resigned), "version_changes": resigned}
@@ -685,7 +685,7 @@ def admin_update_place(place_id: str, request: Request, response: Response, payl
             conn.execute(f"UPDATE places SET {sets}, updated_at = ? WHERE id = ?", list(fields.values()) + [now, place_id])
         p2 = one(conn, "SELECT * FROM places WHERE id = ?", (place_id,))
         conn.execute("UPDATE tracks SET place_display = ?, location_category_id = ?, updated_at = ? WHERE place_id = ?", (place_display(p2), p2.get("category_id"), now, place_id))
-        resigned = _resign_captured(conn, old_fields, admin, "place_update", f"Recording place «{place_display(p2)}» updated — canonical place re-embedded")
+        resigned = _resign_captured(conn, old_fields, admin, "place_update", f"Recording place «{place_display(p2)}» updated — embedded place field updated")
         p3 = one(conn, "SELECT * FROM places WHERE id = ?", (place_id,))
         audit("place.update", admin, "place", place_id, f"Updated place «{place_display(p3)}»; re-signed {len(resigned)} tracks", before=before, after={**_place_admin(conn, p3), "resigned_tracks": len(resigned)}, conn=conn)
         return {"place": _place_admin(conn, p3), "resigned_tracks": len(resigned), "version_changes": resigned}
@@ -739,7 +739,7 @@ def admin_update_category(category_id: str, request: Request, response: Response
         old_fields = _capture_old_fields(conn, affected)
         rename = name_ar != c["name_ar"]
         conn.execute("UPDATE location_categories SET name_ar = ?, name_en = ?, updated_at = ? WHERE id = ?", (name_ar, name_en, now_iso(), category_id))
-        resigned = _resign_captured(conn, old_fields, admin, "location_category_rename", f"Location category «{name_ar}» renamed — canonical location category re-embedded") if rename else []
+        resigned = _resign_captured(conn, old_fields, admin, "location_category_rename", f"Location category «{name_ar}» renamed — embedded location category field updated") if rename else []
         audit("location_category.update", admin, "location_category", category_id, f"Updated location category «{name_ar}»", before={"name_ar": c["name_ar"], "name_en": c.get("name_en")}, after={"name_ar": name_ar, "name_en": name_en, "resigned_tracks": len(resigned)}, conn=conn)
         return {"category": {"id": category_id, "name_ar": name_ar, "name_en": name_en or ""}, "resigned_tracks": len(resigned)}
 
@@ -851,13 +851,13 @@ def admin_create_user(request: Request, response: Response, payload: dict = Body
         user = one(conn, "SELECT * FROM users WHERE id = ?", (uid,))
     with db() as conn:
         user_view = _user_admin(conn, user)
-    lines = [f"مرحباً {name}،", "", "تمت دعوتك إلى منصة تهبير.", f"لتأكيد بريدك: {settings.app_origin}/{locale}/verify-email?token={verify_token}"]
+    lines = [f"مرحباً {name}،", "", "تمت دعوتك إلى منصة تحبير.", f"لتأكيد بريدك: {settings.app_origin}/{locale}/verify-email?token={verify_token}"]
     if setup_token:
         lines += ["", f"لتعيين كلمة المرور: {settings.app_origin}/{locale}/reset-password?token={setup_token}"]
     lines += ["", "You have been invited to Tahbeer.", f"Verify your email: {settings.app_origin}/{locale}/verify-email?token={verify_token}"]
     if setup_token:
         lines += ["", f"Set your password: {settings.app_origin}/{locale}/reset-password?token={setup_token}"]
-    send_auth_email(email, "دعوة إلى تهبير / You're invited to Tahbeer", "\n".join(lines))
+    send_auth_email(email, "دعوة إلى تحبير / You're invited to Tahbeer", "\n".join(lines))
     return {"user": user_view, "dev_links": dev_links or None, "invite_sent": True}
 
 
@@ -929,7 +929,7 @@ def admin_reset_user_password(user_id: str, request: Request, response: Response
             dev_link = link
         audit("user.admin_reset_password", admin, "user", user_id, f"Issued password reset link for {user['email']}; all sessions revoked", conn=conn)
     try:
-        send_auth_email(user["email"], "إعادة تعيين كلمة المرور في تهبير / Reset your Tahbeer password", f"مرحباً {user['name']},\n\nلإعادة تعيين كلمة المرور افتح الرابط التالي خلال 30 دقيقة:\n{link}\n\nReset your password within 30 minutes:\n{link}")
+        send_auth_email(user["email"], "إعادة تعيين كلمة المرور في تحبير / Reset your Tahbeer password", f"مرحباً {user['name']},\n\nلإعادة تعيين كلمة المرور افتح الرابط التالي خلال 30 دقيقة:\n{link}\n\nReset your password within 30 minutes:\n{link}")
     except Exception:
         pass
     return {"ok": True, "sent": True, "dev_link": dev_link, "sessions_revoked": True}

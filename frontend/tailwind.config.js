@@ -20,7 +20,7 @@ export default {
         warn: "rgb(var(--c-warn) / <alpha-value>)",
       },
       fontFamily: {
-        display: ['"Reem Kufi"', '"IBM Plex Sans Arabic"', "system-ui", "sans-serif"],
+        display: ['"IBM Plex Sans Arabic"', '"Inter"', "system-ui", "sans-serif"],
         sans: ['"IBM Plex Sans Arabic"', '"Inter"', "system-ui", "sans-serif"],
         latin: ['"Inter"', '"IBM Plex Sans Arabic"', "system-ui", "sans-serif"],
         quran: ['"Amiri Quran"', '"Amiri"', "serif"],

@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, BadgeCheck, Mic2, Search, UserRound, Users, X } from "lucide-react";
 import { useI18n } from "../lib/i18n";
 import { get, type Track } from "../lib/api";
-import { compactNum, num } from "../lib/format";
+import { compactNum, num, countPhrase, arCount } from "../lib/format";
 import { Avatar, Badge, Button, EmptyState, PageLoader, SectionHeader, Skeleton, cn } from "../components/ui";
 import { TrackCard } from "../components/tracks";
 
@@ -69,7 +69,7 @@ export function PerformersPage() {
             const count = lettersMap.get(ch) || 0;
             const active = letter === ch;
             return (
-              <button key={ch} type="button" disabled={!count} onClick={() => setLetter(active ? "" : ch)} title={count ? l(`${num(count, locale)} مؤدياً`, `${count} performers`) : l("لا يوجد مؤدون", "No performers")} className={cn("relative grid h-9 w-9 place-items-center rounded-xl font-display text-base font-bold transition", active ? "bg-gold text-white shadow-soft dark:text-[#1d1608]" : count ? "bg-surface text-ink hover:bg-surface2" : "cursor-not-allowed text-line")}>
+              <button key={ch} type="button" disabled={!count} onClick={() => setLetter(active ? "" : ch)} title={count ? countPhrase(count, locale, "performer") : l("لا يوجد مؤدون", "No performers")} className={cn("relative grid h-9 w-9 place-items-center rounded-xl font-display text-base font-bold transition", active ? "bg-gold text-white shadow-soft dark:text-[#1d1608]" : count ? "bg-surface text-ink hover:bg-surface2" : "cursor-not-allowed text-line")}>
                 {ch}
                 {count > 0 && !active && <span className="absolute -end-0.5 -top-0.5 h-2 w-2 rounded-full bg-gold" />}
               </button>
@@ -91,7 +91,7 @@ export function PerformersPage() {
         />
       ) : (
         <>
-          <div className="mb-4 text-sm text-muted"><span className="font-bold text-ink">{num(data.total, locale)}</span> {l("مؤدياً", "performers")} {loading && <span className="ms-2 inline-block h-3 w-3 animate-spin rounded-full border-2 border-brand border-t-transparent align-middle" />}</div>
+          <div className="mb-4 text-sm text-muted"><span className="font-bold text-ink">{countPhrase(data.total, locale, "performer")}</span> {loading && <span className="ms-2 inline-block h-3 w-3 animate-spin rounded-full border-2 border-brand border-t-transparent align-middle" />}</div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {data.items.map((p: any, i: number) => (
               <motion.div key={p.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: Math.min(0.04 * i, 0.3) }}>
@@ -104,7 +104,7 @@ export function PerformersPage() {
                   <div className="mt-1 text-xs font-semibold text-gold">{locale === "ar" ? p.role_label_ar : p.role_label_en || p.role_label_ar}</div>
                   <p className="mt-2 line-clamp-3 text-xs leading-6 text-muted">{locale === "ar" ? p.bio_ar : p.bio_en || p.bio_ar}</p>
                   <div className="mt-auto pt-4">
-                    <Badge tone="brand"><Mic2 size={11} /> {l(`${num(p.track_count, locale)} تسجيلاً`, `${p.track_count} recordings`)}</Badge>
+                    <Badge tone="brand"><Mic2 size={11} /> {countPhrase(p.track_count, locale, "recording")}</Badge>
                   </div>
                 </Link>
               </motion.div>
@@ -121,8 +121,12 @@ export function PerformerPage() {
   const { t, l, locale, to } = useI18n();
   const nav = useNavigate();
   const [data, setData] = useState<any | null>(null);
+  const [surahs, setSurahs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  useEffect(() => {
+    get("/api/surahs").then((d) => setSurahs(d.surahs || [])).catch(() => undefined);
+  }, []);
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -167,7 +171,7 @@ export function PerformerPage() {
             {locale === "en" && p.name_ar !== p.name_en && <div className="mt-1 font-display text-xl text-muted">{p.name_ar}</div>}
             <p className="mt-4 max-w-3xl text-[15px] leading-8 text-ink/80">{locale === "ar" ? p.bio_ar : p.bio_en || p.bio_ar}</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2 sm:justify-start">
-              <span className="chip"><Mic2 size={13} className="text-gold" /> {l(`${num(p.track_count, locale)} تسجيلاً منشوراً`, `${p.track_count} published recordings`)}</span>
+              <span className="chip"><Mic2 size={13} className="text-gold" /> {l(`${arCount(p.track_count, "recording")} في المكتبة`, `${countPhrase(p.track_count, "en", "recording")} in the library`)}</span>
               <span className="chip">{compactNum(totalPlays, locale)}+ {l("استماع لأبرز التسجيلات", "plays on top recordings")}</span>
               <Link to={to(`/browse?performer=${p.id}`)} className="btn-primary btn-sm">{l("كل تسجيلات المؤدي", "All recordings by performer")}</Link>
             </div>
@@ -176,9 +180,13 @@ export function PerformerPage() {
                 {(bf.maqamat || []).map((m: string) => (
                   <Link key={`m-${m}`} to={to(`/browse?performer=${p.id}&maqam=${encodeURIComponent(m)}`)} className="rounded-full border border-gold/30 bg-gold/10 px-2.5 py-1 text-[11px] font-semibold text-gold">{l("مقام", "Maqam")} {m}</Link>
                 ))}
-                {(bf.surahs || []).map((n: number) => (
-                  <Link key={`s-${n}`} to={to(`/browse?performer=${p.id}&surah=${n}`)} className="rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-muted transition hover:border-gold/50 hover:text-gold">{l("سورة", "Surah")} {num(n, locale)}</Link>
-                ))}
+                {(bf.surahs || []).map((n: number) => {
+                  const sn = surahs.find((s: any) => Number(s.number) === Number(n));
+                  const name = sn ? (locale === "ar" ? sn.name_ar : sn.name_en || sn.name_ar) : "";
+                  return name ? (
+                    <Link key={`s-${n}`} to={to(`/browse?performer=${p.id}&surah=${n}`)} className="rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-muted transition hover:border-gold/50 hover:text-gold">{l("سورة", "Surah")} {name}</Link>
+                  ) : null;
+                })}
               </div>
             )}
           </div>
@@ -208,7 +216,7 @@ export function PerformerPage() {
                 <div className="min-w-0">
                   <div className="line-clamp-1 font-display text-lg font-bold">{locale === "ar" ? sp.name_ar : sp.name_en || sp.name_ar}</div>
                   <div className="text-xs text-gold">{locale === "ar" ? sp.role_label_ar : sp.role_label_en}</div>
-                  <div className="mt-1 text-xs text-muted">{l(`${num(sp.track_count, locale)} تسجيلاً`, `${sp.track_count} recordings`)}</div>
+                  <div className="mt-1 text-xs text-muted">{countPhrase(sp.track_count, locale, "recording")}</div>
                 </div>
               </Link>
             ))}

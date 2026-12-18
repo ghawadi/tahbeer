@@ -36,7 +36,7 @@ from ..media import (
     validate_artwork_bytes,
 )
 from ..notifications import create_notification, queue_contact_message
-from ..pipeline import retag_all_tracks
+from ..pipeline import default_artwork_png, retag_all_tracks
 from ..search import index_track, rebuild_search_index, remove_from_index
 from ..security import (
     STAFF_COOKIE,
@@ -58,7 +58,7 @@ from ..track_service import (
     TrackValidationError,
     _master_abs,
     apply_metadata_update,
-    build_canonical_fields,
+    build_signed_fields,
     create_track_row,
     finalize_signed_change,
     genre_root_id,
@@ -159,7 +159,7 @@ def patch_staff_me(payload: StaffMeIn, request: Request, response: Response):
 # Shared helpers
 # ---------------------------------------------------------------------------
 def _current_payload(conn, track: dict) -> dict:
-    """Build a full canonical payload from the current system of record."""
+    """Build a full metadata payload from the current system of record."""
     tags = [r["tag"] for r in rows(conn, "SELECT tag FROM track_tags WHERE track_id = ? ORDER BY tag", (track["id"],))]
     root = genre_root_id(conn, track["genre_id"])
     payload = {
@@ -186,7 +186,7 @@ def _current_payload(conn, track: dict) -> dict:
 
 
 DATE_KEYS = {"recording_date", "recording_year", "recording_month", "recording_day", "recording_precision"}
-EDIT_KEYS = {"title", "genre_id", "performer_ids", "place_id", "maqamat", "lyricists", "quran_refs", "riwaya_id", "hadith_book", "hadith_refs", "custom_tags"} | DATE_KEYS
+EDIT_KEYS = {"title", "genre_id", "performer_ids", "performer_names", "place_id", "place_name", "maqamat", "lyricists", "quran_refs", "riwaya_id", "hadith_book", "hadith_refs", "custom_tags"} | DATE_KEYS
 
 
 def _merge_payload(current: dict, proposed: dict) -> dict:
@@ -412,7 +412,7 @@ def staff_get_upload(upload_id: str, request: Request, response: Response, staff
         if not up:
             raise HTTPException(404, {"code": "upload_not_found", "message": "Upload request not found."})
         detail = _upload_detail(conn, up, include_analysis=True)
-        # Attach current option lists needed by the canonical review form.
+        # Attach current option lists needed by the review form.
         detail["options"] = {
             "genres": rows(conn, "SELECT id, name_ar, name_en, parent_id, path_ar, path_en FROM genres ORDER BY position, name_ar"),
             "riwayat": rows(conn, "SELECT id, name_ar, edition FROM riwayat ORDER BY position"),
@@ -724,7 +724,7 @@ def staff_edit_track(track_id: str, request: Request, response: Response, payloa
         except TrackValidationError as exc:
             raise HTTPException(422, {"code": exc.code, "message": str(exc)})
         has_master = bool(track.get("master_path")) and _master_abs(track.get("master_path")).exists()
-        old_fields = build_canonical_fields(conn, track_id) if has_master else None
+        old_fields = build_signed_fields(conn, track_id) if has_master else None
         from ..track_service import persist_resolved_fields
         persist_resolved_fields(conn, track_id, resolved)
         if remote_url and remote_bytes is not None:
@@ -733,16 +733,18 @@ def staff_edit_track(track_id: str, request: Request, response: Response, payloa
             except ValueError as exc:
                 raise HTTPException(400, {"code": "invalid_artwork", "message": str(exc)})
         elif remove_artwork:
-            persist_artwork_only(conn, track, None)
+            # Removing custom artwork falls back to the informative default cover.
+            updated_for_art = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
+            persist_artwork_only(conn, track, default_artwork_png(conn, updated_for_art))
         updated = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
         if has_master:
-            change = finalize_signed_change(conn, track_id, old_fields, staff, change_kind="metadata_edit", summary="Staff canonical metadata edit — re-signed")
+            change = finalize_signed_change(conn, track_id, old_fields, staff, change_kind="metadata_edit", summary="Staff metadata edit — re-signed")
         else:
             change = {"changed": False, "version": updated["version"], "retagged": False, "bumped": False}
         index_track(conn, track_id)
         after = {**_meta_snapshot(one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,)), resolved), "tags": resolved.get("custom_tags")}
         bump_txt = f"v{change['version']}" if change.get("bumped") else f"v{updated['version']} (no signed-content change)"
-        audit("track.metadata_edit", staff, "track", track_id, f"Edited canonical metadata; now {bump_txt}", before=before, after={**after, "version": change.get("version"), "bumped": bool(change.get("bumped"))}, conn=conn)
+        audit("track.metadata_edit", staff, "track", track_id, f"Edited track metadata; now {bump_txt}", before=before, after={**after, "version": change.get("version"), "bumped": bool(change.get("bumped"))}, conn=conn)
         fresh = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
         card = serialize_track(conn, fresh, staff=True, detail=True)
     return {"ok": True, "track": card, "change": change}
@@ -1202,7 +1204,21 @@ def _staff_correction_detail(conn, c: dict) -> dict:
     if c.get("evidence_path"):
         out["evidence_url"] = f"/api/staff/corrections/{c['id']}/evidence"
     track = one(conn, "SELECT * FROM tracks WHERE id = ?", (c["track_id"],))
-    out["track_state"] = {"status": track["status"], "version": track["version"], "current": _current_payload(conn, track)} if track else None
+    if track:
+        current = _current_payload(conn, track)
+        place = one(conn, "SELECT * FROM places WHERE id = ?", (track.get("place_id"),)) if track.get("place_id") else None
+        current["performer_names"] = [
+            r["name_ar"]
+            for r in rows(
+                conn,
+                "SELECT p.name_ar FROM track_performers tp JOIN performers p ON p.id = tp.performer_id WHERE tp.track_id = ? ORDER BY tp.position, p.name_ar",
+                (track["id"],),
+            )
+        ]
+        current["place_name"] = place_display(place)
+        out["track_state"] = {"status": track["status"], "version": track["version"], "current": current}
+    else:
+        out["track_state"] = None
     out["submitter"] = one(conn, "SELECT id, email, name, role FROM users WHERE id = ?", (c["user_id"],)) if c.get("user_id") else None
     return out
 
@@ -1454,7 +1470,7 @@ async def staff_direct_add(
 # Batch add (up to 50 files; tags must match taxonomy exactly; lyrics off)
 # ---------------------------------------------------------------------------
 def _derive_batch_payload(conn, fields: dict) -> tuple[dict | None, str | None]:
-    """Derive canonical payload from a tagged master, requiring exact taxonomy
+    """Derive metadata payload from a tagged master, requiring exact taxonomy
     matches for genre, performers, place, maqamat, riwaya/book and Hadith refs."""
     title = clean_str(fields.get("title") or "", 400)
     if not title:
@@ -1584,7 +1600,7 @@ async def staff_batch_add(
                 try:
                     validate_artwork_bytes(bytes(art_bytes))
                 except ValueError:
-                    art_bytes = None  # Ignore malformed artwork; canonical metadata still processes without it.
+                    art_bytes = None  # Ignore malformed artwork; embedded metadata still processes without it.
             audio_rel = str(final.relative_to(settings.data_dir)).replace("\\", "/")
             orig_tags = snapshot_original_tags(final, probe["engine"])
             with db(write=True) as conn:

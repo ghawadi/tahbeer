@@ -1,4 +1,4 @@
-"""Synchronized lyrics: background draft generation, human editing rules,
+"""Synchronized lyrics: background draft generation, editorial editing rules,
 approval embedding into the signed master, unpublishing and deletion."""
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from .track_service import (
     ROOT_HADITH,
     ROOT_RECITATIONS,
     TrackValidationError,
-    build_canonical_fields,
+    build_signed_fields,
     finalize_signed_change,
     genre_root_id,
 )
@@ -251,7 +251,7 @@ def _quran_units(conn, track: dict) -> list[dict]:
             row = one(conn, "SELECT surah, ayah, text_uthmani FROM quran_ayahs WHERE surah = ? AND ayah = ?", (surah, int(ayah)))
             if row:
                 units.append({
-                    "text": row["text_uthmani"],  # canonical Uthmani text is never replaced by raw transcript
+                    "text": row["text_uthmani"],  # standard Uthmani text is never replaced by raw transcript
                     "surah": int(row["surah"]),
                     "ayah": int(row["ayah"]),
                 })
@@ -387,7 +387,7 @@ def approve_lyrics(conn, track_id: str, actor: dict, segments: Any | None = None
             _upsert_lyrics_row(conn, track_id, "DRAFT", "manual")
         _replace_segments(conn, track_id, clean)
 
-    old_fields = build_canonical_fields(conn, track_id)  # before approval: no embedded lyrics
+    old_fields = build_signed_fields(conn, track_id)  # before approval: no embedded lyrics
     now = now_iso()
     source = existing["source"] if existing and existing.get("source") else "manual"
     conn.execute(
@@ -406,7 +406,7 @@ def unpublish_lyrics(conn, track_id: str, actor: dict) -> dict:
     row = one(conn, "SELECT * FROM lyrics WHERE track_id = ?", (track_id,))
     if not row or row["status"] != "APPROVED":
         raise LyricsError("لا توجد كلمات معتمدة لإلغاء نشرها / No approved lyrics to unpublish", "not_approved")
-    old_fields = build_canonical_fields(conn, track_id)
+    old_fields = build_signed_fields(conn, track_id)
     conn.execute("UPDATE lyrics SET status = 'DRAFT', approved_at = NULL, approved_by = NULL, updated_at = ? WHERE track_id = ?", (now_iso(), track_id))
     result = finalize_signed_change(
         conn, track_id, old_fields, actor,
@@ -421,7 +421,7 @@ def delete_lyrics(conn, track_id: str, actor: dict) -> dict:
     if not row:
         raise LyricsError("لا توجد كلمات لهذا المقطع / No lyrics exist for this track", "not_found")
     if row["status"] == "APPROVED":
-        old_fields = build_canonical_fields(conn, track_id)
+        old_fields = build_signed_fields(conn, track_id)
         conn.execute("DELETE FROM lyrics WHERE track_id = ?", (track_id,))
         result = finalize_signed_change(
             conn, track_id, old_fields, actor,

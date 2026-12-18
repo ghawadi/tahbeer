@@ -129,7 +129,7 @@ def _explain(source: str, genre_ar: str | None, genre_en: str | None) -> tuple[s
         if genre_ar:
             return (f"يشبه ما تستمع إليه من {genre_ar} ويختلف عنه في الأداء", f"Similar to the {genre_en or genre_ar} you have been playing, with a fresh performance")
         return ("محتوى صوتي مشابه لما استمعت إليه مؤخراً", "Similar to what you have recently played")
-    return ("رائج هذا الأسبوع بين مستمعي تهبير", "Trending this week on Tahbeer")
+    return ("رائج هذا الأسبوع بين مستمعي تحبير", "Trending this week on Tahbeer")
 
 
 def _rank_and_diversify(
@@ -412,7 +412,7 @@ def live_fallback(conn, user: dict | None, limit: int, exclude: set[str] | None 
             "track_id": it["id"],
             "score": round(float(it["trending_score"] or 0) + math.log1p(it["play_count"] or 0) * 0.1, 4),
             "source": "trending",
-            "explanation_ar": "رائج هذا الأسبوع بين مستمعي تهبير",
+            "explanation_ar": "رائج هذا الأسبوع بين مستمعي تحبير",
             "explanation_en": "Trending this week on Tahbeer",
         })
         if len(out) >= limit:

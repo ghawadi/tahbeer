@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { ArrowDownAZ, ArrowUpAZ, BookMarked, BookOpen, LibraryBig, Search, X } from "lucide-react";
 import { useI18n } from "../lib/i18n";
 import { errText, get, type Track } from "../lib/api";
-import { num } from "../lib/format";
+import { countPhrase, num } from "../lib/format";
 import { Button, EmptyState, Pagination, Spinner, cn } from "../components/ui";
 import { TrackCard } from "../components/tracks";
 
@@ -173,7 +173,7 @@ export default function HadithPage() {
         <div className="text-sm text-muted">
           {loading && !data ? t("loading") : data ? (
             <>
-              <span className="font-bold text-ink">{num(data.total, locale)}</span> {l("تسجيلاً", "recordings")}
+              <span className="font-bold text-ink">{countPhrase(data.total, locale, "recording")}</span>
               {book && <span> {l("في", "in")} <span className="font-semibold text-ink">{book}</span></span>}
               {chapter && <span> / <span className="font-semibold text-ink">{chapter}</span></span>}
               {number && <span> / {l("حديث", "hadith")} {num(number, locale)}</span>}

@@ -62,7 +62,7 @@ def main():
     detail = r.json().get("track", {})
     check("track detail by slug", r.status_code == 200 and detail.get("version") == 1 and detail.get("lyrics", {}).get("segments"), r.text[:300])
     seg0 = detail["lyrics"]["segments"][0]
-    check("canonical quran text no BOM", not seg0["text"].startswith("\ufeff") and seg0.get("surah") == 1 and len(detail["lyrics"]["segments"]) == 7, repr(seg0["text"][:20]))
+    check("standard quran text no BOM", not seg0["text"].startswith("\ufeff") and seg0.get("surah") == 1 and len(detail["lyrics"]["segments"]) == 7, repr(seg0["text"][:20]))
     check("detail location link", bool(detail.get("location_link")), str(detail.get("location_link")))
     check("public detail hides staff fields", "staff_lyrics" not in detail and "content_fingerprint" not in detail, str(list(detail.keys())))
 
@@ -161,9 +161,17 @@ def main():
     # upload request (uses a seed asset MP3) + analysis polling + staff approve + track processing
     up_file = Path(__file__).resolve().parents[1] / "seed_assets" / "audio" / "nasheed_ya_rab_salli.mp3"
     files = {"audio": ("nasheed_new.mp3", up_file.read_bytes(), "audio/mpeg")}
-    data = {"title": "أنشودة اختبار الرفع", "genre_id": "nasheeds", "performer_ids": json.dumps(["ansheed_team"]), "place_id": "jeddah-studio", "recording_date": "2025-07-01", "lyricists": json.dumps(["تراث شعبي"]), "notes": "رفع اختباري"}
+    data = {"title": "أنشودة اختبار الرفع", "genre_id": "nasheeds", "performer_names": json.dumps(["المنشد عبد الرحمن السالم", "مؤدٍ اختباري"], ensure_ascii=False), "place_name": "مسجد اختبار الرفع", "recording_date": "2025-07-01", "lyricists": json.dumps(["تراث شعبي"]), "notes": "رفع اختباري"}
     r = s.post(BASE + "/api/uploads", files=files, data=data)
     check("upload submit", r.status_code == 200 and r.json()["upload"]["status"] == "PENDING", r.text[:300])
+    if r.status_code == 200:
+        opt = requests.get(BASE + "/api/options").json()
+        check(
+            "free-text upload performer/place created",
+            any(p["name_ar"] == "مؤدٍ اختباري" for p in opt.get("performers", [])) and any("مسجد اختبار الرفع" in (p.get("display_ar") or "") for p in opt.get("places", [])),
+            "missing auto-created performer/place",
+        )
+        check("all 20 riwayat available", len(opt.get("riwayat", [])) >= 20, str(len(opt.get("riwayat", []))))
     up_id = r.json()["upload"]["id"] if r.status_code == 200 else None
     r = s.get(BASE + "/api/uploads/mine?status=PENDING")
     check("my uploads", r.status_code == 200 and any(i["id"] == up_id for i in r.json()["items"]), r.text[:200])
@@ -204,9 +212,11 @@ def main():
     fb_id = r.json().get("id")
     r = s.get(BASE + "/api/feedback/mine")
     check("feedback mine", r.status_code == 200 and any(i["id"] == fb_id for i in r.json()["items"]), r.text[:200])
-    # correction submit + mine
-    r = s.post(BASE + "/api/corrections", data={"track_id": fatiha["id"], "proposed": json.dumps({"custom_tags": ["تراويح", "اختبار", "الحرم المكي"]}, ensure_ascii=False), "rationale": "إضافة وسم اختبار للتحقق من سير الطلب."}, files={"evidence": ("evidence.txt", b"evidence for smoke test", "text/plain")})
+    # correction submit + mine (only title, type, performer, place, date are accepted)
+    r = s.post(BASE + "/api/corrections", data={"track_id": fatiha["id"], "proposed": json.dumps({"title": fatiha["title"] + " (مقترح اختبار)", "place_name": "المسجد الحرام", "performer_names": ["مشاري راشد العفاسي"]}, ensure_ascii=False), "rationale": "طلب تصحيح اختباري للتحقق من سير العمل."}, files={"evidence": ("evidence.txt", b"evidence for smoke test", "text/plain")})
     check("correction submit", r.status_code == 200 and r.json()["id"], r.text[:300])
+    r_bad = s.post(BASE + "/api/corrections", data={"track_id": fatiha["id"], "proposed": json.dumps({"custom_tags": ["غير مسموح"]}, ensure_ascii=False), "rationale": "محاولة إرسال حقل غير مسموح للتصحيح."})
+    check("correction rejects unsupported field", r_bad.status_code == 400, r_bad.text[:200])
     corr_id = r.json().get("id") if r.status_code == 200 else None
     r = s.get(BASE + "/api/corrections/mine")
     check("corrections mine", r.status_code == 200 and any(c["id"] == corr_id for c in r.json()["items"]), r.text[:200])
@@ -279,8 +289,8 @@ def main():
         check("staff reject upload", rr.status_code == 200 and rr.json()["status"] == "REJECTED", rr.text[:200])
         rr = s.get(BASE + f"/api/uploads/{rj}")
         check("uploader sees rejection reason", rr.status_code == 200 and rr.json()["upload"]["rejection_reason"] == "سبب رفض اختباري", rr.text[:200])
-        # approve the first upload with full canonical Quran? it's nasheed; provide fields
-        payload = {"title": "أنشودة اختبار الرفع", "genre_id": "nasheeds", "performer_ids": ["ansheed_team"], "place_id": "jeddah-studio", "maqamat": ["رست"], "lyricists": ["تراث شعبي"], "recording_date": "2025-07-01", "custom_tags": ["اختبار"], "generate_lyrics": False}
+        # approve the first upload with full embedded metadata? it's nasheed; provide fields
+        payload = {"title": "أنشودة اختبار الرفع", "genre_id": "nasheeds", "performer_names": ["فرقة أناشيد المدينة"], "place_name": "استوديو المدينة للإنتاج", "maqamat": ["رست"], "lyricists": ["تراث شعبي"], "recording_date": "2025-07-01", "custom_tags": ["اختبار"], "generate_lyrics": False}
         rr = a.post(BASE + f"/api/staff/uploads/{up_id}/approve", json=payload)
         check("staff approve upload", rr.status_code == 200 and rr.json().get("track_id") and rr.json().get("version") == 1, rr.text[:300])
         new_track_id = rr.json().get("track_id") if rr.status_code == 200 else None
@@ -291,15 +301,16 @@ def main():
                     break
                 time.sleep(1)
             check("approved upload processed to READY v1", td["status"] == "READY" and td["version"] == 1 and td.get("master_available"), f"{td.get('status')} {td.get('failure_reason')}")
+            check("generated default artwork with track info", bool(td.get("artwork_url")) and bool(td.get("artwork_sha256")), str(td.get("artwork_url")))
             check("approval notified uploader", any(True for _ in [0]), "")
             # metadata edit -> version bump
-            ep = {"title": td["title"] + " (محدث)", "genre_id": "nasheeds", "performer_ids": ["ansheed_team"], "place_id": "jeddah-studio", "maqamat": ["رست"], "lyricists": ["تراث شعبي"], "recording_date": "2025-07-01", "custom_tags": ["اختبار", "محدث"]}
+            ep = {"title": td["title"] + " (محدث)", "genre_id": "nasheeds", "performer_names": ["فرقة أناشيد المدينة"], "place_name": "استوديو المدينة للإنتاج", "maqamat": ["رست"], "lyricists": ["تراث شعبي"], "recording_date": "2025-07-01", "custom_tags": ["اختبار", "محدث"]}
             rr = a.patch(BASE + f"/api/staff/tracks/{new_track_id}", json=ep)
             check("staff metadata edit bumps version +1", rr.status_code == 200 and rr.json()["change"]["bumped"] and rr.json()["track"]["version"] == 2, rr.text[:400])
             # re-tag no bump
             rr = a.post(BASE + f"/api/staff/tracks/{new_track_id}/retag", json={})
             check("retag no version bump", rr.status_code == 200 and rr.json()["change"]["bumped"] is False and rr.json()["track"]["version"] == 2, rr.text[:300])
-            # edit with no canonical change (same payload) -> no bump
+            # edit with no signed-content change (same payload) -> no bump
             rr = a.patch(BASE + f"/api/staff/tracks/{new_track_id}", json=ep)
             check("same metadata edit no bump", rr.status_code == 200 and rr.json()["change"]["bumped"] is False, rr.text[:300])
             # unpublish / publish
@@ -320,7 +331,7 @@ def main():
     rr = a.post(BASE + f"/api/staff/lyrics/{fatiha['id']}/unpublish", json={})
     check("lyrics unpublish bumps version +1", rr.status_code == 200 and rr.json()["result"]["bumped"] and rr.json()["track"]["version"] == 2, rr.text[:400])
     segs = rr.json()["lyrics"]["segments"]
-    segs[0]["text"] = segs[0]["text"]  # keep canonical text unchanged
+    segs[0]["text"] = segs[0]["text"]  # keep reference text unchanged
     segs[0]["end_ms"] = segs[0]["end_ms"] - 100
     rr = a.post(BASE + f"/api/staff/lyrics/{fatiha['id']}/approve", json={"segments": segs})
     check("lyrics approve bumps version +1", rr.status_code == 200 and rr.json()["result"]["bumped"] and rr.json()["track"]["version"] == 3, rr.text[:400])

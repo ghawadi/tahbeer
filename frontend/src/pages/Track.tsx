@@ -26,7 +26,6 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
-  Tag,
   UserRound,
   XCircle,
 } from "lucide-react";
@@ -34,9 +33,10 @@ import { useI18n } from "../lib/i18n";
 import { useAuth, useStaffAuth, useToast } from "../context/AppContexts";
 import { usePlayer } from "../context/PlayerContext";
 import { errText, get, post, put, uploadWithProgress, type Track } from "../lib/api";
-import { compactNum, formatBytes, formatDateTime, formatDualDate, formatDuration, num, timeAgo } from "../lib/format";
+import { compactNum, countPhrase, formatBytes, formatDateTime, formatDualDate, formatDuration, num, timeAgo, toDateInput } from "../lib/format";
 import { Badge, Button, Cover, EmptyState, Field, InfoRow, Modal, PageLoader, Spinner, StatusBadge, Waveform, cn } from "../components/ui";
-import { AddToPlaylistModal, DownloadButton, FavoriteButton, RateButton, ShareButton, Stars, performerLine, useLivePlayCount } from "../components/tracks";
+import { AddToPlaylistModal, DownloadButton, FavoriteButton, RateButton, ShareButton, Stars, useLivePlayCount } from "../components/tracks";
+import { PerformersInput, PlaceInput, RecordingDateInput } from "../components/inputs";
 import { LyricsPanel } from "../components/Player";
 
 const PRECISION_LABEL: Record<string, [string, string]> = {
@@ -67,27 +67,15 @@ function CorrectionModal({ open, onClose, track }: { open: boolean; onClose: () 
   const [fields, setFields] = useState<Record<string, boolean>>({});
   const [title, setTitle] = useState(track.title);
   const [genreId, setGenreId] = useState(track.genre?.id || "");
-  const [performerIds, setPerformerIds] = useState<string[]>((track.performers || []).map((p) => p.id));
-  const [placeId, setPlaceId] = useState(track.place?.id || "");
-  const [maqamat, setMaqamat] = useState<string[]>(track.maqamat || []);
-  const [lyricists, setLyricists] = useState((track.lyricists || []).join("، "));
-  const [recordingDate, setRecordingDate] = useState(track.recording?.date || "");
-  const [riwayaId, setRiwayaId] = useState(track.riwaya?.id || "");
-  const [quranRefs, setQuranRefs] = useState(JSON.stringify(track.quran_refs || [], null, 1));
-  const [hadithBook, setHadithBook] = useState(track.hadith_book || "");
-  const [hadithRefs, setHadithRefs] = useState(JSON.stringify(track.hadith_refs || [], null, 1));
-  const [tags, setTags] = useState((track.tags || []).join("، "));
+  const [performerNames, setPerformerNames] = useState<string[]>((track.performers || []).map((p: any) => p.name_ar));
+  const [placeName, setPlaceName] = useState("");
+  const [recordingDate, setRecordingDate] = useState("");
   const [rationale, setRationale] = useState("");
   const [evidenceText, setEvidenceText] = useState("");
   const [contactEmail, setContactEmail] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const [jsonError, setJsonError] = useState<string | null>(null);
-  const root = track.audio_type?.id;
-  const isQuran = root === "recitations";
-  const isHadith = root === "hadith";
-  const isLyricistType = root === "nasheeds" || root === "hidaa";
 
   useEffect(() => {
     if (!open) return;
@@ -95,55 +83,37 @@ function CorrectionModal({ open, onClose, track }: { open: boolean; onClose: () 
     setRationale("");
     setEvidenceText("");
     setFile(null);
-    setJsonError(null);
+    setContactEmail("");
+    setContactPhone("");
     setTitle(track.title);
     setGenreId(track.genre?.id || "");
-    setPerformerIds((track.performers || []).map((p) => p.id));
-    setPlaceId(track.place?.id || "");
-    setMaqamat(track.maqamat || []);
-    setLyricists((track.lyricists || []).join("، "));
-    setRecordingDate(track.recording?.date || "");
-    setRiwayaId(track.riwaya?.id || "");
-    setQuranRefs(JSON.stringify(track.quran_refs || [], null, 1));
-    setHadithBook(track.hadith_book || "");
-    setHadithRefs(JSON.stringify(track.hadith_refs || [], null, 1));
-    setTags((track.tags || []).join("، "));
+    setPerformerNames((track.performers || []).map((p: any) => p.name_ar));
+    setPlaceName(track.place ? (locale === "ar" ? track.place.display_ar || track.place.name_ar : track.place.display_en || track.place.name_ar) : "");
+    setRecordingDate(toDateInput(track.recording));
     get("/api/options").then(setOptions).catch(() => undefined);
-  }, [open, track]);
+  }, [open, track, locale]);
 
   const toggle = (k: string) => (v: boolean) => setFields((f) => ({ ...f, [k]: v }));
-  const togglePerformer = (id: string) => setPerformerIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  const toggleMaqam = (m: string) => setMaqamat((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
 
   const submit = async () => {
-    setJsonError(null);
     const proposed: Record<string, any> = {};
-    if (fields.title) proposed.title = title.trim();
-    if (fields.genre) proposed.genre_id = genreId;
-    if (fields.performers) proposed.performer_ids = performerIds;
-    if (fields.place) proposed.place_id = placeId || null;
-    if (fields.maqamat) proposed.maqamat = maqamat;
-    if (fields.lyricists) proposed.lyricists = lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean);
-    if (fields.recording_date) proposed.recording_date = recordingDate.trim();
-    if (fields.riwaya) proposed.riwaya_id = riwayaId;
-    if (fields.quran_refs) {
-      try {
-        proposed.quran_refs = JSON.parse(quranRefs);
-      } catch {
-        setJsonError(l("صيغة مراجع السور والآيات يجب أن تكون JSON صالحاً.", "Surah/ayah sets must be valid JSON."));
-        return;
-      }
+    if (fields.title) {
+      if (!title.trim()) return toast(l("العنوان مطلوب.", "Title is required."), "info");
+      proposed.title = title.trim();
     }
-    if (fields.hadith_book) proposed.hadith_book = hadithBook.trim();
-    if (fields.hadith_refs) {
-      try {
-        proposed.hadith_refs = JSON.parse(hadithRefs);
-      } catch {
-        setJsonError(l("صيغة فصول وأرقام الأحاديث يجب أن تكون JSON صالحاً.", "Hadith chapter/number sets must be valid JSON."));
-        return;
-      }
+    if (fields.genre) {
+      if (!genreId) return toast(l("اختر نوع التسجيل.", "Choose a recording type."), "info");
+      proposed.genre_id = genreId;
     }
-    if (fields.tags) proposed.custom_tags = tags.split(/[,،]/).map((s) => s.trim()).filter(Boolean);
+    if (fields.performers) {
+      proposed.performer_names = performerNames.map((s) => s.trim()).filter(Boolean);
+    }
+    if (fields.place) {
+      proposed.place_name = placeName.trim();
+    }
+    if (fields.recording_date) {
+      proposed.recording_date = recordingDate.trim();
+    }
     if (!Object.keys(proposed).length) {
       toast(l("اختر حقلاً واحداً على الأقل واقترح تعديله.", "Select at least one field to propose a correction."), "info");
       return;
@@ -174,7 +144,7 @@ function CorrectionModal({ open, onClose, track }: { open: boolean; onClose: () 
         }
       }
       window.dispatchEvent(new CustomEvent("tb-library-changed"));
-      toast(l("أُرسل طلب التصحيح إلى فريق المراجعة. يمكنك متابعة حالته من صفحة التصحيحات.", "Your correction request was sent to the review team. Track its status on the corrections page."), "success");
+      toast(l("أُرسل طلب التصحيح إلى فريق التحرير. يمكنك متابعة حالته من صفحة التصحيحات.", "Your correction request was sent to our editorial team. Track its status on the corrections page."), "success");
       onClose();
       nav(to("/corrections"));
     } catch (e) {
@@ -185,16 +155,15 @@ function CorrectionModal({ open, onClose, track }: { open: boolean; onClose: () 
   };
 
   const genres = options?.genres || [];
+  const leafGenres = genres.filter((g: any) => !genres.some((x: any) => x.parent_id === g.id));
   const performers = options?.performers || [];
   const places = options?.places || [];
-  const riwayat = options?.riwayat || [];
-  const maqList: { name_ar: string }[] = options?.maqamat || [];
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={l("طلب تصحيح البيانات الوصفية", "Request a metadata correction")}
+      title={l("طلب تصحيح البيانات", "Request a metadata correction")}
       size="lg"
       footer={
         <>
@@ -206,95 +175,34 @@ function CorrectionModal({ open, onClose, track }: { open: boolean; onClose: () 
       <div className="space-y-4">
         <div className="flex items-start gap-2.5 rounded-2xl border border-gold/30 bg-gold/[0.07] p-3.5 text-xs leading-6 text-ink/80">
           <Info size={16} className="mt-1 shrink-0 text-gold" />
-          <span>{l("حدّد الحقول التي تقترح تصحيحها فقط. يراجع فريق تهبير كل طلب بشرياً، وعند الاعتماد تُحدَّث البيانات وتُعاد كتابتها في الملف الرئيسي ويُعاد توقيعه مع زيادة الإصدار.", "Tick only the fields you propose to correct. Tahbeer’s team reviews every request by hand; if approved, the metadata is updated, re-embedded in the master, re-signed and the version increments.")}</span>
+          <span>{l("حدّد الحقول التي تقترح تصحيحها فقط. يراجع فريق تحبير الطلب بعناية، وعند الاعتماد تُحدَّث البيانات المضمّنة ويُعاد وسم الملف الرئيسي وتوقيعه.", "Tick only the fields you propose to correct. Tahbeer’s editorial team reviews each request with care; if approved, the embedded metadata is updated and the master is re-embedded and re-signed.")}</span>
         </div>
         <FieldToggle checked={!!fields.title} onChange={toggle("title")} label={l("العنوان", "Title")}>
           <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
         </FieldToggle>
-        <FieldToggle checked={!!fields.genre} onChange={toggle("genre")} label={l("نوع الصوت / التصنيف", "Audio type / genre")}>
+        <FieldToggle checked={!!fields.genre} onChange={toggle("genre")} label={l("نوع التسجيل", "Recording type")}>
           <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
-            {genres.map((g: any) => (
-              <option key={g.id} value={g.id}>{g.path_ar || g.name_ar}</option>
+            {leafGenres.map((g: any) => (
+              <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>
             ))}
           </select>
         </FieldToggle>
         <FieldToggle checked={!!fields.performers} onChange={toggle("performers")} label={l("المؤدون", "Performers")}>
-          <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto">
-            {performers.map((p: any) => {
-              const active = performerIds.includes(p.id);
-              return (
-                <button key={p.id} type="button" onClick={() => togglePerformer(p.id)} className={cn("chip py-1.5", active && "chip-active")}>
-                  {p.name_ar}
-                </button>
-              );
-            })}
-          </div>
+          <PerformersInput value={performerNames} onChange={setPerformerNames} options={performers} />
         </FieldToggle>
         <FieldToggle checked={!!fields.place} onChange={toggle("place")} label={l("مكان التسجيل", "Recording place")}>
-          <select className="input" value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
-            <option value="">{l("غير معروف / بدون مكان", "Unknown / no place")}</option>
-            {places.map((p: any) => (
-              <option key={p.id} value={p.id}>{p.display_ar}</option>
-            ))}
-          </select>
+          <PlaceInput value={placeName} onChange={setPlaceName} options={places} />
         </FieldToggle>
-        <FieldToggle checked={!!fields.maqamat} onChange={toggle("maqamat")} label={l("المقامات", "Maqamat")}>
-          <div className="flex flex-wrap gap-1.5">
-            {maqList.map((m) => {
-              const active = maqamat.includes(m.name_ar);
-              return (
-                <button key={m.name_ar} type="button" onClick={() => toggleMaqam(m.name_ar)} className={cn("chip py-1.5", active && "chip-active")}>
-                  {m.name_ar}
-                </button>
-              );
-            })}
-          </div>
-        </FieldToggle>
-        {isLyricistType && (
-          <FieldToggle checked={!!fields.lyricists} onChange={toggle("lyricists")} label={l("كاتب الكلمات", "Lyricist")}>
-            <input className="input" value={lyricists} onChange={(e) => setLyricists(e.target.value)} placeholder={l("أسماء مفصولة بفاصلة", "Names separated by commas")} />
-          </FieldToggle>
-        )}
         <FieldToggle checked={!!fields.recording_date} onChange={toggle("recording_date")} label={l("تاريخ التسجيل", "Recording date")}>
-          <input className="input" dir="ltr" value={recordingDate} onChange={(e) => setRecordingDate(e.target.value.trim())} placeholder="YYYY أو YYYY-MM أو YYYY-MM-DD" />
+          <RecordingDateInput value={recordingDate} onChange={setRecordingDate} locale={locale} />
         </FieldToggle>
-        {isQuran && (
-          <>
-            <FieldToggle checked={!!fields.riwaya} onChange={toggle("riwaya")} label={l("الرواية", "Riwaya")}>
-              <select className="input" value={riwayaId} onChange={(e) => setRiwayaId(e.target.value)}>
-                {riwayat.map((r: any) => (
-                  <option key={r.id} value={r.id}>{r.name_ar}</option>
-                ))}
-              </select>
-            </FieldToggle>
-            <FieldToggle checked={!!fields.quran_refs} onChange={toggle("quran_refs")} label={l("مجموعات السور والآيات (JSON)", "Quran surah/ayah sets (JSON)")}>
-              <textarea className="input min-h-[110px] font-mono text-xs ltr" dir="ltr" value={quranRefs} onChange={(e) => setQuranRefs(e.target.value)} />
-              <p className="mt-1.5 text-[11px] leading-5 text-muted">{l('مثال: [{"surah":1,"ayahs":[1,2,3,4,5,6,7]}]', 'Example: [{"surah":1,"ayahs":[1,2,3,4,5,6,7]}]')}</p>
-            </FieldToggle>
-          </>
-        )}
-        {isHadith && (
-          <>
-            <FieldToggle checked={!!fields.hadith_book} onChange={toggle("hadith_book")} label={l("كتاب الحديث", "Hadith book")}>
-              <input className="input" value={hadithBook} onChange={(e) => setHadithBook(e.target.value)} />
-            </FieldToggle>
-            <FieldToggle checked={!!fields.hadith_refs} onChange={toggle("hadith_refs")} label={l("الفصول والأرقام (JSON)", "Chapters and numbers (JSON)")}>
-              <textarea className="input min-h-[100px] font-mono text-xs ltr" dir="ltr" value={hadithRefs} onChange={(e) => setHadithRefs(e.target.value)} />
-              <p className="mt-1.5 text-[11px] leading-5 text-muted">{l('مثال: [{"chapter":"باب النصيحة","numbers":[2]}]', 'Example: [{"chapter":"باب النصيحة","numbers":[2]}]')}</p>
-            </FieldToggle>
-          </>
-        )}
-        <FieldToggle checked={!!fields.tags} onChange={toggle("tags")} label={l("الوسوم المخصصة (بيانات منصة)", "Custom tags (platform data)")}>
-          <input className="input" value={tags} onChange={(e) => setTags(e.target.value)} placeholder={l("مفصولة بفاصلة", "Comma-separated")} />
-        </FieldToggle>
-        {jsonError && <p className="rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-danger">{jsonError}</p>}
         <Field label={l("سبب التصحيح والمصدر", "Rationale and source")} required>
           <textarea className="input min-h-[90px]" value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={3000} placeholder={l("اشرح لماذا تقترح هذا التصحيح وما مصدرك…", "Explain why this correction is needed and your source…")} />
         </Field>
         <Field label={l("نص الأدلة (اختياري)", "Evidence text (optional)")}>
           <textarea className="input min-h-[70px]" value={evidenceText} onChange={(e) => setEvidenceText(e.target.value)} maxLength={3000} />
         </Field>
-        <Field label={l("ملف دليل (اختياري: صورة أو PDF أو نص حتى ٨ م.ب)", "Evidence file (optional: image, PDF or text up to 8 MB)")} hint={l("يراه فقط مقدّم الطلب والفريق المختص.", "Visible only to the submitter and authorised staff.")}>
+        <Field label={l("ملف دليل (اختياري: صورة أو PDF أو نص حتى ٨ م.ب)", "Evidence file (optional: image, PDF or text up to 8 MB)")} hint={l("يراه فقط مقدّم الطلب وفريق التحرير.", "Visible only to the submitter and our editorial team.")}>
           <input type="file" className="input py-2 text-xs" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain" onChange={(e) => setFile(e.target.files?.[0] || null)} />
         </Field>
         {!user && (
@@ -364,7 +272,7 @@ function PrivateNotePanel({ track, onRefresh }: { track: Track; onRefresh: () =>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {track.viewer?.playlist_ids?.length ? <Badge tone="muted"><ListMusic size={11} /> {l(`في ${num(track.viewer.playlist_ids.length, locale)} قائمة`, `In ${track.viewer.playlist_ids.length} playlist(s)`)}</Badge> : null}
+          {track.viewer?.playlist_ids?.length ? <Badge tone="muted"><ListMusic size={11} /> {l(`قوائم التشغيل: ${num(track.viewer.playlist_ids.length, locale)}`, `Playlists: ${track.viewer.playlist_ids.length}`)}</Badge> : null}
         </div>
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-[auto_1fr] md:items-start">
@@ -423,9 +331,9 @@ export default function TrackPage() {
   }, [load]);
 
   useEffect(() => {
-    if (track) document.title = `${track.title} — ${l("تهبير", "Tahbeer")}`;
+    if (track) document.title = `${track.title} — ${l("تحبير", "Tahbeer")}`;
     return () => {
-      document.title = "تهبير · Tahbeer — مكتبة الصوت الإسلامي المنسّق";
+      document.title = "تحبير · Tahbeer — مكتبة الصوت الإسلامي المنسّق";
     };
   }, [track, l]);
 
@@ -484,6 +392,8 @@ export default function TrackPage() {
   const subLabel = isQuran ? l("السور والآيات", "Surahs & ayahs") : isHadith ? l("الفصول والأحاديث", "Chapters & hadiths") : l("العنوان الفرعي", "Subtitle");
   const condLabel = isQuran ? l("الرواية", "Riwaya") : isHadith ? l("كتاب الحديث", "Hadith book") : l("المرجع", "Reference");
   const precision = PRECISION_LABEL[track.recording?.precision || ""] || PRECISION_LABEL[""];
+  const genreName = track.genre ? (locale === "ar" ? track.genre.name_ar : track.genre.name_en || track.genre.name_ar) : "";
+  const approxDuration = dur > 60 ? countPhrase(Math.round(dur / 60), locale, "minute") : countPhrase(Math.round(dur), locale, "second");
 
   return (
     <div className="container-page space-y-6 py-6 sm:py-8">
@@ -517,22 +427,16 @@ export default function TrackPage() {
         </button>
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
           <Link to={to("/browse")} className="hover:text-brand">{t("browse")}</Link>
-          {track.audio_type && (
+          {track.genre && (
             <>
               <span>/</span>
-              <Link to={to(`/browse?audio_type=${track.audio_type.id}`)} className="hover:text-brand">{locale === "ar" ? track.audio_type.name_ar : track.audio_type.name_en}</Link>
-            </>
-          )}
-          {track.genre && track.genre.id !== track.audio_type?.id && (
-            <>
-              <span>/</span>
-              <Link to={to(`/browse?genre=${track.genre.id}`)} className="hover:text-brand">{locale === "ar" ? track.genre.name_ar : track.genre.name_en}</Link>
+              <Link to={to(`/browse?genre=${track.genre.id}`)} className="hover:text-brand">{locale === "ar" ? track.genre.name_ar : track.genre.name_en || track.genre.name_ar}</Link>
             </>
           )}
         </div>
       </div>
 
-      {/* Hero */}
+      {/* Single box with all track information */}
       <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="relative overflow-hidden rounded-[2rem] border border-line/70 bg-surface/85 p-5 shadow-soft sm:p-8">
         <div className="pattern-stars pointer-events-none absolute inset-0 opacity-25" />
         <div className="absolute -end-24 -top-24 h-72 w-72 rounded-full bg-gold/15 blur-3xl" />
@@ -559,9 +463,8 @@ export default function TrackPage() {
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              {track.audio_type && <Badge tone="brand">{locale === "ar" ? track.audio_type.name_ar : track.audio_type.name_en || track.audio_type.name_ar}</Badge>}
-              {track.genre && track.genre.id !== track.audio_type?.id && <Badge tone="muted">{locale === "ar" ? track.genre.name_ar : track.genre.name_en || track.genre.name_ar}</Badge>}
-              <Badge tone="gold">{l(`الإصدار القانوني ${num(track.version, locale)}`, `Canonical version ${track.version}`)}</Badge>
+              {track.genre && <Badge tone="brand">{genreName}</Badge>}
+              <Badge tone="gold">{l(`الإصدار ${num(track.version, locale)}`, `Version ${num(track.version, locale)}`)}</Badge>
               <StatusBadge status={track.status} staff={isStaffView} />
               {isStaffView && <Badge tone="danger">{l("عرض الفريق", "Staff view")}</Badge>}
             </div>
@@ -588,11 +491,11 @@ export default function TrackPage() {
                   <span className="font-semibold text-ink/85">{subLabel}:</span> <span className="font-quran text-[22px] leading-[2] text-ink">{track.subtitle_ref}</span>
                 </>
               ) : (
-                <span>{l("تسجيل صوتي إسلامي منسّق ومراجع بشرياً، ببيانات قانونية مضمّنة في الملف وتوقيع إثبات أصالة.", "A human-reviewed curated Islamic vocal recording with canonical metadata embedded in the file and a signed proof of authenticity.")}</span>
+                <span>{l("تسجيل صوتي إسلامي منسّق ومراجَع تحريرياً، ببيانات مضمّنة في الملف وتوقيع إثبات أصالة.", "A curated, editorially reviewed Islamic vocal recording with embedded metadata and a signed proof of authenticity.")}</span>
               )}
             </p>
 
-            <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-line/80 bg-bg/45 p-3.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-muted"><CalendarDays size={14} className="text-gold" /> {l("تاريخ التسجيل — هجري (أم القرى)", "Recording date — Hijri (Umm al-Qura)")}</div>
                 <div className="mt-1 text-sm font-bold leading-6">{date.hijri || l("غير محدد", "Unspecified")}</div>
@@ -606,17 +509,53 @@ export default function TrackPage() {
               <div className="rounded-2xl border border-line/80 bg-bg/45 p-3.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-muted"><Clock3 size={14} className="text-gold" /> {l("المدة والتشغيل", "Duration & plays")}</div>
                 <div className="mt-1 flex items-baseline gap-2 text-sm font-bold"><span className="ltr">{formatDuration(dur, locale)}</span><span className="text-muted">•</span><span>{compactNum(plays, locale)} {l("تشغيل", "plays")}</span></div>
-                <div className="mt-0.5 text-[10px] text-muted">{l("المدة التقريبية بالدقائق", "Approx.")}: {l(...((dur > 60 ? [`${num(Math.round(dur / 60), locale)} دقيقة`, `${Math.round(dur / 60)} min`] : [`${num(Math.round(dur), locale)} ثانية`, `${Math.round(dur)} sec`]) as [string, string]))}</div>
+                <div className="mt-0.5 text-[10px] text-muted">{l("المدة التقريبية", "Approx. duration")}: {approxDuration}</div>
               </div>
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center gap-1.5">
-              {track.maqamat?.map((m) => (
-                <span key={m} className="rounded-full border border-gold/35 bg-gold/10 px-3 py-1 text-xs font-semibold text-gold">{l("مقام", "Maqam")} {m}</span>
+            <div className="mt-5 rounded-2xl border border-line/70 bg-bg/35 px-4 py-1.5">
+              <div className="grid md:grid-cols-2 md:gap-x-8">
+                <InfoRow label={l("التصنيف", "Type")}>
+                  {track.genre ? (
+                    <Link to={to(`/browse?genre=${track.genre.id}`)} className="font-semibold text-brand hover:underline">{genreName}</Link>
+                  ) : "—"}
+                </InfoRow>
+                <InfoRow label={l("مكان التسجيل", "Recording place")}>
+                  {track.place ? (
+                    <span>
+                      {locale === "ar" ? track.place.display_ar : track.place.display_en}
+                      {track.location_category && <span className="mt-1 block text-xs text-muted">{l("فئة المكان", "Location category")}: {locale === "ar" ? track.location_category.name_ar : track.location_category.name_en || track.location_category.name_ar}</span>}
+                      {track.location_link && <a href={track.location_link} target="_blank" rel="noreferrer noopener" className="link mt-1 inline-flex items-center gap-1 text-xs"><MapPin size={12} />{l("فتح الموقع على الخريطة", "Open location link")}</a>}
+                    </span>
+                  ) : (
+                    <span className="text-muted">{l("غير معروف", "Unknown")}</span>
+                  )}
+                </InfoRow>
+                <InfoRow label={l("المقامات", "Maqamat")}>{track.maqamat?.length ? track.maqamat.join("، ") : "—"}</InfoRow>
+                {(track.lyricists || []).length > 0 && <InfoRow label={l("كاتب الكلمات", "Lyricist")}>{track.lyricists.join("، ")}</InfoRow>}
+                {track.riwaya_or_conductor && <InfoRow label={condLabel}>{track.riwaya_or_conductor}</InfoRow>}
+                <InfoRow label={l("تاريخ الإضافة", "Added")}>{formatDateTime(track.upload_date, locale) || "—"}</InfoRow>
+                <InfoRow label={l("المعرّف", "Track ID")} mono>{track.id}</InfoRow>
+                {(track.tags || []).length > 0 && (
+                  <div className="md:col-span-2">
+                    <InfoRow label={l("الوسوم", "Tags")}>
+                      <span className="flex flex-wrap gap-1.5">
+                        {(track.tags || []).map((tg) => (
+                          <Link key={tg} to={to(`/browse?tag=${encodeURIComponent(tg)}`)} className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] text-muted transition hover:border-gold/50 hover:text-gold">#{tg}</Link>
+                        ))}
+                      </span>
+                    </InfoRow>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-1.5">
+              {isQuran && track.riwaya && <Link to={to(`/browse?riwaya=${track.riwaya.id}`)} className="chip hover:border-gold/60 hover:text-gold">{l("رواية", "Riwaya")} {track.riwaya.name_ar}</Link>}
+              {(track.performers || []).slice(0, 3).map((p) => (
+                <Link key={p.id} to={to(`/browse?performer=${p.id}`)} className="chip hover:border-gold/60 hover:text-gold">{l("تسجيلات", "Recordings by")} {locale === "ar" ? p.name_ar : p.name_en || p.name_ar}</Link>
               ))}
-              {(track.tags || []).map((tg) => (
-                <Link key={tg} to={to(`/browse?tag=${encodeURIComponent(tg)}`)} className="rounded-full border border-line bg-surface px-3 py-1 text-xs text-muted transition hover:border-gold/50 hover:text-gold">#{tg}</Link>
-              ))}
+              {track.place && <Link to={to(`/browse?city=${encodeURIComponent(track.place.city_ar)}`)} className="chip hover:border-gold/60 hover:text-gold">{l("تسجيلات من", "Recordings from")} {locale === "ar" ? track.place.city_ar : track.place.city_en || track.place.city_ar}</Link>}
             </div>
 
             <div className="mt-5 rounded-2xl bg-surface2/60 p-4">
@@ -668,7 +607,9 @@ export default function TrackPage() {
               </div>
             )}
           </section>
+        </div>
 
+        <div className="space-y-6">
           <PrivateNotePanel track={track} onRefresh={() => load(false)} />
 
           {/* Correction CTA */}
@@ -677,74 +618,10 @@ export default function TrackPage() {
               <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gold/15 text-gold"><PencilLine size={19} /></div>
               <div>
                 <h3 className="font-display text-lg font-bold">{l("لاحظت خطأ في البيانات؟", "Spotted a metadata error?")}</h3>
-                <p className="mt-1 max-w-xl text-xs leading-6 text-muted">{l("أرسل طلب تصحيح مع الحقول المقترحة وسبب التصحيح والأدلة. تراجع الطلبات لجنة بشرية، ولكل طلب سجل تدقيق خاص، وعند الاعتماد يزيد إصدار التسجيل.", "Send a correction request with proposed fields, rationale and evidence. Requests are reviewed by humans, each has its own audit trail, and approval increments the track version.")}</p>
+                <p className="mt-1 max-w-xl text-xs leading-6 text-muted">{l("أرسل طلب تصحيح للعنوان أو نوع التسجيل أو المؤدي أو المكان أو التاريخ مع سبب التصحيح والأدلة. يراجع فريق التحرير الطلب، وعند الاعتماد تُحدَّث البيانات المضمّنة ويُعاد توقيع الملف الرئيسي.", "Send a correction request for the title, recording type, performer, place or date with rationale and evidence. Our editorial team reviews each request; if approved, the embedded metadata is updated and the master is re-signed.")}</p>
               </div>
             </div>
             <Button variant="secondary" onClick={() => setCorrectionOpen(true)} icon={<PencilLine size={16} />}>{l("طلب تصحيح", "Request correction")}</Button>
-          </section>
-        </div>
-
-        <div className="space-y-6">
-          {/* Canonical metadata */}
-          <section className="panel p-5">
-            <div className="flex items-center gap-2.5">
-              <div className="grid h-10 w-10 place-items-center rounded-2xl bg-brand/12 text-brand"><ShieldCheck size={20} /></div>
-              <div>
-                <h2 className="font-display text-lg font-bold">{l("البيانات القانونية المضمّنة", "Embedded canonical metadata")}</h2>
-                <p className="text-[11px] text-muted">{l("مكتوبة داخل الملف الرئيسي ومحمية بالتوقيع", "Written inside the master and protected by the signature")}</p>
-              </div>
-            </div>
-            <div className="mt-3">
-              <InfoRow label={l("العنوان", "Title")}>{track.title}</InfoRow>
-              <InfoRow label={l("المؤدون", "Performers")}>{performerLine(track, locale) || "—"}</InfoRow>
-              <InfoRow label={l("التصنيف الأخص", "Most-specific genre")}>{track.genre ? (locale === "ar" ? track.genre.name_ar : track.genre.name_en || track.genre.name_ar) : "—"}</InfoRow>
-              <InfoRow label={l("نوع الصوت", "Audio type")}>{track.audio_type ? (locale === "ar" ? track.audio_type.name_ar : track.audio_type.name_en || track.audio_type.name_ar) : "—"}</InfoRow>
-              <InfoRow label={l("مكان التسجيل", "Recording place")}>
-                {track.place ? (
-                  <span>
-                    {locale === "ar" ? track.place.display_ar : track.place.display_en}
-                    {track.location_category && <span className="mt-1 block text-xs text-muted">{l("فئة المكان", "Location category")}: {locale === "ar" ? track.location_category.name_ar : track.location_category.name_en || track.location_category.name_ar}</span>}
-                    {track.location_link && <a href={track.location_link} target="_blank" rel="noreferrer noopener" className="link mt-1 inline-flex items-center gap-1 text-xs"><MapPin size={12} />{l("فتح الموقع على الخريطة", "Open location link")}</a>}
-                  </span>
-                ) : (
-                  <span className="text-muted">{l("غير معروف", "Unknown")}</span>
-                )}
-              </InfoRow>
-              <InfoRow label={l("المقامات", "Maqamat")}>{track.maqamat?.length ? track.maqamat.join("، ") : "—"}</InfoRow>
-              {(track.lyricists || []).length > 0 && <InfoRow label={l("كاتب الكلمات", "Lyricist")}>{track.lyricists.join("، ")}</InfoRow>}
-              {track.subtitle_ref && <InfoRow label={subLabel}><span className="font-quran text-[19px] leading-[2]">{track.subtitle_ref}</span></InfoRow>}
-              {track.riwaya_or_conductor && <InfoRow label={condLabel}>{track.riwaya_or_conductor}</InfoRow>}
-              <InfoRow label={l("تاريخ التسجيل", "Recording date")}>{date.long || "—"} <span className="text-xs text-muted">({l(...precision)})</span></InfoRow>
-              <InfoRow label={l("رقم الإصدار القانوني", "Canonical track version")}>{num(track.version, locale)}</InfoRow>
-              <InfoRow label={l("رقم القرص / علم المجموعة", "Disc number / compilation")}>{num(1, locale)} / {l("نعم", "Yes")}</InfoRow>
-              <InfoRow label={l("حقوق النشر القانونية", "Canonical copyright")}>Tahbeer</InfoRow>
-            </div>
-            <p className="mt-3 rounded-2xl bg-surface2/60 p-3 text-[11px] leading-5 text-muted">{l("تُكتب هذه الحقول بالعربية في الوسوم القياسية للحاوية، بصرف النظر عن لغة الواجهة. حقوق النشر ليست دليل أصالة ولا تدخل في التوقيع.", "These values are stored in Arabic in standard container tags regardless of UI language. Copyright is a display field and never a provenance marker.")}</p>
-          </section>
-
-          {/* Platform-only data */}
-          <section className="panel p-5">
-            <div className="flex items-center gap-2.5">
-              <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gold/15 text-gold"><Tag size={19} /></div>
-              <div>
-                <h2 className="font-display text-lg font-bold">{l("بيانات المنصة فقط", "Platform-only data")}</h2>
-                <p className="text-[11px] text-muted">{l("لا تُضمَّن في الملفات الرئيسية ولا تدخل في التوقيع", "Never embedded in masters and excluded from the signature")}</p>
-              </div>
-            </div>
-            <div className="mt-3 space-y-3 text-sm">
-              <div>
-                <div className="text-xs font-semibold text-muted">{l("الوسوم المخصصة (للاكتشاف)", "Custom tags (for discovery)")}</div>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {(track.tags || []).length ? track.tags!.map((tg) => <span key={tg} className="chip">#{tg}</span>) : <span className="text-xs text-muted">{l("لا توجد وسوم", "No tags")}</span>}
-                </div>
-              </div>
-              <div className="grid gap-2 text-xs text-muted">
-                <div>{l("المعرّف الثابت", "Stable track identity")}: <span className="font-mono text-ink/80 ltr">{track.id}</span></div>
-                <div>{l("تاريخ الإضافة", "Upload date")}: {formatDateTime(track.upload_date, locale)}</div>
-                <div>{l("المشغّلات (استماعات محسوبة عند ١٠ ثوانٍ)", "Play count (counted at 10 seconds)")}: {num(plays, locale)}</div>
-              </div>
-              <p className="rounded-2xl bg-surface2/60 p-3 text-[11px] leading-5 text-muted">{l("تقييمك وملاحظتك الخاصان بك يظهران في اللوحة المجاورة ولا يظهران لأي مستخدم آخر، ولا يُكتبان في الملفات الرئيسية.", "Your private rating and note appear in the panel beside this one, never to other users, and are never written into masters.")}</p>
-            </div>
           </section>
 
           {/* Staff panel */}
@@ -790,26 +667,12 @@ export default function TrackPage() {
               {track.staff_lyrics && (
                 <div className="mt-4 rounded-2xl bg-surface2/60 p-3 text-xs leading-6">
                   <span className="font-bold text-muted">{l("حالة الكلمات", "Lyrics status")}:</span>{" "}
-                  {track.staff_lyrics.status === "APPROVED" ? l("معتمدة ومضمّنة", "Approved & embedded") : l("مسودة بانتظار المراجعة", "Draft pending review")} • {l(`${num(track.staff_lyrics.segment_count, locale)} مقطعاً`, `${track.staff_lyrics.segment_count} segments`)}
+                  {track.staff_lyrics.status === "APPROVED" ? l("معتمدة ومضمّنة", "Approved & embedded") : l("مسودة بانتظار المراجعة", "Draft pending review")} • {countPhrase(track.staff_lyrics.segment_count, locale, "segment")}
                   {track.staff_lyrics.confidence != null && <> • {l("الثقة", "Confidence")}: {num(Math.round(track.staff_lyrics.confidence * 100), locale)}%</>}
                 </div>
               )}
             </section>
           )}
-
-          {/* Browse links */}
-          <section className="panel p-5">
-            <h3 className="font-display text-lg font-bold">{l("استكشف المزيد", "Explore more")}</h3>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {track.audio_type && <Link to={to(`/browse?audio_type=${track.audio_type.id}`)} className="chip hover:border-gold/60 hover:text-gold">{l("المزيد من", "More in")} {locale === "ar" ? track.audio_type.name_ar : track.audio_type.name_en}</Link>}
-              {track.genre && <Link to={to(`/browse?genre=${track.genre.id}`)} className="chip hover:border-gold/60 hover:text-gold">{locale === "ar" ? track.genre.name_ar : track.genre.name_en}</Link>}
-              {(track.performers || []).slice(0, 3).map((p) => (
-                <Link key={p.id} to={to(`/browse?performer=${p.id}`)} className="chip hover:border-gold/60 hover:text-gold">{l("تسجيلات", "Recordings by")} {locale === "ar" ? p.name_ar : p.name_en || p.name_ar}</Link>
-              ))}
-              {track.place && <Link to={to(`/browse?city=${encodeURIComponent(track.place.city_ar)}`)} className="chip hover:border-gold/60 hover:text-gold">{l("تسجيلات", "Recordings from")} {locale === "ar" ? track.place.city_ar : track.place.city_en}</Link>}
-              {isQuran && track.riwaya && <Link to={to(`/browse?riwaya=${track.riwaya.id}`)} className="chip hover:border-gold/60 hover:text-gold">{l("رواية", "Riwaya")} {track.riwaya.name_ar}</Link>}
-            </div>
-          </section>
         </div>
       </div>
 

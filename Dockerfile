@@ -28,7 +28,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Free offline Arabic speech recognition model (Vosk, Apache-2.0). Used only for draft lyrics/transcripts;
-# every draft is reviewed by a human before publication.
+# every draft is reviewed by the editorial team before publication.
 ARG VOSK_MODEL_URL=https://alphacephei.com/vosk/models/vosk-model-small-ar-tn-0.1-linto.zip
 RUN mkdir -p /opt/vosk && cd /opt/vosk \
     && curl -fsSL --retry 3 --retry-delay 2 "$VOSK_MODEL_URL" -o model.zip \

@@ -40,6 +40,7 @@ import { useStaffAuth, useTheme, useToast } from "../context/AppContexts";
 import { get } from "../lib/api";
 import { initials, num } from "../lib/format";
 import { Button, Spinner, cn } from "./ui";
+import { Logo } from "./Logo";
 
 type NavItem = { to: string; labelAr: string; labelEn: string; icon: any; badgeKey?: string; end?: boolean; admin?: boolean };
 
@@ -112,9 +113,9 @@ export function StaffLoginPage() {
         <div className="relative">
           <div className="flex items-center justify-between">
             <Link to={to("/")} className="flex items-center gap-2.5">
-              <img src="/favicon.svg" alt="" className="h-11 w-11 rounded-2xl" />
+              <Logo className="h-10 w-auto" />
               <div>
-                <div className="font-display text-xl font-bold leading-none">تهبير</div>
+                <div className="font-display text-xl font-bold leading-none">تحبير</div>
                 <div className="mt-1 text-[10px] font-bold uppercase tracking-[0.24em] text-gold">Staff Console</div>
               </div>
             </Link>
@@ -205,9 +206,9 @@ export default function StaffLayout() {
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between gap-2 border-b border-line/70 px-4 py-4">
         <Link to={to("/staff")} className="flex items-center gap-2.5">
-          <img src="/favicon.svg" alt="" className="h-10 w-10 rounded-2xl" />
+          <Logo className="h-9 w-auto" />
           <div>
-            <div className="font-display text-lg font-bold leading-none">تهبير</div>
+            <div className="font-display text-lg font-bold leading-none">تحبير</div>
             <div className="mt-1 text-[9px] font-bold uppercase tracking-[0.22em] text-gold">Staff Console</div>
           </div>
         </Link>

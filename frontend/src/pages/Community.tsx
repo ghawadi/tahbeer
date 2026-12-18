@@ -38,7 +38,7 @@ import {
 import { useI18n } from "../lib/i18n";
 import { useAuth, useToast } from "../context/AppContexts";
 import { errText, get, patch, post, uploadWithProgress, type Track } from "../lib/api";
-import { formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../lib/format";
+import { countPhrase, formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../lib/format";
 import { Badge, Button, EmptyState, Field, InfoRow, PageLoader, StatusBadge, cn } from "../components/ui";
 
 // ===========================================================================
@@ -110,10 +110,10 @@ export function VerifyPage() {
 
   const verdictMeta = result
     ? result.verdict === "authentic"
-      ? { tone: "success", icon: <ShieldCheck size={34} />, title: l("ملف أصلي من تهبير", "Authentic Tahbeer file"), bg: "from-success/20 via-success/5 to-transparent border-success/40 text-success" }
+      ? { tone: "success", icon: <ShieldCheck size={34} />, title: l("ملف أصلي من تحبير", "Authentic Tahbeer file"), bg: "from-success/20 via-success/5 to-transparent border-success/40 text-success" }
       : result.verdict === "tampered"
       ? { tone: "danger", icon: <ShieldAlert size={34} />, title: l("ملف مُعدَّل أو منزوع الإثبات", "Tampered or stripped file"), bg: "from-danger/20 via-danger/5 to-transparent border-danger/40 text-danger" }
-      : { tone: "muted", icon: <FileQuestion size={34} />, title: l("ليس ملفاً أصلياً من تهبير", "Not a Tahbeer file"), bg: "from-warn/20 via-warn/5 to-transparent border-warn/40 text-warn" }
+      : { tone: "muted", icon: <FileQuestion size={34} />, title: l("ليس ملفاً أصلياً من تحبير", "Not a Tahbeer file"), bg: "from-warn/20 via-warn/5 to-transparent border-warn/40 text-warn" }
     : null;
   const embedded = result?.embedded;
   const reg = result?.registry;
@@ -124,9 +124,9 @@ export function VerifyPage() {
         <div className="pattern-arch pointer-events-none absolute inset-0 opacity-70" />
         <div className="relative max-w-3xl">
           <div className="kicker"><ShieldCheck size={14} /> {l("التحقق من الأصالة", "Authenticity verification")}</div>
-          <h1 className="mt-2 font-display text-3xl font-bold sm:text-4xl">{l("هل هذا الملف من تهبير حقاً؟", "Does this file really come from Tahbeer?")}</h1>
+          <h1 className="mt-2 font-display text-3xl font-bold sm:text-4xl">{l("هل هذا الملف من تحبير حقاً؟", "Does this file really come from Tahbeer?")}</h1>
           <p className="mt-3 text-sm leading-8 text-muted sm:text-[15px]">
-            {l("ارفع أي ملف صوتي لفحص غلاف الإثبات الموقَّع وبصمة المحتوى والبصمة الصوتية مقابل سجل تهبير غير القابل للتعديل. القرار يُبنى على التوقيع والسجل فقط — وسم حقوق «Tahbeer» لا يُستخدم أبداً للحكم.", "Upload any audio file to check its signed provenance envelope, content fingerprint and acoustic fingerprint against Tahbeer’s immutable registry. The verdict comes from the signature and registry only — a “Tahbeer” copyright tag is never used to classify provenance.")}
+            {l("ارفع أي ملف صوتي لفحص غلاف الإثبات الموقَّع وبصمة المحتوى والبصمة الصوتية مقابل سجل تحبير غير القابل للتعديل. القرار يُبنى على التوقيع والسجل فقط — وسم حقوق «Tahbeer» لا يُستخدم أبداً للحكم.", "Upload any audio file to check its signed provenance envelope, content fingerprint and acoustic fingerprint against Tahbeer’s immutable registry. The verdict comes from the signature and registry only — a “Tahbeer” copyright tag is never used to classify provenance.")}
           </p>
         </div>
       </div>
@@ -207,12 +207,12 @@ export function VerifyPage() {
                         <InfoRow label={l("الخوارزمية", "Algorithm")}>{result.envelope.algorithm}</InfoRow>
                         <InfoRow label={l("معرّف التسجيل", "Track ID")} mono>{result.envelope.track_id || "—"}</InfoRow>
                         <InfoRow label={l("الإصدار الموقّع", "Signed version")}>{num(result.envelope.track_version || 0, locale)}</InfoRow>
-                        <InfoRow label={l("ملخص الحمولة القانونية", "Canonical payload digest")} mono>{result.envelope.payload_digest}</InfoRow>
+                        <InfoRow label={l("ملخص البيانات الموقّعة", "Signed payload digest")} mono>{result.envelope.payload_digest}</InfoRow>
                         <InfoRow label={l("التوقيع", "Signature")} mono>{result.envelope.signature}</InfoRow>
                         <InfoRow label={l("بصمة المحتوى في الغلاف", "Envelope content fingerprint")} mono>{result.envelope.content_fingerprint}</InfoRow>
                       </div>
                     ) : (
-                      <p className="mt-3 rounded-2xl bg-surface2 p-4 text-sm leading-7 text-muted">{l("لا يحتوي الملف على غلاف إثبات تهبير في بيانات الحاوية الخاصة ولا في سجل الإثبات الختامي.", "The file contains no Tahbeer provenance envelope in private container metadata or in the trailing provenance record.")}</p>
+                      <p className="mt-3 rounded-2xl bg-surface2 p-4 text-sm leading-7 text-muted">{l("لا يحتوي الملف على غلاف إثبات تحبير في بيانات الحاوية الخاصة ولا في سجل الإثبات الختامي.", "The file contains no Tahbeer provenance envelope in private container metadata or in the trailing provenance record.")}</p>
                     )}
                   </div>
 
@@ -255,18 +255,18 @@ export function VerifyPage() {
                       </div>
                       <div>
                         <InfoRow label={l("تاريخ التسجيل", "Recording date")}>{embedded.recording_date || "—"}</InfoRow>
-                        <InfoRow label={l("رقم المسار = الإصدار القانوني", "Track number = canonical version")}>{num(embedded.track_number || 0, locale)}</InfoRow>
+                        <InfoRow label={l("رقم المسار = الإصدار الموقّع", "Track number = signed version")}>{num(embedded.track_number || 0, locale)}</InfoRow>
                         <InfoRow label={l("رقم القرص / المجموعة", "Disc number / compilation")}>{num(embedded.disc_number || 1, locale)} / {embedded.compilation ? l("نعم", "Yes") : l("لا", "No")}</InfoRow>
                         <InfoRow label={l("الناشر (نسخ التنزيل فقط)", "Publisher (download copies only)")}>{embedded.publisher || "—"}</InfoRow>
                         <InfoRow label={l("التقييم الخاص (نسخ التنزيل فقط)", "Private rating (download copies only)")}>{embedded.private_rating ? `${num(embedded.private_rating, locale)} / ٥` : "—"}</InfoRow>
                         <InfoRow label={l("الملاحظة الخاصة (نسخ التنزيل فقط)", "Private comment (download copies only)")}>{embedded.private_comment || "—"}</InfoRow>
                         <InfoRow label={l("معرّف التسجيل", "Track identity")} mono>{embedded.track_id || "—"}</InfoRow>
-                        <InfoRow label={l("كلمات متزامنة", "Synchronized lyrics")}>{embedded.synced_lyrics_count ? l(`${num(embedded.synced_lyrics_count, locale)} مقطعاً`, `${embedded.synced_lyrics_count} segments`) : l("لا يوجد", "None")}</InfoRow>
+                        <InfoRow label={l("كلمات متزامنة", "Synchronized lyrics")}>{embedded.synced_lyrics_count ? countPhrase(embedded.synced_lyrics_count, locale, "segment") : l("لا يوجد", "None")}</InfoRow>
                         <InfoRow label={l("حقوق النشر (لا تُستخدم للحكم)", "Copyright (never used for verdict)")}>{embedded.copyright || "—"}</InfoRow>
                       </div>
                     </div>
                   ) : (
-                    <p className="mt-3 rounded-2xl bg-surface2 p-4 text-sm text-muted">{l("لا توجد وسوم قانونية مطابقة في الملف.", "No matching canonical tags were found in the file.")}</p>
+                    <p className="mt-3 rounded-2xl bg-surface2 p-4 text-sm text-muted">{l("لا توجد وسوم مضمّنة مطابقة في الملف.", "No matching embedded tags were found in the file.")}</p>
                   )}
                 </div>
               </motion.section>
@@ -281,7 +281,7 @@ export function VerifyPage() {
             <ul className="mt-3 space-y-3 text-xs leading-6 text-muted">
               <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-success" /><span><strong className="text-ink">أصلي:</strong> {l("غلاف إثبات صالح التوقيع بالمفتاح العام المنشور، الحقول الموقّعة سليمة، وبصمة المحتوى تطابق السجل.", "The envelope signature validates with the published public key, signed fields are intact, and the content fingerprint matches the registry.")}</span></li>
               <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-danger" /><span><strong className="text-ink">مُعدَّل:</strong> {l("غلاف موجود لكنه غير صالح، أو حقل موقّع تغيّر، أو الصوت تغيّر، أو الغلاف أزيل من ملف بصمته تطابق سجلاتنا.", "An envelope exists but is invalid, a signed field or the audio changed, or the envelope was stripped from a file whose fingerprint still matches our registry.")}</span></li>
-              <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /><span><strong className="text-ink">ليس من تهبير:</strong> {l("لا غلاف ولا تطابق في البصمات مع أي نسخة مسجلة.", "No envelope and no fingerprint match with any registered master.")}</span></li>
+              <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /><span><strong className="text-ink">ليس من تحبير:</strong> {l("لا غلاف ولا تطابق في البصمات مع أي نسخة مسجلة.", "No envelope and no fingerprint match with any registered master.")}</span></li>
               <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-gold" /><span>{l("حتى لو أزيلت جميع الوسوم من ملف أصلي، تبقى بصمة المحتوى تطابق السجل وتُكشف إزالة الإثبات.", "Even if every tag is stripped from an original file, its content fingerprint still matches the registry and the stripped provenance is detected.")}</span></li>
             </ul>
           </section>
@@ -301,7 +301,7 @@ export function VerifyPage() {
             ) : (
               <p className="mt-2 text-xs text-muted">{t("loading")}</p>
             )}
-            <p className="mt-3 text-[11px] leading-6 text-muted">{l("المفتاح الخاص يبقى على الخادم ولا يغادر المنصة. التحقق يستخدم المفتاح العام فقط، فلا يمكن لأي طرف تزوير ملف باسم تهبير.", "The private signing key never leaves the server. Verification uses only the public key, so no third party can forge a file as Tahbeer.")}</p>
+            <p className="mt-3 text-[11px] leading-6 text-muted">{l("المفتاح الخاص يبقى على الخادم ولا يغادر المنصة. التحقق يستخدم المفتاح العام فقط، فلا يمكن لأي طرف تزوير ملف باسم تحبير.", "The private signing key never leaves the server. Verification uses only the public key, so no third party can forge a file as Tahbeer.")}</p>
           </section>
           <section className="panel border-gold/30 bg-gold/[0.04] p-5">
             <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Info size={18} className="text-gold" /> {l("نسخ التنزيل الخاصة", "Private download copies")}</h3>
@@ -482,7 +482,7 @@ export function FeedbackPage() {
                   <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-ink/85">{f.content}</p>
                   {f.admin_response ? (
                     <div className="mt-3 rounded-2xl border border-brand/25 bg-brand/[0.06] p-3.5">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-brand"><CheckCircle2 size={14} /> {l("رد فريق تهبير", "Tahbeer team response")} {f.responded_at && <span className="font-normal text-muted">• {timeAgo(f.responded_at, locale)}</span>}</div>
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-brand"><CheckCircle2 size={14} /> {l("رد فريق تحبير", "Tahbeer team response")} {f.responded_at && <span className="font-normal text-muted">• {timeAgo(f.responded_at, locale)}</span>}</div>
                       <p className="mt-1.5 whitespace-pre-wrap text-sm leading-7 text-ink/85">{f.admin_response}</p>
                     </div>
                   ) : (
@@ -570,7 +570,7 @@ export function CorrectionsPage() {
         <div className="max-w-3xl">
           <div className="kicker"><PencilLine size={14} /> {l("تصحيح البيانات الوصفية", "Metadata corrections")}</div>
           <h1 className="mt-1 font-display text-3xl font-bold sm:text-4xl">{t("corrections")}</h1>
-          <p className="mt-2 text-sm leading-7 text-muted">{l("لكل تسجيل بيانات قانونية دقيقة، وقد يقع فيها خطأ. افتح صفحة أي تسجيل واضغط «طلب تصحيح» لتقترح الحقول المصححة مع سبب التصحيح والأدلة. يراجع الطلبات فريق بشري، ولكل طلب سجل تدقيق، وعند الاعتماد يُعاد توقيع الملف ويزيد إصداره.", "Every recording has precise canonical metadata that may occasionally need correction. Open any recording page and choose “Request correction” to propose fields with rationale and evidence. Staff review every request, each has its own audit trail, and approval re-signs the master and increments its version.")}</p>
+          <p className="mt-2 text-sm leading-7 text-muted">{l("لكل تسجيل بيانات مضمّنة دقيقة، وقد يقع فيها خطأ. افتح صفحة أي تسجيل واضغط «طلب تصحيح» لتقترح الحقول المصححة مع سبب التصحيح والأدلة. يراجع الطلبات فريق التحرير، ولكل طلب سجل تدقيق، وعند الاعتماد يُحدَّث الملف الرئيسي وتوقيعه.", "Every recording carries precise embedded metadata that may occasionally need correction. Open any recording page and choose “Request correction” to propose fields with rationale and evidence. Our editorial team reviews every request, each has its own audit trail, and approval updates and re-signs the master.")}</p>
         </div>
         <Link to={to("/browse")} className="btn-gold"><Compass size={17} /> {l("اختر تسجيلاً لتصحيحه", "Find a recording to correct")}</Link>
       </div>

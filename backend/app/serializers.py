@@ -102,7 +102,7 @@ def serialize_track(
         "id": tid,
         "slug": track["slug"],
         "title": track["title"],
-        "genre": ({"id": genre["id"], "name_ar": genre["name_ar"], "name_en": genre.get("name_en") or genre["name_ar"], "path_ar": genre.get("path_ar") or genre["name_ar"], "path_en": genre.get("path_en") or genre.get("name_en") or genre["name_ar"]} if genre else None),
+        "genre": ({"id": genre["id"], "name_ar": genre["name_ar"], "name_en": genre.get("name_en") or genre["name_ar"], **({"path_ar": genre.get("path_ar") or genre["name_ar"], "path_en": genre.get("path_en") or genre.get("name_en") or genre["name_ar"]} if staff else {})} if genre else None),
         "audio_type": ({"id": root["id"], "name_ar": root["name_ar"], "name_en": root.get("name_en") or root["name_ar"]} if root else None),
         "performers": [
             {"id": p["id"], "name_ar": p["name_ar"], "name_en": p.get("name_en") or p["name_ar"], "role_label_ar": p.get("role_label_ar") or "", "role_label_en": p.get("role_label_en") or ""}

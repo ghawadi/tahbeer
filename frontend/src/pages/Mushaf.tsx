@@ -19,7 +19,7 @@ import {
 import { useI18n } from "../lib/i18n";
 import { usePlayer } from "../context/PlayerContext";
 import { errText, get, type Track } from "../lib/api";
-import { formatDuration, num } from "../lib/format";
+import { formatDuration, num, countPhrase } from "../lib/format";
 import { Badge, Button, Cover, EmptyState, Modal, Spinner, cn } from "../components/ui";
 
 const VIEWBOX = "0 0 382.68 547.09";
@@ -79,6 +79,7 @@ function MushafPageView({
   selected,
   onSelectAyah,
   active,
+  surahNames,
 }: {
   bundle: { data: any; svg: string; polygons: any[] } | null;
   page: number;
@@ -86,8 +87,13 @@ function MushafPageView({
   selected: { surah: number; ayah: number } | null;
   onSelectAyah: (surah: number, ayah: number) => void;
   active: boolean;
+  surahNames: Record<number, string>;
 }) {
   const { locale, l } = useI18n();
+  const viewBox = useMemo(() => {
+    const m = /<svg[^>]*\bviewBox="([^"]+)"/i.exec(bundle?.svg || "");
+    return m?.[1] || VIEWBOX;
+  }, [bundle?.svg]);
   if (!bundle) {
     return (
       <div className="w-full">
@@ -106,9 +112,10 @@ function MushafPageView({
     <div className="w-full">
       <div className={cn("mushaf-frame transition-shadow", active && "ring-2 ring-gold/70")}>
         <div className="absolute inset-0" dangerouslySetInnerHTML={{ __html: bundle.svg }} />
-        <svg viewBox={VIEWBOX} preserveAspectRatio="xMidYMid meet" className="absolute inset-0 h-full w-full" aria-label={`${l("صفحة المصحف", "Mushaf page")} ${page}`}>
+        <svg viewBox={viewBox} preserveAspectRatio="xMidYMid meet" className="absolute inset-0 h-full w-full" aria-label={`${l("صفحة المصحف", "Mushaf page")} ${page}`}>
           {bundle.polygons.map((p: any, i: number) => {
             const isSel = !!selected && selected.surah === Number(p.surahNumber) && selected.ayah === Number(p.ayahNumber);
+            const sName = surahNames[Number(p.surahNumber)] || (bundle.data.surahs_on_page || []).find((s: any) => Number(s.number) === Number(p.surahNumber))?.name_ar || "";
             return (
               <polygon
                 key={`${p.surahNumber}-${p.ayahNumber}-${i}`}
@@ -122,7 +129,7 @@ function MushafPageView({
                   // Touch taps are handled by click in modern mobile browsers; keep explicit for older WebKit.
                 }}
               >
-                <title>{`${l("سورة", "Surah")} ${p.surahNumber} • ${l("آية", "Ayah")} ${p.ayahNumber}`}</title>
+                <title>{sName ? `${l("سورة", "Surah")} ${sName} • ${l("الآية", "Ayah")} ${num(Number(p.ayahNumber), locale)}` : l("آية", "Ayah")}</title>
               </polygon>
             );
           })}
@@ -211,7 +218,7 @@ function SurahPicker({ open, onClose, surahs, currentPage, onPick }: { open: boo
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/12 font-display text-sm font-bold text-brand">{num(s.number, locale)}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate font-display text-base font-bold">{locale === "ar" ? s.name_ar : s.name_en || s.name_ar}</span>
-              <span className="block truncate text-[11px] text-muted">{locale === "ar" ? s.name_en : s.name_ar} • {l(`${num(s.ayah_count, locale)} آية`, `${s.ayah_count} ayahs`)} • {l("صفحة", "page")} {num(s.page_start, locale)}</span>
+              <span className="block truncate text-[11px] text-muted">{locale === "ar" ? s.name_en : s.name_ar} • {countPhrase(s.ayah_count, locale, "ayah")} • {l("صفحة", "page")} {num(s.page_start, locale)}</span>
             </span>
           </button>
         ))}
@@ -481,7 +488,7 @@ export default function MushafPage() {
     goPage(n, n > pageParam ? "next" : "prev");
   };
 
-  // Selecting ayah: capture canonical Hafs text from page data (only when edition is Hafs).
+  // Selecting ayah: capture the standard Hafs text from page data (only when edition is Hafs).
   const onSelectAyah = (surah: number, ayah: number) => {
     if (suppressClickRef.current) return;
     let text: string | undefined;
@@ -604,7 +611,7 @@ export default function MushafPage() {
               <div key={`${edition}-${pages.join("-")}`} className={cn("relative mx-auto flex w-full items-start justify-center gap-3 sm:gap-5", turnDir === "next" ? "mushaf-turning-next" : turnDir === "prev" ? "mushaf-turning-prev" : "")}>
                 {activeBundles.map(({ page, bundle }, i) => (
                   <div key={page} className={cn("relative min-w-0", isDesktop ? "w-1/2" : "w-full", isDesktop && bundle && "drop-shadow-[0_24px_30px_rgba(0,0,0,0.45)]")}>
-                    <MushafPageView bundle={bundle} page={page} edition={edition} selected={selectedAyah} onSelectAyah={onSelectAyah} active={pages.length === 1 || page === (isDesktop && pageParam % 2 === 0 ? pageParam : basePage)} />
+                    <MushafPageView bundle={bundle} page={page} edition={edition} selected={selectedAyah} onSelectAyah={onSelectAyah} active={pages.length === 1 || page === (isDesktop && pageParam % 2 === 0 ? pageParam : basePage)} surahNames={Object.fromEntries(surahs.map((s: any) => [Number(s.number), s.name_ar]))} />
                   </div>
                 ))}
               </div>
@@ -621,7 +628,7 @@ export default function MushafPage() {
             </div>
           )}
           <p className="mt-3 text-center text-[11px] leading-5 text-muted">
-            {l("المحتوى المتجهي ومناطق الآيات من مصدر quran.ws المجاني، ويُعقَّم قبل العرض. النص العثماني القانوني لا يُعدَّل.", "Vector pages and ayah polygons are fetched from the free quran.ws source and sanitised before rendering. The canonical Uthmani text is never modified.")}
+            {l("المحتوى المتجهي ومناطق الآيات من مصدر quran.ws المجاني، ويُعقَّم قبل العرض. النص العثماني المعتمد لا يُعدَّل.", "Vector pages and ayah polygons are fetched from the free quran.ws source and sanitised before rendering. The standard Uthmani text is never modified.")}
             {!isHafs && <> {l("الطبعة المعروضة بهذه الرواية؛ نصوص الآيات المحفوظة في المكتبة برواية حفص.", "Shown edition belongs to this riwaya; stored ayah texts in the library are Hafs.")}</>}
           </p>
         </div>
@@ -662,12 +669,16 @@ export default function MushafPage() {
               <>
                 <div className="rounded-2xl border border-gold/30 bg-gold/[0.06] p-3.5">
                   <div className="text-xs font-bold text-gold">
-                    {l("سورة", "Surah")} {surahs.find((s) => s.number === selectedAyah.surah)?.name_ar || selectedAyah.surah} • {l("الآية", "Ayah")} {num(selectedAyah.ayah, locale)}
+                    {(() => {
+                      const name = surahs.find((s) => s.number === selectedAyah.surah)?.name_ar || pageSurahs.find((s: any) => s.number === selectedAyah.surah)?.name_ar;
+                      return name ? `${l("سورة", "Surah")} ${name} • ` : "";
+                    })()}
+                    {l("الآية", "Ayah")} {num(selectedAyah.ayah, locale)}
                   </div>
                   {selectedAyah.text ? (
                     <p className="mt-2 font-quran text-[24px] leading-[2.2] text-ink" dir="rtl">{selectedAyah.text}</p>
                   ) : (
-                    <p className="mt-1 text-[11px] leading-5 text-muted">{l("نص الآية القانوني المعروض في المكتبة برواية حفص عن عاصم.", "Canonical ayah text stored in the library is Hafs 'an Asim.")}</p>
+                    <p className="mt-1 text-[11px] leading-5 text-muted">{l("نص الآية المعتمد في المكتبة برواية حفص عن عاصم.", "The ayah text stored in the library follows Hafs 'an Asim.")}</p>
                   )}
                 </div>
                 <div className="mt-3">

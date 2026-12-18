@@ -1,43 +1,103 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, LockKeyhole, Mail, MailCheck, ShieldCheck, Sparkles, UserPlus } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Download, Eye, EyeOff, KeyRound, ListMusic, LockKeyhole, Mail, MailCheck, ShieldCheck, Sparkles, UploadCloud, UserPlus } from "lucide-react";
 import { useI18n } from "../lib/i18n";
 import { useAuth, useToast } from "../context/AppContexts";
 import { errText, get, post } from "../lib/api";
 import { Button, Field, PageLoader, cn } from "../components/ui";
+import { Logo } from "../components/Logo";
 
 function AuthShell({ title, subtitle, icon, children, footer }: { title: string; subtitle?: string; icon?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode }) {
   const { l, to } = useI18n();
+  const perks = [
+    { icon: ListMusic, text: l("مزامنة المفضلة وقوائم التشغيل والتقييمات الخاصة عبر أجهزتك.", "Sync favorites, playlists and private ratings across your devices.") },
+    { icon: Download, text: l("نسخ تنزيل موقّعة تحمل بياناتك الخاصة دون المساس بالملف الرئيسي.", "Signed download copies carry your private details without touching the master.") },
+    { icon: UploadCloud, text: l("ارفع تسجيلاتك وتابع مراجعتها من فريق التحرير.", "Contribute recordings and follow editorial review.") },
+  ];
   return (
-    <div className="container-page flex min-h-[calc(100vh-220px)] items-center justify-center py-10">
-      <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="relative w-full max-w-md">
-        <div className="absolute -inset-4 rounded-[2.5rem] bg-gradient-to-br from-gold/15 via-brand/10 to-transparent blur-2xl" />
-        <div className="panel relative overflow-hidden p-6 sm:p-8">
-          <div className="pattern-stars pointer-events-none absolute inset-0 opacity-25" />
-          <div className="relative">
-            <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand2 text-white shadow-soft dark:text-[#041817]">{icon || <Sparkles size={24} />}</div>
-            <h1 className="mt-4 text-center font-display text-2xl font-bold sm:text-3xl">{title}</h1>
-            {subtitle && <p className="mt-2 text-center text-sm leading-7 text-muted">{subtitle}</p>}
-            <div className="mt-6">{children}</div>
-            {footer && <div className="mt-5 border-t border-line/70 pt-4 text-center text-sm text-muted">{footer}</div>}
+    <div className="container-page flex min-h-[calc(100vh-190px)] items-center justify-center py-8 sm:py-12">
+      <div className="w-full max-w-5xl">
+        <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="relative">
+          <div className="absolute -inset-4 rounded-[2.75rem] bg-gradient-to-br from-gold/15 via-brand/10 to-transparent blur-2xl" />
+          <div className="relative grid overflow-hidden rounded-[2rem] border border-line/80 bg-surface/95 shadow-lift lg:grid-cols-[0.92fr_1.08fr]">
+            {/* Brand & benefits side (desktop) */}
+            <aside className="relative hidden overflow-hidden bg-gradient-to-br from-[#072224] via-[#0b3b37] to-[#041617] p-9 text-[#f6f1e4] lg:flex lg:flex-col lg:justify-between">
+              <div className="pattern-stars pointer-events-none absolute inset-0 opacity-40" />
+              <div className="absolute -end-20 -top-20 h-64 w-64 rounded-full bg-gold/20 blur-3xl" />
+              <div className="relative">
+                <Link to={to("/")} className="inline-flex items-center gap-3" aria-label="Tahbeer">
+                  <img src="/logo-light.svg" alt="" className="h-12 w-auto" />
+                  <span className="flex flex-col leading-none">
+                    <span className="font-display text-2xl font-bold text-[#f6f1e4]">تحبير</span>
+                    <span className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.3em] text-[#e2b866]">TAHBEER</span>
+                  </span>
+                </Link>
+                <h2 className="mt-10 font-display text-[28px] font-bold leading-[1.5] text-[#f6f1e4]">
+                  {l("صوتٌ يُروى بإسناد،", "Voice, narrated with provenance,")}
+                  <br />
+                  <span className="text-[#e2b866]">{l("ومكتبةٌ تُنتقى بعناية.", "a library curated with care.")}</span>
+                </h2>
+                <p className="mt-4 max-w-sm text-sm leading-8 text-[#cfe3dc]">
+                  {l("مكتبتك الشخصية من التلاوات والأناشيد والأحاديث المنسّقة، مع خصوصية كاملة وبيانات موثوقة.", "Your personal library of curated recitations, nasheeds and hadith — private by design and built on trusted metadata.")}
+                </p>
+                <ul className="mt-8 space-y-4">
+                  {perks.map((perk, i) => {
+                    const Icon = perk.icon;
+                    return (
+                      <li key={i} className="flex items-start gap-3 text-[13px] leading-6 text-[#e6efe9]">
+                        <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-gold/30 bg-white/[0.06] text-[#e2b866]"><Icon size={15} /></span>
+                        <span>{perk.text}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+              <div className="relative mt-10 inline-flex items-center gap-2 text-xs font-semibold text-[#e2b866]">
+                <ShieldCheck size={15} /> {l("حسابك محمي بجلسة آمنة وتشفير Argon2id", "Protected by secure sessions and Argon2id hashing")}
+              </div>
+            </aside>
+
+            {/* Form side */}
+            <div className="relative p-6 sm:p-10">
+              <div className="pattern-arch pointer-events-none absolute inset-0 opacity-40 lg:hidden" />
+              <div className="relative">
+                <Link to={to("/")} className="mb-7 inline-flex items-center gap-2.5 lg:hidden" aria-label="Tahbeer">
+                  <Logo className="h-9 w-auto" />
+                  <span className="flex flex-col leading-none">
+                    <span className="font-display text-lg font-bold text-ink">تحبير</span>
+                    <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.26em] text-gold">TAHBEER</span>
+                  </span>
+                </Link>
+                <div className="flex items-start gap-3.5">
+                  <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand2 text-white shadow-soft dark:text-[#041817]">{icon || <Sparkles size={22} />}</div>
+                  <div className="min-w-0">
+                    <h1 className="font-display text-2xl font-bold leading-snug text-ink sm:text-[28px]">{title}</h1>
+                    {subtitle && <p className="mt-1.5 text-sm leading-7 text-muted">{subtitle}</p>}
+                  </div>
+                </div>
+                <div className="mt-7">{children}</div>
+                {footer && <div className="mt-6 border-t border-line/70 pt-5 text-sm text-muted">{footer}</div>}
+              </div>
+            </div>
           </div>
-        </div>
-        <p className="mt-4 text-center text-xs text-muted">
-          <Link to={to("/")} className="inline-flex items-center gap-1 hover:text-brand"><ArrowLeft size={13} /> {l("العودة إلى الصفحة الرئيسية", "Back to home")}</Link>
+        </motion.div>
+        <p className="mt-5 text-center text-xs text-muted">
+          <Link to={to("/")} className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition hover:bg-surface2 hover:text-brand"><ArrowLeft size={13} className="rtl:hidden" /><span className="hidden rtl:inline">→</span> {l("العودة إلى الصفحة الرئيسية", "Back to home")}</Link>
         </p>
-      </motion.div>
+      </div>
     </div>
   );
 }
 
-function PasswordInput({ value, onChange, placeholder, autoComplete, id }: { value: string; onChange: (v: string) => void; placeholder?: string; autoComplete?: string; id?: string }) {
+function PasswordInput({ value, onChange, placeholder, autoComplete, id, name }: { value: string; onChange: (v: string) => void; placeholder?: string; autoComplete?: string; id?: string; name?: string }) {
   const [show, setShow] = useState(false);
   const { l } = useI18n();
   return (
     <div className="relative">
-      <input id={id} type={show ? "text" : "password"} className="input pe-11" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoComplete={autoComplete} dir="ltr" />
-      <button type="button" onClick={() => setShow((v) => !v)} className="absolute end-3 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-muted hover:bg-surface2 hover:text-ink" aria-label={show ? l("إخفاء كلمة المرور", "Hide password") : l("إظهار كلمة المرور", "Show password")}>
+      <LockKeyhole size={15} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-muted" />
+      <input id={id} name={name || id || "password"} type={show ? "text" : "password"} className="input h-12 pe-11 ps-10" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoComplete={autoComplete} dir="ltr" />
+      <button type="button" onClick={() => setShow((v) => !v)} className="absolute end-2.5 top-1/2 -translate-y-1/2 rounded-full p-2 text-muted transition hover:bg-surface2 hover:text-ink" aria-label={show ? l("إخفاء كلمة المرور", "Hide password") : l("إظهار كلمة المرور", "Show password")} title={show ? l("إخفاء كلمة المرور", "Hide password") : l("إظهار كلمة المرور", "Show password")} tabIndex={-1}>
         {show ? <EyeOff size={16} /> : <Eye size={16} />}
       </button>
     </div>
@@ -106,22 +166,54 @@ export function LoginPage() {
   };
 
   return (
-    <AuthShell title={t("login")} subtitle={l("أهلاً بعودتك إلى تهبير. سجّل الدخول لمزامنة مفضلتك وقوائمك وتقييماتك الخاصة.", "Welcome back to Tahbeer. Sign in to sync your favorites, playlists and private ratings.")} icon={<LockKeyhole size={25} />} footer={<>{l("ليس لديك حساب؟", "New to Tahbeer?")} <Link to={`${to("/register")}${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-bold text-brand hover:underline">{t("register")}</Link></>}>
-      <form onSubmit={submit} className="space-y-4">
-        {error && <p className="flex items-start gap-2 rounded-2xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs leading-6 text-danger"><AlertCircle size={15} className="mt-1 shrink-0" /> {error}</p>}
-        <Field label={l("البريد الإلكتروني", "Email")} required>
+    <AuthShell
+      title={t("login")}
+      subtitle={l("أهلاً بعودتك إلى تحبير. سجّل الدخول لمزامنة مفضلتك وقوائمك وتقييماتك الخاصة.", "Welcome back to Tahbeer. Sign in to sync your favorites, playlists and private ratings.")}
+      icon={<LockKeyhole size={22} />}
+      footer={
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center">
+          <span>{l("ليس لديك حساب؟", "New to Tahbeer?")}</span>
+          <Link to={`${to("/register")}${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-bold text-brand hover:underline">{t("register")}</Link>
+        </div>
+      }
+    >
+      <form onSubmit={submit} className="space-y-5" noValidate>
+        {error && (
+          <div role="alert" aria-live="polite" className="flex items-start gap-2.5 rounded-2xl border border-danger/30 bg-danger/10 px-4 py-3 text-xs leading-6 text-danger">
+            <AlertCircle size={16} className="mt-0.5 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+        <div>
+          <label htmlFor="login-email" className="label">{l("البريد الإلكتروني", "Email")} <span className="text-danger">*</span></label>
           <div className="relative">
             <Mail size={16} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-muted" />
-            <input type="email" className="input ps-10 ltr" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="email" required />
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              className="input h-12 ps-10 ltr"
+              dir="ltr"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@example.com"
+              autoComplete="email"
+              inputMode="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              autoFocus
+              required
+            />
           </div>
-        </Field>
-        <Field label={l("كلمة المرور", "Password")} required>
-          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" placeholder="••••••••" />
-        </Field>
-        <div className="flex justify-end">
-          <Link to={to("/forgot-password")} className="text-xs font-semibold text-brand hover:underline">{l("نسيت كلمة المرور؟", "Forgot password?")}</Link>
         </div>
-        <Button type="submit" className="h-12 w-full" loading={busy}>{t("login")}</Button>
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-3">
+            <label htmlFor="login-password" className="label mb-0">{l("كلمة المرور", "Password")} <span className="text-danger">*</span></label>
+            <Link to={to("/forgot-password")} className="text-xs font-semibold text-brand underline-offset-4 hover:underline">{l("نسيت كلمة المرور؟", "Forgot password?")}</Link>
+          </div>
+          <PasswordInput id="login-password" name="password" value={password} onChange={setPassword} autoComplete="current-password" placeholder="••••••••" />
+        </div>
+        <Button type="submit" className="h-12 w-full text-[15px]" loading={busy} icon={<LockKeyhole size={16} />}>{busy ? l("جارٍ تسجيل الدخول…", "Signing in…") : t("login")}</Button>
         {config?.google_enabled && (
           <>
             <div className="flex items-center gap-3 text-[11px] text-muted"><span className="h-px flex-1 bg-line" /> {l("أو", "or")} <span className="h-px flex-1 bg-line" /></div>
@@ -188,7 +280,7 @@ export function RegisterPage() {
               <a href={devLink} className="link mt-1 block break-all font-mono text-[11px] ltr">{devLink}</a>
             </div>
           )}
-          <Button className="w-full" onClick={() => nav(next && next.startsWith("/") ? next : to("/"))}>{l("المتابعة إلى تهبير", "Continue to Tahbeer")}</Button>
+          <Button className="w-full" onClick={() => nav(next && next.startsWith("/") ? next : to("/"))}>{l("المتابعة إلى تحبير", "Continue to Tahbeer")}</Button>
           <Link to={to("/settings")} className="link text-xs">{l("إدارة تفضيلات الحساب", "Manage account preferences")}</Link>
         </div>
       </AuthShell>

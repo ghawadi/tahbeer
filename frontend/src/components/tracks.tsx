@@ -6,6 +6,7 @@ import {
   Download,
   Heart,
   ListMusic,
+  MapPin,
   MoreHorizontal,
   Pause,
   Play,
@@ -19,7 +20,7 @@ import { useI18n, localizedName } from "../lib/i18n";
 import { useAuth, useToast } from "../context/AppContexts";
 import { usePlayer } from "../context/PlayerContext";
 import { del, errText, get, post, put, type Track } from "../lib/api";
-import { compactNum, formatDuration, formatDualDate, formatDurationWords, num } from "../lib/format";
+import { compactNum, countPhrase, formatDuration, formatDualDate, formatDurationWords, num } from "../lib/format";
 import { Badge, Button, Cover, Field, Modal, Spinner, StatusBadge, cn } from "./ui";
 
 // Live play count updates from telemetry.
@@ -196,7 +197,7 @@ export function AddToPlaylistModal({ open, onClose, track, onChanged }: { open: 
                     <button onClick={() => toggle(pl.id)} disabled={busyId === pl.id} className={cn("flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-start transition hover:bg-surface2", contains ? "border-brand/50 bg-brand/10" : "border-line")}>
                       <span className="min-w-0">
                         <span className="block truncate font-semibold">{pl.name}</span>
-                        <span className="text-xs text-muted">{l(`${num(pl.item_count, locale)} تسجيلاً`, `${pl.item_count} recordings`)}</span>
+                        <span className="text-xs text-muted">{countPhrase(pl.item_count, locale, "recording")}</span>
                       </span>
                       {busyId === pl.id ? <Spinner size={16} /> : contains ? <Check size={18} className="text-brand" /> : <Plus size={18} className="text-muted" />}
                     </button>
@@ -562,6 +563,8 @@ export function TrackCard({
   const isCurrent = current?.id === track.id;
   const date = formatDualDate(track.recording, locale);
   const href = to(`/tracks/${track.slug || track.id}`);
+  const genreLabel = track.genre ? (locale === "ar" ? track.genre.name_ar : track.genre.name_en || track.genre.name_ar) : "";
+  const placeText = trackPlace(track, locale);
   return (
     <motion.article
       layout
@@ -577,9 +580,9 @@ export function TrackCard({
         </Link>
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-80" />
         <div className="absolute start-3 top-3 flex flex-wrap gap-1.5">
-          {track.audio_type && (
-            <span className="rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur">
-              {locale === "ar" ? track.audio_type.name_ar : track.audio_type.name_en || track.audio_type.name_ar}
+          {genreLabel && (
+            <span className="rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur">
+              {genreLabel}
             </span>
           )}
           {staff && track.status !== "READY" && <StatusBadge status={track.status} staff />}
@@ -618,15 +621,10 @@ export function TrackCard({
               )}
             </span>
           </div>
-        </div>
-        <div className="flex flex-wrap gap-1.5 text-[11px] text-muted">
-          {track.genre && <span className="rounded-full bg-surface2 px-2 py-0.5">{locale === "ar" ? track.genre.name_ar : track.genre.name_en || track.genre.name_ar}</span>}
-          {track.maqamat?.slice(0, 2).map((m) => (
-            <span key={m} className="rounded-full bg-gold/10 px-2 py-0.5 text-gold">
-              مقام {m}
-            </span>
-          ))}
-          {track.place && <span className="truncate rounded-full bg-surface2 px-2 py-0.5">{track.place.city_ar ? (locale === "ar" ? track.place.name_ar : track.place.name_en || track.place.name_ar) : ""}</span>}
+          <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+            <MapPin size={13} className="shrink-0 text-gold" />
+            <span className="truncate" title={placeText}>{placeText || l("مكان التسجيل غير معروف", "Recording place unknown")}</span>
+          </div>
         </div>
         {track.audio_type?.id === "hadith" && (track.hadith_book || track.subtitle_ref) && (
           <div className="rounded-xl border border-brand/20 bg-brand/[0.06] px-2.5 py-1.5 text-[11px] leading-5">
@@ -693,7 +691,8 @@ export function TrackRow({ track, queue, index = 0, onChanged, staff, onEdit, ri
         </Link>
         <div className="mt-0.5 line-clamp-1 text-xs text-muted">
           {performerLine(track, locale) || l("مؤدٍ غير معروف", "Unknown performer")}
-          {track.audio_type && <> • {locale === "ar" ? track.audio_type.name_ar : track.audio_type.name_en || track.audio_type.name_ar}</>}
+          {track.genre && <> • {locale === "ar" ? track.genre.name_ar : track.genre.name_en || track.genre.name_ar}</>}
+          {track.place && <> • {trackPlace(track, locale)}</>}
           {staff && track.version ? <> • v{num(track.version, locale)}</> : null}
         </div>
         {track.recommendation && <p className="mt-1 line-clamp-1 text-[11px] text-gold">{locale === "ar" ? track.recommendation.explanation_ar : track.recommendation.explanation_en}</p>}

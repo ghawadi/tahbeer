@@ -1,4 +1,4 @@
-"""Track domain services: canonical form resolution, database persistence,
+"""Track domain services: metadata form resolution, database persistence,
 master signing/re-signing, versioning, registry and download-copy invalidation."""
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ from .utils import (
     parse_hadith_subtitle,
     parse_quran_subtitle,
     place_display,
+    place_display_en,
+    strip_diacritics,
 )
 
 log = logging.getLogger("tahbeer.tracks")
@@ -114,7 +116,77 @@ def _existing_genre_name(conn, genre_id: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Canonical form resolution
+# Free-text performer & place resolution (find existing or create new)
+# ---------------------------------------------------------------------------
+ROLE_BY_ROOT = {
+    ROOT_RECITATIONS: ("قارئ", "Reciter"),
+    ROOT_HADITH: ("محدث", "Hadith reciter"),
+    ROOT_ADHAN: ("مؤذن", "Muezzin"),
+    ROOT_NASHEEDS: ("منشد", "Nasheed artist"),
+    ROOT_HIDAA: ("حادٍ", "Hidaa chanter"),
+    ROOT_DUAA: ("داعٍ", "Supplicant"),
+}
+
+
+def _performer_search_letter(name: str) -> str:
+    tokens = (name or "").split()
+    honorifics = {"الشيخ", "المنشد", "القارئ", "الحاج", "الدكتور", "المهندس"}
+    idx = 0
+    while idx < len(tokens) - 1 and tokens[idx] in honorifics:
+        idx += 1
+    word = strip_diacritics(tokens[idx]) if tokens else ""
+    if word.startswith("ال") and len(word) > 2:
+        word = word[2:]
+    if word[:1] in ("أ", "إ", "آ", "ٱ"):
+        word = "ا" + word[1:]
+    return word[:1] or "ا"
+
+
+def find_or_create_performer(conn, raw_name: str, root: str | None = None) -> str:
+    """Match an existing performer by Arabic/English name, or create a new
+    performer row from a free-text name. Returns the performer id."""
+    name = re.sub(r"\s+", " ", clean_str(raw_name, 160)).strip()
+    if not name:
+        raise TrackValidationError("اسم المؤدي فارغ / Performer name cannot be empty", "invalid_performer_name")
+    key = name.casefold()
+    for p in rows(conn, "SELECT id, name_ar, name_en FROM performers"):
+        if (p["name_ar"] or "").strip().casefold() == key or ((p.get("name_en") or "").strip().casefold() == key):
+            return p["id"]
+    role_ar, role_en = ROLE_BY_ROOT.get(root or "", ("مؤدٍ", "Performer"))
+    pid = "p-" + new_id(6)
+    now = now_iso()
+    conn.execute(
+        "INSERT INTO performers(id, name_ar, name_en, role_label_ar, role_label_en, bio_ar, bio_en, search_letter, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (pid, name, None, role_ar, role_en, "", "", _performer_search_letter(name), now, now),
+    )
+    audit("performer.auto_create", None, "performer", pid, f"Created performer «{name}» from free-text input", after={"name_ar": name}, conn=conn)
+    return pid
+
+
+def find_or_create_place(conn, raw_name: str) -> str | None:
+    """Match an existing recording place by any of its display names, or create
+    a new place row (without coordinates) from free-text input."""
+    name = re.sub(r"\s+", " ", clean_str(raw_name, 200)).strip()
+    if not name:
+        return None
+    key = name.casefold()
+    for pl in rows(conn, "SELECT * FROM places"):
+        candidates = {pl.get("name_ar"), pl.get("name_en"), place_display(pl), place_display_en(pl)}
+        if any((c or "").strip().casefold() == key for c in candidates if c):
+            return pl["id"]
+    pid = "pl-" + new_id(6)
+    now = now_iso()
+    conn.execute(
+        "INSERT INTO places(id, name_ar, district_ar, city_ar, city_en, country_ar, country_en, latitude, longitude, precision, category_id, created_at, updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (pid, name, None, "", None, "", None, None, None, "approximate", None, now, now),
+    )
+    audit("place.auto_create", None, "place", pid, f"Created recording place «{name}» from free-text input", after={"name_ar": name}, conn=conn)
+    return pid
+
+
+# ---------------------------------------------------------------------------
+# Metadata form resolution
 # ---------------------------------------------------------------------------
 def _as_list(value: Any) -> list:
     if value is None:
@@ -172,7 +244,7 @@ def _parse_date_input(payload: dict, current: dict | None) -> tuple[int | None, 
 
 
 def resolve_track_payload(conn, payload: dict, current: dict | None = None) -> dict:
-    """Validate and canonicalise staff-provided metadata.
+    """Validate and normalise staff-provided metadata.
 
     ``current`` is the existing track row when editing (partial updates keep
     existing values for omitted keys). Raises TrackValidationError for any
@@ -200,28 +272,47 @@ def resolve_track_payload(conn, payload: dict, current: dict | None = None) -> d
         raise TrackValidationError("التصنيف الصوتي غير موجود / Audio type or genre does not exist", "invalid_genre")
     root = genre_root_id(conn, genre_id)
 
-    raw_perf = payload.get("performer_ids") if has("performer_ids") else None
-    if not has("performer_ids") and current is not None:
-        performer_ids = [r["performer_id"] for r in rows(conn, "SELECT performer_id FROM track_performers WHERE track_id = ? ORDER BY position, performer_id", (current["id"],))]
+    performer_ids: list[str] = []
+    if has("performer_names"):
+        raw_names = payload.get("performer_names")
+        if isinstance(raw_names, str):
+            raw_names = re.split(r"[,،\n]", raw_names)
+        for nm in _as_list(raw_names):
+            s = clean_str(nm, 160)
+            if not s:
+                continue
+            pid = find_or_create_performer(conn, s, root)
+            if pid not in performer_ids:
+                performer_ids.append(pid)
     else:
-        performer_ids = []
-        for pid in _as_list(raw_perf):
-            s = clean_str(pid, 80)
-            if s and s not in performer_ids:
-                performer_ids.append(s)
+        raw_perf = payload.get("performer_ids") if has("performer_ids") else None
+        if not has("performer_ids") and current is not None:
+            performer_ids = [r["performer_id"] for r in rows(conn, "SELECT performer_id FROM track_performers WHERE track_id = ? ORDER BY position, performer_id", (current["id"],))]
+        else:
+            for pid in _as_list(raw_perf):
+                s = clean_str(pid, 80)
+                if s and s not in performer_ids:
+                    performer_ids.append(s)
     if len(performer_ids) > 20:
         raise TrackValidationError("الحد الأقصى 20 مؤدياً / Up to 20 performers are allowed")
     for pid in performer_ids:
         if not one(conn, "SELECT id FROM performers WHERE id = ?", (pid,)):
             raise TrackValidationError("أحد المؤدين غير موجود / One of the performers does not exist", "invalid_performer")
 
-    raw_place = payload.get("place_id") if has("place_id") else (current.get("place_id") if current is not None else None)
-    place_id = clean_str(raw_place, 80) or None
-    place = None
-    if place_id:
-        place = one(conn, "SELECT * FROM places WHERE id = ?", (place_id,))
-        if not place:
+    if has("place_name"):
+        raw_place_name = clean_str(payload.get("place_name") or "", 200)
+        place_id = find_or_create_place(conn, raw_place_name) if raw_place_name else None
+        place = one(conn, "SELECT * FROM places WHERE id = ?", (place_id,)) if place_id else None
+        if place_id and not place:
             raise TrackValidationError("مكان التسجيل غير موجود / Recording place does not exist", "invalid_place")
+    else:
+        raw_place = payload.get("place_id") if has("place_id") else (current.get("place_id") if current is not None else None)
+        place_id = clean_str(raw_place, 80) or None
+        place = None
+        if place_id:
+            place = one(conn, "SELECT * FROM places WHERE id = ?", (place_id,))
+            if not place:
+                raise TrackValidationError("مكان التسجيل غير موجود / Recording place does not exist", "invalid_place")
     location_category_id = place.get("category_id") if place else None
     place_name = place_display(place)
 
@@ -239,7 +330,7 @@ def resolve_track_payload(conn, payload: dict, current: dict | None = None) -> d
     rec = _parse_date_input(payload, current) if current is not None else _parse_date_input(payload, None)
     year, month, day, precision, rdate = rec
 
-    # Root-specific canonical fields.
+    # Root-specific metadata fields.
     quran_refs: list[dict] = []
     hadith_refs: list[dict] = []
     hadith_book: str | None = None
@@ -415,7 +506,7 @@ def create_track_row(
 
 
 # ---------------------------------------------------------------------------
-# Canonical fields from the system of record
+# Signed fields from the system of record
 # ---------------------------------------------------------------------------
 def _read_artwork_bytes(track: dict) -> tuple[bytes | None, str]:
     path = track.get("artwork_path")
@@ -431,7 +522,7 @@ def _read_artwork_bytes(track: dict) -> tuple[bytes | None, str]:
         return None, ""
 
 
-def build_canonical_fields(
+def build_signed_fields(
     conn,
     track_id: str,
     *,
@@ -492,7 +583,7 @@ def build_canonical_fields(
 
 
 def signed_payload_of(conn, track_id: str, include_lyrics: bool = True, version_override: int | None = None) -> bytes:
-    return tagging.canonical_payload(build_canonical_fields(conn, track_id, include_lyrics=include_lyrics, version_override=version_override))
+    return tagging.signed_payload(build_signed_fields(conn, track_id, include_lyrics=include_lyrics, version_override=version_override))
 
 
 # ---------------------------------------------------------------------------
@@ -586,7 +677,7 @@ def finalize_signed_change(
 ) -> dict:
     """Re-sign the master after DB/artwork/lyrics changes.
 
-    - If the signed canonical payload changed, the version increments by 1,
+    - If the signed payload changed, the version increments by 1,
       the master is re-tagged, re-signed, added to the immutable registry and
       user download copies are invalidated.
     - With no signed-content change, no version increment happens (an explicit
@@ -601,9 +692,9 @@ def finalize_signed_change(
         # Failed / not-yet-processed tracks have nothing signed yet.
         return {"changed": False, "version": track["version"], "retagged": False, "bumped": False}
 
-    old_fields = old_fields or build_canonical_fields(conn, track_id)
-    new_fields_same_version = build_canonical_fields(conn, track_id, version_override=track["version"])
-    changed = tagging.canonical_payload(old_fields) != tagging.canonical_payload(new_fields_same_version)
+    old_fields = old_fields or build_signed_fields(conn, track_id)
+    new_fields_same_version = build_signed_fields(conn, track_id, version_override=track["version"])
+    changed = tagging.signed_payload(old_fields) != tagging.signed_payload(new_fields_same_version)
     if not changed and not force_retag:
         return {"changed": False, "version": track["version"], "retagged": False, "bumped": False}
 
@@ -611,7 +702,7 @@ def finalize_signed_change(
         new_version = int(track["version"]) + 1
         conn.execute("UPDATE tracks SET version = ?, updated_at = ? WHERE id = ?", (new_version, now_iso(), track_id))
         track["version"] = new_version
-        final_fields = build_canonical_fields(conn, track_id)
+        final_fields = build_signed_fields(conn, track_id)
         envelope = _write_master_from_fields(conn, track, final_fields)
         conn.execute(
             "INSERT INTO track_versions(track_id, version, change_kind, summary, actor_id, created_at) VALUES (?,?,?,?,?,?)",
@@ -622,7 +713,7 @@ def finalize_signed_change(
         return {"changed": True, "version": new_version, "retagged": True, "bumped": True, "bump": 1, "envelope": envelope}
     else:
         # Force retag with no signed-content change: refresh tags + signature, no version bump.
-        final_fields = build_canonical_fields(conn, track_id)
+        final_fields = build_signed_fields(conn, track_id)
         envelope = _write_master_from_fields(conn, track, final_fields)
         if invalidate_copies:
             invalidate_download_copies(conn, track_id)
@@ -633,18 +724,18 @@ def retag_track(conn, track_id: str, actor: dict | None) -> dict:
     track = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
     if not track:
         raise TrackValidationError("المقطع غير موجود / Track not found", "track_not_found")
-    old_fields = build_canonical_fields(conn, track_id) if track.get("master_path") else None
+    old_fields = build_signed_fields(conn, track_id) if track.get("master_path") else None
     return finalize_signed_change(conn, track_id, old_fields, actor, change_kind="retag", summary="Re-tag and refresh signature (no version bump)", force_retag=True)
 
 
 # ---------------------------------------------------------------------------
 # Staff metadata / artwork / lyrics-facing operations (transaction-aware)
 # ---------------------------------------------------------------------------
-def apply_metadata_update(conn, track_id: str, resolved: dict, actor: dict | None, *, change_kind: str = "metadata_edit", summary: str = "Canonical metadata edited") -> dict:
+def apply_metadata_update(conn, track_id: str, resolved: dict, actor: dict | None, *, change_kind: str = "metadata_edit", summary: str = "Metadata edited") -> dict:
     track = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
     if not track:
         raise TrackValidationError("المقطع غير موجود / Track not found", "track_not_found")
-    old_fields = build_canonical_fields(conn, track_id) if track.get("master_path") and _master_abs(track.get("master_path")).exists() else None
+    old_fields = build_signed_fields(conn, track_id) if track.get("master_path") and _master_abs(track.get("master_path")).exists() else None
     persist_resolved_fields(conn, track_id, resolved)
     if track["status"] == "PROCESSING":
         # Metadata for a track currently being processed is re-tagged at the end of processing.
@@ -696,7 +787,7 @@ def persist_artwork_only(conn, track: dict, data: bytes | None, *, source_url: s
 def store_track_artwork(conn, track: dict, data: bytes | None, *, actor: dict | None, source_url: str | None = None, change_kind: str = "artwork", summary: str = "Artwork changed") -> dict:
     """Persist validated artwork bytes unchanged, then re-sign if digest changed."""
     track_id = track["id"]
-    old_fields = build_canonical_fields(conn, track_id) if track.get("master_path") and _master_abs(track["master_path"]).exists() else None
+    old_fields = build_signed_fields(conn, track_id) if track.get("master_path") and _master_abs(track["master_path"]).exists() else None
     info = persist_artwork_only(conn, track, data, source_url=source_url)
     if info.get("old_path") and info.get("old_path") != info.get("path") and data is None:
         try:
@@ -712,10 +803,10 @@ def store_track_artwork(conn, track: dict, data: bytes | None, *, actor: dict | 
 
 
 # ---------------------------------------------------------------------------
-# Canonical clone for per-user download copies
+# Signed copy for per-user download copies
 # ---------------------------------------------------------------------------
 def build_download_copy_fields(conn, track_id: str, user: dict, rating: int | None, comment: str) -> dict:
-    fields = build_canonical_fields(
+    fields = build_signed_fields(
         conn,
         track_id,
         include_lyrics=True,

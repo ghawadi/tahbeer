@@ -39,7 +39,7 @@ from ..serializers import performer_public, serialize_track
 from ..tagging import (
     acoustic_fingerprint,
     content_fingerprint,
-    fields_to_canonical,
+    extract_signing_fields,
     public_key_info,
     read_tags_and_provenance,
     verify_envelope_signature,
@@ -78,7 +78,7 @@ def get_config():
         "env": settings.env,
         "production": settings.production,
         "noindex": not settings.production,
-        "site_name_ar": "تهبير",
+        "site_name_ar": "تحبير",
         "site_name_en": "Tahbeer",
         "default_locale": "ar",
         "locales": ["ar", "en"],
@@ -658,7 +658,7 @@ def get_feedback(feedback_id: str, request: Request, response: Response, token: 
         conn.close()
 
 
-CORRECTION_FIELDS = {"title", "genre_id", "performer_ids", "place_id", "maqamat", "lyricists", "quran_refs", "riwaya_id", "hadith_book", "hadith_refs", "recording_date", "recording_year", "recording_month", "recording_day", "recording_precision", "custom_tags"}
+CORRECTION_FIELDS = {"title", "genre_id", "performer_ids", "performer_names", "place_id", "place_name", "recording_date", "recording_year", "recording_month", "recording_day", "recording_precision"}
 EVIDENCE_MIME = {"image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf", "text/plain": "txt", "image/webp": "webp"}
 
 
@@ -836,19 +836,19 @@ def correction_evidence(correction_id: str, request: Request, response: Response
 # Verification
 # ---------------------------------------------------------------------------
 REASON_TEXT = {
-    "stripped_provenance": ("بصمة المحتوى أو البصمة الصوتية تطابق نسخة أصلية مسجلة في سجل تهبير، لكن غلاف الإثبات مفقود أو أزيل من الملف.", "The content or acoustic fingerprint matches a registered Tahbeer master, but the provenance envelope is missing or was stripped."),
-    "altered_canonical_field": ("البيانات الوصفية القانونية داخل الملف لا تطابق الملخص الموقّع في غلاف الإثبات؛ تم تعديل حقل موقّع.", "The embedded canonical metadata no longer matches the signed payload digest in the provenance envelope; a signed field was altered."),
+    "stripped_provenance": ("بصمة المحتوى أو البصمة الصوتية تطابق نسخة أصلية مسجلة في سجل تحبير، لكن غلاف الإثبات مفقود أو أزيل من الملف.", "The content or acoustic fingerprint matches a registered Tahbeer master, but the provenance envelope is missing or was stripped."),
+    "altered_embedded_field": ("البيانات الوصفية المضمّنة داخل الملف لا تطابق الملخص الموقّع في غلاف الإثبات؛ تم تعديل حقل موقّع.", "The embedded metadata in the file no longer matches the signed payload digest in the provenance envelope; a signed field was altered."),
     "invalid_signature": ("توقيع غلاف الإثبات غير صالح للمفتاح العام المنشور.", "The provenance envelope signature is not valid for the published public key."),
-    "unknown_key": ("غلاف الإثبات يشير إلى مفتاح توقيع غير معروف لمنصة تهبير.", "The provenance envelope references a signing key unknown to Tahbeer."),
+    "unknown_key": ("غلاف الإثبات يشير إلى مفتاح توقيع غير معروف لمنصة تحبير.", "The provenance envelope references a signing key unknown to Tahbeer."),
     "unsupported_algorithm": ("خوارزمية التوقيع في الغلاف غير مدعومة.", "The envelope signature algorithm is not supported."),
     "unsupported_envelope_version": ("إصدار غلاف الإثبات غير مدعوم.", "The provenance envelope version is not supported."),
     "invalid_envelope": ("غلاف الإثبات الموجود تالف أو غير قابل للقراءة.", "The embedded provenance envelope is malformed or unreadable."),
     "envelope_mismatch": ("نسختا غلاف الإثبات في البيانات الخاصة وفي السجل الختامي غير متطابقتين.", "The provenance envelope copies in private container metadata and the trailing record disagree."),
     "altered_audio_payload": ("بصمة المحتوى المحسوبة من الصوت لا تطابق البصمة الموجودة في غلاف الإثبات.", "The content fingerprint recomputed from the audio payload does not match the fingerprint in the provenance envelope."),
     "registry_mismatch": ("الملف يحمل غلافاً موقّعاً لكنه لا يطابق سجل الإثبات غير القابل للتعديل (المعرّف أو الإصدار أو الملخص).", "The signed envelope does not match the immutable provenance registry (track id, version or signed digest)."),
-    "unregistered_content": ("الغلاف موقّع لكن بصمة المحتوى غير مسجلة في سجل إثبات تهبير.", "The envelope is signed but its content fingerprint is not present in the Tahbeer provenance registry."),
-    "authentic": ("الملف أصلي من تهبير: التوقيع صحيح، والبيانات القانونية سليمة، وبصمة المحتوى تطابق السجل.", "Authentic Tahbeer file: signature valid, canonical metadata intact, and content fingerprint matches the registry."),
-    "not_tahbeer": ("لم يُعثر على غلاف إثبات ولا على بصمة محتوى أو بصمة صوتية تطابق سجلات تهبير. وجود وسم حقوق تهبير لا يكفي للحكم.", "No provenance envelope was found and neither the content nor acoustic fingerprint matches Tahbeer registries. A Tahbeer copyright tag alone is never sufficient."),
+    "unregistered_content": ("الغلاف موقّع لكن بصمة المحتوى غير مسجلة في سجل إثبات تحبير.", "The envelope is signed but its content fingerprint is not present in the Tahbeer provenance registry."),
+    "authentic": ("الملف أصلي من تحبير: التوقيع صحيح، والبيانات المضمّنة سليمة، وبصمة المحتوى تطابق السجل.", "Authentic Tahbeer file: signature valid, embedded metadata intact, and content fingerprint matches the registry."),
+    "not_tahbeer": ("لم يُعثر على غلاف إثبات ولا على بصمة محتوى أو بصمة صوتية تطابق سجلات تحبير. وجود وسم حقوق تحبير لا يكفي للحكم.", "No provenance envelope was found and neither the content nor acoustic fingerprint matches Tahbeer registries. A Tahbeer copyright tag alone is never sufficient."),
 }
 
 
@@ -897,7 +897,7 @@ def verify_audio_path(path: str, original_filename: str = "") -> dict:
         content_rows = rows(conn, "SELECT * FROM provenance_registry WHERE content_fingerprint = ? ORDER BY id DESC", (cfp,))
         acoustic_rows = rows(conn, "SELECT * FROM provenance_registry WHERE acoustic_fingerprint = ? ORDER BY id DESC", (afp,)) if afp else []
         reg_any = content_rows[0] if content_rows else (acoustic_rows[0] if acoustic_rows else None)
-        canon = fields_to_canonical(fields)
+        canon = extract_signing_fields(fields)
         embedded = {
             "title": fields.get("title"), "performers": fields.get("performers"), "place": fields.get("place"),
             "location_category": fields.get("location_category"), "maqamat": fields.get("maqamat"), "lyricists": fields.get("lyricists"),

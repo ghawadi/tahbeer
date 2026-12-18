@@ -1,4 +1,4 @@
-"""Shared helpers: Arabic text normalisation, canonical subtitle formatting,
+"""Shared helpers: Arabic text normalisation, standard subtitle formatting,
 date precision, identifiers and validation."""
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def strip_diacritics(text: str) -> str:
 
 
 def normalize_arabic(text: str) -> str:
-    """Normalise Arabic for matching/search while leaving canonical values untouched."""
+    """Normalise Arabic for matching/search while leaving source values untouched."""
     text = strip_diacritics(unicodedata.normalize("NFKC", text or ""))
     text = ALEF_VARIANTS.sub("ا", text)
     text = text.replace("ى", "ي").replace("ة", "ه").replace("ؤ", "و").replace("ئ", "ي")
@@ -81,7 +81,7 @@ def parse_iso(raw: str | None) -> datetime | None:
 
 
 def half_up_ms(value: float) -> int:
-    """Round milliseconds half-up (used for synchronized lyric canonicalisation)."""
+    """Round milliseconds half-up (used for synchronized lyric serialisation)."""
     from decimal import Decimal, ROUND_HALF_UP
 
     return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
@@ -162,7 +162,7 @@ def format_quran_subtitle(refs: list[dict], surahs_by_number: dict[int, dict]) -
 
 
 def parse_quran_subtitle(subtitle: str, surahs: list[dict]) -> list[dict]:
-    """Best-effort parser used for suggestions/corrections; canonical refs are stored."""
+    """Best-effort parser used for suggestions/corrections; normalised refs are stored."""
     by_name: dict[str, dict] = {}
     for s in surahs:
         for key in (s["name_ar"], normalize_arabic(s["name_ar"]), s.get("name_en") or "", str(s["number"])):
@@ -252,7 +252,7 @@ def hadith_refs_to_entries(refs: list[dict], book: str) -> list[dict]:
 # ---------------------------------------------------------------------------
 def normalize_recording_date(year: Any, month: Any = None, day: Any = None, precision: str | None = None) -> tuple[int | None, int | None, int | None, str, str]:
     """Validate precision hierarchy (day requires month, month requires year).
-    Returns (year, month, day, precision, canonical_string)."""
+    Returns (year, month, day, precision, normalised_string)."""
     def to_int(v: Any) -> int | None:
         if v is None or v == "" or v == 0:
             return None

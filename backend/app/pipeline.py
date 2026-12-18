@@ -36,17 +36,20 @@ from .tagging import (
     read_tags_and_provenance,
     write_tagged_file,
 )
+from .artwork import generate_default_artwork
 from .track_service import (
     _master_abs,
-    build_canonical_fields,
+    build_signed_fields,
     build_download_copy_fields,
     finalize_signed_change,
     genre_root_id,
     invalidate_download_copies,
+    persist_artwork_only,
     register_master_envelope,
+    store_track_artwork,
     write_download_copy,
 )
-from .utils import iso, now_utc
+from .utils import iso, now_utc, place_display
 
 log = logging.getLogger("tahbeer.pipeline")
 
@@ -69,6 +72,31 @@ def _safe_filename(title: str, ext: str) -> str:
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]', "", title or "").strip(" .")
     name = re.sub(r"\s+", " ", name)[:120] or "tahbeer-track"
     return f"{name}.{ext}"
+
+
+def default_artwork_png(conn, track: dict) -> bytes:
+    """Render a minimal info-rich default cover (type, title, performer, place)."""
+    perf = [
+        r["name_ar"]
+        for r in rows(
+            conn,
+            "SELECT p.name_ar FROM track_performers tp JOIN performers p ON p.id = tp.performer_id "
+            "WHERE tp.track_id = ? ORDER BY tp.position, p.name_ar",
+            (track["id"],),
+        )
+    ]
+    place_name = track.get("place_display") or ""
+    if not place_name and track.get("place_id"):
+        pl = one(conn, "SELECT * FROM places WHERE id = ?", (track["place_id"],))
+        place_name = place_display(pl)
+    g = one(conn, "SELECT name_ar FROM genres WHERE id = ?", (track.get("genre_id"),))
+    return generate_default_artwork(
+        track_id=track["id"],
+        title=track.get("title") or "",
+        performers=perf,
+        place=place_name,
+        genre=g["name_ar"] if g else "",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +129,7 @@ def analyze_upload(upload_id: str) -> dict:
         if up.get("genre_id"):
             with db() as conn:
                 root_guess = genre_root_id(conn, up["genre_id"])
-        # Tag suggestions from the original file (for canonical form prefill).
+        # Tag suggestions from the original file (for metadata form prefill).
         tag_fields = {}
         try:
             rr = read_tags_and_provenance(src, engine=probe["engine"], format_name=probe["format_name"])
@@ -205,10 +233,18 @@ def process_track(track_id: str) -> dict:
                 ),
             )
             track = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
-        # Write canonical tags, provenance envelope and trailing record to the master.
+            # Tracks without uploaded artwork get an informative generated cover
+            # before the master is tagged and signed, so the artwork is embedded in
+            # the file itself as well as served by the media endpoint.
+            art_path = _abs(track.get("artwork_path"))
+            if not art_path or not art_path.exists():
+                png = default_artwork_png(conn, track)
+                persist_artwork_only(conn, track, png)
+                track = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
+        # Write embedded metadata, provenance envelope and trailing record to the master.
         tagged_tmp = Path(master_path).with_name("master.signed." + ext)
         with db() as conn:
-            fields = build_canonical_fields(conn, track_id)
+            fields = build_signed_fields(conn, track_id)
         env = write_tagged_file(master_path, tagged_tmp, fields, engine=engine, dst_ext=ext)
         fp_check = content_fingerprint(tagged_tmp)
         if fp_check != cfp:
@@ -224,7 +260,7 @@ def process_track(track_id: str) -> dict:
             register_master_envelope(conn, track2, env, afp)
             conn.execute(
                 "INSERT INTO track_versions(track_id, version, change_kind, summary, actor_id, created_at) VALUES (?,?,?,?,?,?)",
-                (track_id, int(track2["version"]), "processed", "Master processed, canonical metadata embedded and signed at version 1", None, now),
+                (track_id, int(track2["version"]), "processed", "Master processed, embedded metadata written and signed at version 1", None, now),
             )
             index_track(conn, track_id)
             if upload:
@@ -396,6 +432,45 @@ def reconcile_media() -> dict:
 def deliver_outbox_job() -> dict:
     from .notifications import process_outbox
     return process_outbox(60)
+
+
+def refresh_default_artwork(payload: dict | None = None) -> dict:
+    """One-off migration for pre-existing deployments: regenerate the info-rich
+    default artwork for seeded demo tracks (and any track missing artwork),
+    re-signing each master through the normal signed-change path."""
+    from .seed import TRACK_SPECS
+
+    demo_ids = {s["id"] for s in TRACK_SPECS}
+    actor = {"id": None, "email": "system", "name": "system", "role": "SYSTEM"}
+    ok = skipped = 0
+    errors: list[dict] = []
+    with db() as conn:
+        ids = [r["id"] for r in rows(conn, "SELECT id FROM tracks WHERE status IN ('READY','DRAFT') AND master_path IS NOT NULL ORDER BY id")]
+    for tid in ids:
+        try:
+            with db(write=True) as conn:
+                track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
+                if not track:
+                    continue
+                art = _abs(track.get("artwork_path"))
+                if tid not in demo_ids and art and art.exists():
+                    skipped += 1
+                    continue
+                png = default_artwork_png(conn, track)
+                res = store_track_artwork(
+                    conn, track, png, actor=actor, change_kind="default_artwork",
+                    summary="Default artwork refreshed with track details — re-signed",
+                )
+                audit(
+                    "track.default_artwork", actor, "track", tid,
+                    "Refreshed default artwork with track details (re-signed)",
+                    after={"version": res.get("version"), "bumped": bool(res.get("bumped"))}, conn=conn,
+                )
+                ok += 1
+        except Exception as exc:
+            log.warning("refresh_default_artwork failed for %s: %s", tid, exc)
+            errors.append({"track_id": tid, "error": str(exc)[:160]})
+    return {"ok": True, "updated": ok, "skipped": skipped, "failed": len(errors), "errors": errors[:20]}
 
 
 def retag_all_tracks(payload: dict | None = None) -> dict:

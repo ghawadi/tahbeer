@@ -186,7 +186,7 @@ def robots_txt():
 @app.get("/manifest.webmanifest", include_in_schema=False)
 def manifest():
     return JSONResponse({
-        "name": "تهبير — Tahbeer", "short_name": "تهبير", "description": "مكتبة صوتية إسلامية منسّقة ومراجعة", "lang": "ar", "dir": "rtl",
+        "name": "تحبير — Tahbeer", "short_name": "تحبير", "description": "مكتبة صوتية إسلامية منسّقة يراجعها فريق التحرير", "lang": "ar", "dir": "rtl",
         "start_url": "/ar", "display": "standalone", "background_color": "#071a1c", "theme_color": "#0b4f4a",
         "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"}],
     })
@@ -233,10 +233,10 @@ def root_redirect():
 
 
 INDEX_HTML = DIST / "index.html"
-_EN_TITLE = "Tahbeer · تهبير — Curated Islamic Vocal Library"
+_EN_TITLE = "Tahbeer · تحبير — Curated Islamic Vocal Library"
 _EN_DESCRIPTION = (
     "Tahbeer is an Arabic-first, bilingual library of curated Islamic vocal audio: "
-    "Quran recitations, nasheeds, huda, adhan, duaa and hadith recordings — human-reviewed with signed provenance."
+    "Quran recitations, nasheeds, huda, adhan, duaa and hadith recordings — editorially reviewed with signed provenance."
 )
 
 

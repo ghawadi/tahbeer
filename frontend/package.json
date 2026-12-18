@@ -14,7 +14,6 @@
     "@fontsource/amiri-quran": "^5.3.1",
     "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
     "@fontsource/inter": "^5.3.1",
-    "@fontsource/reem-kufi": "^5.3.1",
     "dompurify": "^3.2.6",
     "framer-motion": "^12.23.12",
     "hls.js": "^1.6.13",

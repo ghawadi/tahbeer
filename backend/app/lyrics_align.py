@@ -1,6 +1,6 @@
-"""Deterministic breath-continuity alignment helpers for canonical text units.
+"""Deterministic breath-continuity alignment helpers for reference text units.
 
-These functions never modify the text itself. They map canonical units (Quran
+These functions never modify the text itself. They map reference units (Quran
 ayahs, Hadith entries, Adhan phrases) to contiguous, monotonic, non-overlapping
 timings using voiced-breath intervals, interpolating units when audio has fewer
 breaths and snapping to breath boundaries when it has more.

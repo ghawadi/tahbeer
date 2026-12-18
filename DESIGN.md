@@ -9,7 +9,7 @@ For visual design and UI conventions see [STYLE.md](STYLE.md). For setup and ope
 ## 1. Product goals & principles
 
 1. **Arabic-first, truly bilingual.** Arabic is the default language and RTL is the default direction, but English is a first-class mirror: every public page, staff screen, API error and email exists in both languages, with locale-prefixed URLs (`/ar/...`, `/en/...`).
-2. **Curated, not scraped.** Audio becomes public only after analysis and human review. Metadata is structured (genre hierarchy, maqamat, riwaya, places, Quran/hadith references) rather than free-form tags alone.
+2. **Curated, not scraped.** Audio becomes public only after analysis and editorial review by the curation team. Metadata is structured (genre hierarchy, maqamat, riwaya, places, Quran/hadith references) rather than free-form tags alone.
 3. **Provenance you can verify offline-from-the-platform.** Every master and every download copy embeds signed metadata, a private provenance envelope and a trailing record; fingerprints tie content to an immutable registry. A `Tahbeer` copyright tag alone proves nothing.
 4. **Free-only tooling.** Every runtime dependency is open source, self-hosted or free of charge: SQLite/FTS5, FFmpeg, Vosk (local Arabic ASR), Chromaprint, Ed25519, OpenStreetMap, quran.ws SVG pages, bundled OFL fonts. Optional SMTP/SMS/Google OAuth use free tiers or self-hosted gateways.
 5. **One deployable unit.** A single container runs the API, serves the SPA and drains a durable job queue. SQLite in WAL mode keeps the operational surface small.
@@ -47,16 +47,16 @@ Safeguards:
 | Route | Page | Notes |
 |---|---|---|
 | `/` | redirect | → `/ar` (or saved locale) |
-| `/{locale}` | Home | Hero, curated & seasonal sections, latest, popular performers, types, featured |
+| `/{locale}` | Home | Hero, curated & seasonal sections (seasonal titles use «نفحات … / … Reflections»), latest, popular performers, genres, featured |
 | `/{locale}/browse` | Browse & search | Full-text + structured facets, sort/order, card/list views, URL-synced |
-| `/{locale}/tracks/:idOrSlug` | Track detail | Player, waveform, lyrics, performers, place/date, Quran/hadith refs, rating/comment, add-to-playlist, download, correction CTA; staff tools inline if staff signed in |
+| `/{locale}/tracks/:idOrSlug` | Track detail | Single information panel (waveform/player actions, performers, place/date, refs, rating/comment, download), synced lyrics section, correction CTA limited to title/type/performer/place/date; staff tools inline if staff signed in |
 | `/{locale}/performers`, `/{locale}/performers/:id` | Performers & profile | Bio, photo, tracks, genres, places, stats |
 | `/{locale}/map` | Map | Clustered places with track counts across Saudi Arabia/Egypt/Yemen |
 | `/{locale}/timeline` | Timeline | Recording eras, zoom levels, grouping |
 | `/{locale}/mushaf` | Mushaf | Vector pages, ayah selection, riwaya filter, recitations from ayah timing |
 | `/{locale}/hadith` | Hadith browser | Cascading book → chapter → hadith with linked recordings |
 | `/{locale}/library` | My library | Favorites, playlists (reorder, bulk), uploads shortcut |
-| `/{locale}/upload`, `/{locale}/my-uploads` | Upload & status | Drag/drop, metadata form, status timeline, rejection reason |
+| `/{locale}/upload`, `/{locale}/my-uploads` | Upload & status | Drag/drop, metadata form with free-text performers/place and friendly recording date, status timeline, rejection reason |
 | `/{locale}/verify` | Verify | Public provenance checker |
 | `/{locale}/feedback`, `/{locale}/corrections` | Community | Submit + "my submissions"; evidence handling |
 | `/{locale}/notifications` | Inbox | Mark read / read-all |
@@ -112,17 +112,18 @@ Safeguards:
 | `config.py` | Env-driven `Settings`, directory bootstrap, HMAC key management |
 | `schema.sql`, `db.py` | Full schema, migrations-safe `CREATE IF NOT EXISTS`, helpers `one/rows/scalar/execute`, WAL connections |
 | `security.py` | Argon2id hashing, password policy, sessions, cookies, role dependencies, HMAC-signed short-lived tokens (download links, access tokens), rate limiter |
-| `tagging.py` | Container metadata read/write, canonical payload, envelopes, trailers, fingerprints, verification signature checks |
+| `tagging.py` | Container metadata read/write, signed payload, envelopes, trailers, fingerprints, verification signature checks |
 | `media.py` | FFprobe/FFmpeg probing, normalization, HLS, waveform, artwork validation, SSRF-safe remote fetch, voice-activity/breath intervals, maqam heuristics, Vosk transcription, Quran suggestion |
+| `artwork.py` | Default 800×800 cover art generator (Pillow + Arabic shaping with bundled IBM Plex Sans Arabic TTFs) embedding type, title, performer and place |
 | `pipeline.py` | `analyze_upload`, `process_track`, `build_download_copy_job`, `generate lyrics job`, retag-all, media reconciliation, outbox delivery |
-| `track_service.py` | Resolve/validate metadata, canonical fields builder, version bump rules, master rewrite, registry insert, private-copy invalidation |
+| `track_service.py` | Resolve/validate metadata (find-or-create free-text performers/places), signed fields builder, version bump rules, master rewrite, registry insert, private-copy invalidation |
 | `lyrics_engine.py`, `lyrics_align.py` | Lyrics drafts, validation, alignment (Quran ayah timings, hadith corpus, adhan phrases, breath-silence DP), approve/unpublish/delete |
 | `search.py` | FTS5 index rebuild; Arabic normalization in application queries |
 | `discovery.py` | Explainable recommendations, cold-start niches, trending score |
 | `analytics.py`, `telemetry.py` | Event ingestion, rollups, error grouping/dedup, audit log, retention cleanup |
 | `notify.py` | In-app notifications + outbox (`PENDING/SENT/SKIPPED/FAILED`), SMTP/log delivery, SMS gateway, bilingual templates |
 | `jobs.py` | Durable job table, enqueue (dedupe, delay, max attempts), worker loop with heartbeat, restart recovery (RUNNING → QUEUED), periodic schedulers |
-| `seed.py` | Idempotent reference data, accounts, hadith, sections, demo catalog |
+| `seed.py` | Idempotent reference data (taxonomy incl. 20 riwayat, content updates), accounts, hadith, sections, demo catalog |
 | `routers/*` | Pydantic-validated HTTP endpoints, serializers, moderation and permission checks |
 
 ### 4.2 Frontend modules (`frontend/src/`)
@@ -130,7 +131,7 @@ Safeguards:
 - `App.tsx` — route table, locale guards, staff layout nesting, error boundary, first-party pageview/error telemetry hook.
 - `context/AppContexts.tsx` — `ThemeProvider`, `ToastProvider`, `AuthProvider`, `StaffAuthProvider`, `I18nProvider`.
 - `context/PlayerContext.tsx` — global audio element, HLS attach/detach via hls.js with progressive fallback, queue/history, repeat/shuffle, sleep timer, speed, volume, Media Session metadata/handlers, 10-second play telemetry flush, current time, lyric sync clock, auto-suggestions when queue completes.
-- `components/` — `PublicLayout` (header/nav/search/theme/language/footer + mini-player), `StaffLayout` (role-gated nav), `Player` (expanded bottom bar + synced lyrics), `tracks.tsx` (cards, rows, artwork, rating stars, download/verify chips, `AddToPlaylist`), `filters.tsx` (faceted filter rail), shared form primitives, media helpers.
+- `components/` — `PublicLayout` (header/nav/search/theme/language/footer + mini-player), `StaffLayout` (role-gated nav), `Player` (expanded bottom bar + synced lyrics), `tracks.tsx` (cards, rows, artwork, rating stars, download/verify chips, `AddToPlaylist`), `filters.tsx` (faceted filter rail), `Logo.tsx` (theme-aware colored brand lockup), `inputs.tsx` (friendly recording-date, free-text performer/place and tags inputs), shared form primitives, media helpers.
 - `pages/` — one module per route; `pages/staff/` for the console.
 - `lib/` — `api.ts` (typed fetch wrapper, error normalisation), `i18n.ts`, `format.ts`, `mushaf.ts` (SVG page loading/sanitizing with DOMPurify, ayah polygon mapping).
 
@@ -154,6 +155,8 @@ Conventions:
 - IDs are short opaque hex/UUID-like strings (`a1f4b001`-style seed IDs or `new_id()`), timestamps are ISO-8601 UTC.
 - JSON list columns (`maqamat`, `lyricists`, tags, refs) are serialized arrays; many-to-many relations also get normalized link tables for joins.
 - Arabic search uses normalized forms in application code plus FTS5; slugs are Unicode Arabic-safe and unique.
+- Free-text performer and place inputs (`performer_names`, `place_name`) on uploads, corrections and staff add/edit resolve by normalised name (find-or-create) into catalog rows before validation and signing.
+- Public serializers expose only the leaf (most specific) genre name to non-staff clients; full `path_ar`/`path_en` is reserved for staff views. Tracks without uploaded artwork receive generated, info-rich default cover art before the master is signed.
 
 ---
 
@@ -173,24 +176,24 @@ upload_requests.status = PENDING (staff queue)
    │ REVIEWER/ADMIN approves (maps/confirms metadata) or rejects (reason)
    ▼
 track created (status DRAFT, version 1) + process_track job
-   │ normalize master: decode, loudness normalize, encode canonical format
-   │   MP3 → libmp3lame (or canonical copy) · FLAC → flac · WAV → pcm_s16le
+   │ normalize master: decode, loudness normalize, encode standard format
+   │   MP3 → libmp3lame (or compatible copy) · FLAC → flac · WAV → pcm_s16le
    │   OGG → libvorbis · M4A/MP4 → AAC · AAC → ADTS
    │ compute content fingerprint + acoustic fingerprint
-   │ write canonical tags + signed envelope + trailer → storage/masters/<id>/master.<ext>
+   │ generate info-rich default cover if none uploaded; write signed tags + envelope + trailer → storage/masters/<id>/master.<ext>
    │ generate 3 HLS renditions (64k/128k/192k AAC 44.1 kHz, 6 s segments) + master.m3u8
    │ save waveform to storage/public/waveforms/<id>.json
    │ register envelope in provenance_registry, status → READY
    ▼
 publish/unpublish toggles public visibility (state changes, not signature changes unless
-canonical signed data changes — see §7.6)
+signed payload data changes — see §7.6)
 ```
 
 Status machine for tracks: `DRAFT` → `READY` ↔ `UNPUBLISHED`, or `FAILED` (with error details; staff can retry via retag/process/reconcile). Public endpoints only expose `READY` tracks (staff routes see all). Deleting a track with `permanent=true` cleans master, HLS, waveform, artwork, registry rows, links, lyrics, downloads; normal deletion unpublishes/removes per staff tool semantics.
 
 ### Storage split
 - **Quarantine** (`storage/quarantine/<upload_id>/`) — original upload + analysis artifacts; only staff routes with auth read it.
-- **Masters** (`storage/masters/<track_id>/master.<ext>`) — normalized, tagged, signed canonical copy; never served directly. Streaming is served through public HLS or progressive API routes restricted to `READY` tracks.
+- **Masters** (`storage/masters/<track_id>/master.<ext>`) — normalized, tagged, signed master copy; never served directly. Streaming is served through public HLS or progressive API routes restricted to `READY` tracks.
 - **Public derivatives** (`storage/public/...`) — HLS playlists/segments, waveform JSON, normalized artwork. Served only via `/api/media/...` (allowing validation and cache headers); not statically mounted.
 - **Download copies** (`storage/downloads/<user_id>/...`) — per-user re-signed copy combining the public master with the user's private rating/comment snapshot and `publisher = user email`; cached by `(user, track, version, hash(rating, comment))`.
 - **Evidence** (`storage/evidence/<correction_id>/`) — attachments to corrections, reachable only by the correction owner (while pending) or staff.
@@ -203,11 +206,11 @@ Status machine for tracks: `DRAFT` → `READY` ↔ `UNPUBLISHED`, or `FAILED` (w
 
 ## 7. Provenance, tagging & verification
 
-This section is the normative specification implemented in `backend/app/tagging.py` and `backend/app/routers/public.py::verify_audio_path`. It mirrors the field layout documented in the code comments ("canonical tag mapping") and is covered by the smoke test plus unit-style verification scenarios.
+This section is the normative specification implemented in `backend/app/tagging.py` and `backend/app/routers/public.py::verify_audio_path`. It mirrors the field layout documented in the code comments ("metadata tag mapping") and is covered by the smoke test plus unit-style verification scenarios.
 
-### 7.1 Canonical fields
+### 7.1 Signed metadata fields
 
-The signed canonical payload includes **only** these fields, in this exact order:
+The signed payload includes **only** these fields, in this exact order:
 
 1. `title` (string)
 2. `performers` (array)
@@ -229,7 +232,7 @@ The signed canonical payload includes **only** these fields, in this exact order
 
 Not signed: `track_id` (carried in the envelope and as a tag), `private_rating`, `private_comment`, `location_link`, `copyright`, container/technical metadata, file name. Private fields are intentionally outside the signed payload so that per-user copies can be generated without rewriting the public master's signature; the copy gets its own signature over its own payload.
 
-### 7.2 Canonical serialization
+### 7.2 Payload serialization
 
 - Strings are Unicode **NFC**, `\r`/`\n` replaced with a single space; missing/null becomes the empty string.
 - Array fields join normalized items with **U+001F** (unit separator); empty arrays become `""`.
@@ -238,18 +241,18 @@ Not signed: `track_id` (carried in the envelope and as a tag), `private_rating`,
 - The payload is UTF-8 text:
 
 ```
-TAHBEER-CANONICAL-PAYLOAD-V1
+TAHBEER-EMBEDDED-PAYLOAD-V1
 title=…
 performers=…
 …
 content_fingerprint=…
 ```
 
-joined by `\n` (no trailing newline). `payload_digest = SHA-256(payload)` (hex).
+joined by `\n` (no trailing newline). `payload_digest = SHA-256(payload)` (hex). Newly signed files always use `TAHBEER-EMBEDDED-PAYLOAD-V1`; masters signed before the 2026-12 terminology update carry a legacy v1 header that verification accepts only when the stored payload digest matches that header.
 
 ### 7.3 Exact tag mapping by container
 
-| Canonical field | ID3v2.4 (MP3, WAV ID3 chunk, raw AAC) | Vorbis comments (FLAC / OGG) | MP4/M4A atoms |
+| Metadata field | ID3v2.4 (MP3, WAV ID3 chunk, raw AAC) | Vorbis comments (FLAC / OGG) | MP4/M4A atoms |
 |---|---|---|---|
 | title | `TIT2` | `TITLE` | `©nam` |
 | performers | `TPE1` (multi-value) | `ARTIST` | `©ART` |
@@ -277,7 +280,7 @@ joined by `\n` (no trailing newline). `payload_digest = SHA-256(payload)` (hex).
 Notes:
 - ID3v2.4 is mandatory for ID3-bearing containers. WAV uses a RIFF `ID3 ` chunk written through mutagen's WAVE tags (v2.4). Raw AAC/ADTS has a leading ID3v2.4 tag prepended before ADTS frames.
 - MP4 free-form atoms use the `----:com.tahbeer.metadata:` mean/name prefix (mutagen `MP4FreeForm`), all values UTF-8.
-- Tag readers are intentionally independent of our writer: canonical fields are read back from the container itself and compared against the signed payload. Unknown/extra third-party tags are ignored.
+- Tag readers are intentionally independent of our writer: embedded metadata fields are read back from the container itself and compared against the signed payload. Unknown/extra third-party tags are ignored.
 
 ### 7.4 Private provenance envelope (per container)
 
@@ -289,8 +292,8 @@ The envelope is a compact, key-sorted UTF-8 JSON object:
   "envelope_version": 1,
   "key_id": "ed25519-<first 16 hex of SHA-256(public_key)>",
   "algorithm": "Ed25519",
-  "payload_digest": "<sha256 hex of canonical payload>",
-  "signature": "<base64 Ed25519 signature over the canonical payload bytes>",
+  "payload_digest": "<sha256 hex of signed payload>",
+  "signature": "<base64 Ed25519 signature over the signed payload bytes>",
   "track_id": "<track id>",
   "track_version": 3,
   "content_fingerprint": "<sha256 hex>"
@@ -318,25 +321,25 @@ Every written master/copy also ends with an appended trailer after the audio dat
 ### 7.6 Signing, registry and versioning
 
 - **Key management**: Ed25519 key pair generated on first use into `<data>/keys/signing_key.pem` (PKCS#8, mode 0600) unless `TAHBEER_SIGNING_KEY_PEM` is provided. `key_id` is `ed25519-` + first 16 hex chars of SHA-256 over the raw 32-byte public key. Public key info is exposed at `GET /api/verify/public-key` (`algorithm`, `key_id`, base64/hex key, `SHA256:…` fingerprint, envelope magic/version).
-- **Signing**: Ed25519 signature over the canonical payload bytes (not over the digest). `payload_digest` is stored alongside for fast comparison and transparency.
+- **Signing**: Ed25519 signature over the signed payload bytes (not over the digest). `payload_digest` is stored alongside for fast comparison and transparency.
 - **Fingerprints**:
   - *Content*: SHA-256 over FFmpeg-decoded PCM (`-f s16le -ac 1 -ar 16000`), i.e. robust to tag changes, container rewrapping and metadata edits, sensitive to audio edits.
   - *Acoustic*: Chromaprint (`fpcalc`) when installed; otherwise a deterministic spectral fallback; used for cross-encoding identification when content hash differs.
 - **Registry**: every signed master version inserts a `provenance_registry` row (`track_id, track_version, content_fingerprint, acoustic_fingerprint, signed_digest, signature, key_id, envelope_json, kind='master'`). The registry is append-only; `track_version` equals the signed `track_number` in the payload.
-- **When does the version increment?** `finalize_signed_change` compares the canonical payload before and after a change *at the current version*:
-  - If anything in the signed canonical payload changed (title, performers, place, category, maqamat, lyricists, subtitle, conductor, genre, date, approved lyrics, artwork bytes, content fingerprint, `compilation`) → `version += 1`; the master is re-written with `track_number = version`, re-signed, a new registry row is appended, a `track_versions` row records the change kind/summary/actor, and all cached download copies for the track are invalidated.
+- **When does the version increment?** `finalize_signed_change` compares the signed payload before and after a change *at the current version*:
+  - If anything in the signed payload changed (title, performers, place, category, maqamat, lyricists, subtitle, conductor, genre, date, approved lyrics, artwork bytes, content fingerprint, `compilation`) → `version += 1`; the master is re-written with `track_number = version`, re-signed, a new registry row is appended, a `track_versions` row records the change kind/summary/actor, and all cached download copies for the track are invalidated.
   - If nothing signed changed (e.g. explicit retag, description/private-only edits, publish/unpublish state toggles) → **no version bump**; an explicit retag rewrites tags/signature without incrementing and without changing the signed payload.
   - Approving lyrics that carry Quran/hadith/aligned text changes `synced_lyrics` in the payload and therefore bumps the version. Unpublishing lyrics changes signed data back (bumps again on next sign) — every state of the master that is published has a consistent version and registry entry.
   - WAV writes ID3 without `PRIV` and relies on the `tahb` chunk + trailer for envelopes; all other containers carry the private envelope inside the container as well.
 
 ### 7.7 Verification algorithm & verdicts
 
-Input file → `probe_audio` → `read_tags_and_provenance` (reads canonical fields, private envelopes, trailer) → compute content fingerprint (and acoustic when available) → lookup `provenance_registry` by content fingerprint (and acoustic) → evaluate:
+Input file → `probe_audio` → `read_tags_and_provenance` (reads embedded metadata fields, private envelopes, trailer) → compute content fingerprint (and acoustic when available) → lookup `provenance_registry` by content fingerprint (and acoustic) → evaluate:
 
 1. Collect envelope candidates from private container metadata and the trailer. If a container declares an envelope but it is malformed → `tampered` / `invalid_envelope`. If multiple readable envelopes differ → `tampered` / `envelope_mismatch`.
 2. If an envelope exists:
    - Structural check (magic, required keys, version, algorithm, key_id) → `invalid_envelope`, `unsupported_envelope_version`, `unsupported_algorithm`, `unknown_key`.
-   - Recompute canonical payload from the **physically embedded tags**; compare digest → `altered_canonical_field` and verify the Ed25519 signature → `invalid_signature`.
+   - Recompute the signed payload from the **physically embedded tags**; compare digest → `altered_embedded_field` and verify the Ed25519 signature → `invalid_signature`.
    - Compare envelope `content_fingerprint` to computed content fingerprint → `altered_audio_payload`.
    - Require content fingerprint registered:
      - No content match but acoustic match exists → `tampered` / `altered_audio_payload`; no match at all → `tampered` / `unregistered_content`.
@@ -356,14 +359,14 @@ Copyright (`TCOP`/`COPYRIGHT`/`cprt`) is reported but **never** used in the verd
 States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when removed. Public lyrics endpoint returns only `APPROVED`.
 
 - **Segments**: `{idx, start_ms, end_ms, text, surah?, ayah?, chapter?, hadith_number?, confidence?, source}`. Validation enforces ordering, non-overlap handling (as designed in `validate_segments`), duration bounds when known, text length, and allowed reference fields.
-- **Approved lyrics are locked** for direct editing; staff must unpublish (moves to `DRAFT`) or use the explicit workflow. Computers refuse automatic regeneration over an `APPROVED` row (409) — humans always approve.
+- **Approved lyrics are locked** for direct editing; staff must unpublish (moves to `DRAFT`) or use the explicit workflow. Computers refuse automatic regeneration over an `APPROVED` row (409) — the editorial team always approves.
 - **Generation** (`generate-lyrics` job): probes the master, extracts voiced/breath intervals, tries Vosk local transcription when the model is available, then builds alignment units in priority order:
   - Tracks with Quran references → Uthmani ayah units from `quran_ayahs` for the referenced surah/ayahs; aligned to segments/time via DP with breath intervals and transcript cues (source `quran_breath_alignment`), confidence scored.
   - Hadith tracks → units from the corpus entry text and chapter/number (source `hadith_corpus_alignment`).
   - Adhan / generic tracks → adhan phrase template or raw transcript segments (source `raw_transcription` / `adhan_phrases`).
   - Seed lyrics are written as curated drafts/sources (`quran_ayah_timing`, `hadith_text_alignment`, `planned_lines`).
 - **Mushaf integration**: approved segments carrying `surah`/`ayah` power per-ayah recitation lookup and "play from this ayah" timestamps; the Mushaf page overlays ayah polygons on quran.ws SVG pages and highlights the selected ayah, listing recitations whose timings cover it.
-- **Player sync**: approved lyrics are fetched per track; the active line is chosen from the player's `currentTime` (binary search over sorted starts) and rendered in the expanded player; clicking a line seeks.
+- **Player sync**: approved lyrics are fetched per track; the active line is chosen from the player's `currentTime` (binary search over sorted starts) and rendered in the expanded player; clicking a line seeks. The staff lyrics editor highlights the active section during playback and auto-scrolls the sections list as playback advances.
 
 ---
 
@@ -383,8 +386,8 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 
 ## 10. Community & review workflows
 
-- **Uploads**: listener submits file + optional metadata; upload analysis is asynchronous; statuses `PENDING → APPROVED | REJECTED`, with rejection reason visible to the uploader. Approval creates a track and runs the pipeline; uploader gets in-app/outbox notification.
-- **Corrections**: anyone (signed-in or with contact email) can report a metadata/lyrics/audio issue on a track, optionally with an evidence file and contact. Statuses `PENDING → APPROVED | REJECTED`. Evidence is private: only the owner (with their access token/session while pending) and staff can fetch it; others get 404. Every transition is recorded in `correction_events` and audited; approving may be used by staff as a signal when editing the track.
+- **Uploads**: listener submits file + optional metadata (performers and place accept free-text entries resolved find-or-create); upload analysis is asynchronous; statuses `PENDING → APPROVED | REJECTED`, with rejection reason visible to the uploader. Approval creates a track, runs the pipeline and returns staff directly to the Tracks list; uploader gets in-app/outbox notification.
+- **Corrections**: anyone (signed-in or with contact email) can propose metadata fixes on a track, limited to title, audio type, performer, recording place and recording date (performers/places accept free text), with a rationale and optional evidence/contact. Statuses `PENDING → APPROVED | REJECTED`. Evidence is private: only the owner (with their access token/session while pending) and staff can fetch it; others get 404. Every transition is recorded in `correction_events` and audited; approving may be used by staff as a signal when editing the track.
 - **Feedback**: general platform feedback with optional contact; admins respond, status changes (`OPEN → RESPONDED/CLOSED` or similar), response delivered to submitter notifications/outbox; the submitter sees responses in "my feedback".
 - **Ratings & comments**: signed-in listeners set 1–5 rating and one private comment per track; aggregates (count/average) feed browsing and recommendations; private values are copied into per-user download copies, not the master.
 - **Notifications**: in-app rows plus `notification_outbox` rows for email/SMS. Delivery job (`deliver_outbox`, scheduled every 15s, 2 attempts) sends via SMTP/SMS webhook/email-to-SMS when configured, otherwise marks `SKIPPED` in log mode. Auth emails (verification/reset/invites) follow the same mode; in non-production or explicit `TAHBEER_EXPOSE_AUTH_LINKS` (without SMTP), the link is returned in the API response and surfaced by the UI.
@@ -395,7 +398,7 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 ## 11. Jobs, reliability & retention
 
 - **Durable queue**: `jobs(id, type, payload_json, status QUEUED|RUNNING|DONE|FAILED, attempts, max_attempts, run_at, locked_at, error, timestamps)`. The worker runs in the app's lifespan as an asyncio loop (single process), claims one job at a time with an atomic `UPDATE … WHERE status='QUEUED'`, updates a `worker_heartbeat` row, and recovers orphaned `RUNNING` jobs on startup (requeue or fail based on attempts).
-- **Job types**: `analyze_upload` (with downloads of remote artwork), `process_track`, `generate_lyrics`, `build_download`, `deliver_outbox`, `rebuild_recommendations`, `rebuild_trending`, `retention_cleanup`, `reconcile_media`, `rebuild_search`, `retag_all`. Periodic schedulers enqueue deduped maintenance jobs at startup and on intervals.
+- **Job types**: `analyze_upload` (with downloads of remote artwork), `process_track`, `generate_lyrics`, `build_download`, `deliver_outbox`, `rebuild_recommendations`, `rebuild_trending`, `retention_cleanup`, `reconcile_media`, `rebuild_search`, `retag_all`, `refresh_default_artwork` (one-off regeneration and re-signing of default covers on older deployments). Periodic schedulers enqueue deduped maintenance jobs at startup and on intervals.
 - **Retries**: each job has `max_attempts`; failures store a sanitized error and set `FAILED`; staff dashboard/jobs endpoint exposes status. Track-level pipeline failures mark the track `FAILED` with error info instead of leaving partial `READY`.
 - **Startup**: DB schema init (idempotent), settings init, key load, seeding (reference data, accounts, demo optional), job recovery, worker start, periodic enqueue. Graceful shutdown stops the worker and closes DB connections.
 - **Health & readiness**: `/api/health` liveness; `/api/ready` checks DB read/write, storage writable, FFmpeg/FFprobe presence, worker heartbeat age, signing key availability, returning 503 when a required check fails.
@@ -424,13 +427,14 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 - **Production** (`TAHBEER_ENV=production`): `robots.txt` allows public pages, disallows `/api/`, `/*/staff`, locale utility pages (settings, notifications, library, upload, my-uploads) and points to `/sitemap.xml`. Sitemap lists both locales for static public pages, READY tracks (slug URLs) and performers. `/api/*` and any `/*/staff*` response also carries `X-Robots-Tag: noindex, nofollow`.
 - **Any other environment**: `robots.txt` is `Disallow: /`, and every response gets `X-Robots-Tag: noindex, nofollow`.
 - The SPA shell's head (`<html lang/dir>`, `<title>`, meta description) is localized server-side for `/en` routes before hydration, so crawlers and first paint see English metadata; the client keeps title/description in sync per locale and sets track-specific titles. The static `index.html` carries the Arabic defaults and links the PWA manifest (Arabic/RTL) and `/theme-init.js` to prevent theme flash.
-- Trailing-slash-free SPA fallback serves static root files (favicon, icons, theme-init) and returns 404 for unknown API paths with JSON error shape.
+- Trailing-slash-free SPA fallback serves static root files (favicon, logo SVGs, PWA icons, theme-init) and returns 404 for unknown API paths with JSON error shape.
 
 ---
 
 ## 14. Frontend architecture notes
 
 - **State**: no external state library; contexts for auth (public + staff), theme, toasts, i18n, player. API access through a typed `get/post/put/patch/del` wrapper that throws `ApiError` and maps 401 to re-auth prompts where appropriate.
+- **RTL-sensitive controls**: binary switches (`role="switch"`) isolate the knob track with `dir="ltr"` so checked/unchecked geometry stays consistent in RTL; the recommendations page binds each switch to its persisted setting.
 - **Player**: one shared `<audio data-tahbeer-player>` element created in context; HLS sources attach hls.js when supported and MSE exists, falling back to progressive stream URL from the API (e.g. `/api/media/...` / HLS master). On errors it tries recovery/fallback and reports to toasts + error telemetry. Media Session metadata (title, artist, artwork, album) and handlers (play/pause/seek/next/prev) are kept in sync. Listening sessions flush at 10-second intervals and on pause/end; queue end triggers `/api/recommendations/next`.
 - **Accessibility**: landmarks, skip-friendly structure, focus-visible outlines, keyboard-accessible controls, `aria-label`s bilingual, reduced-motion media query, contrast-checked palettes, semantic buttons/links, title attributes on icon-only controls.
 - **Performance**: route-level code splitting where helpful (large libs such as Leaflet/Recharts live in route modules), lazy images/artwork, HLS adaptive playback, small waveform JSON, immutable cache headers for media/assets, font subset files bundled locally (no third-party font requests, compatible with strict CSP).
@@ -440,7 +444,7 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 
 ## 15. Seed data & test strategy
 
-- Seeding is idempotent (guarded by `system_settings` flags such as `seed_demo_done` and existence checks per domain) and runs at startup when needed. Reference data (surahs/ayahs from `seed_assets/quran-uthmani.json`, taxonomy, performers, places, hadith corpus, curated sections, demo users) is always created; the 18-track demo catalog is created only if `TAHBEER_SEED_DEMO` is enabled and `seed_assets/manifest.json` exists. Demo audio assets are copied to `storage/seed/` as quarantine sources and processed asynchronously like real uploads, with seeded approved lyrics and registry entries.
+- Seeding is idempotent (guarded by `system_settings` flags such as `seed_demo_done` and existence checks per domain) and runs at startup when needed. Reference data (surahs/ayahs from `seed_assets/quran-uthmani.json`, taxonomy, performers, places, hadith corpus, curated sections, demo users) is always created; the 18-track demo catalog is created only if `TAHBEER_SEED_DEMO` is enabled and `seed_assets/manifest.json` exists. Demo audio assets are copied to `storage/seed/` as quarantine sources and processed asynchronously like real uploads, with seeded approved lyrics and registry entries; tracks without uploaded artwork receive generated covers naming type/title/performer/place before signing. Startup content migrations are idempotent (including seasonal section naming and upserting the full 20-riwaya list).
 - `tools/smoke_test.py` validates the contract end to end against a running server on a fresh data directory, including negative verification cases (tampered tag, stripped provenance, unrelated audio, spoofed copyright), role restrictions, moderation flows and privacy boundaries. Static checks: Python compilation of the backend and `tsc --noEmit` + `vite build` for the frontend.
 
 ---

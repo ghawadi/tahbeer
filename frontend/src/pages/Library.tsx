@@ -22,7 +22,7 @@ import { useI18n } from "../lib/i18n";
 import { useAuth, useToast } from "../context/AppContexts";
 import { usePlayer } from "../context/PlayerContext";
 import { del, errText, get, patch, post, put, qs, type Track } from "../lib/api";
-import { formatDuration, num } from "../lib/format";
+import { formatDuration, num, countPhrase } from "../lib/format";
 import { Button, Cover, EmptyState, Field, Modal, PageLoader, Spinner, Tabs, cn } from "../components/ui";
 import { TrackRow, performerLine } from "../components/tracks";
 
@@ -379,7 +379,7 @@ export default function LibraryPage() {
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="line-clamp-1 font-display text-base font-bold">{pl.name}</div>
-                            <div className="mt-0.5 line-clamp-1 text-[11px] text-muted">{l(`${num(pl.item_count, locale)} تسجيلاً • ${formatDuration(pl.duration_sec, locale)}`, `${pl.item_count} recordings • ${formatDuration(pl.duration_sec, locale)}`)}</div>
+                            <div className="mt-0.5 line-clamp-1 text-[11px] text-muted">{l(`${countPhrase(pl.item_count, "ar", "recording")} • ${formatDuration(pl.duration_sec, locale)}`, `${countPhrase(pl.item_count, "en", "recording")} • ${formatDuration(pl.duration_sec, locale)}`)}</div>
                             {pl.description && <div className="mt-0.5 line-clamp-1 text-[11px] text-muted">{pl.description}</div>}
                           </div>
                         </button>
@@ -419,7 +419,7 @@ export default function LibraryPage() {
                       <div className="kicker"><ListMusic size={14} /> {l("قائمة تشغيل", "Playlist")}</div>
                       <h2 className="mt-1 font-display text-2xl font-bold sm:text-3xl">{plDetail.playlist.name}</h2>
                       {plDetail.playlist.description && <p className="mt-2 max-w-2xl text-sm leading-7 text-muted">{plDetail.playlist.description}</p>}
-                      <div className="mt-3 text-xs text-muted">{l(`${num(plDetail.playlist.item_count, locale)} تسجيلاً • المدة ${formatDuration(plDetail.playlist.duration_sec, locale)}`, `${plDetail.playlist.item_count} recordings • ${formatDuration(plDetail.playlist.duration_sec, locale)}`)}</div>
+                      <div className="mt-3 text-xs text-muted">{l(`${countPhrase(plDetail.playlist.item_count, "ar", "recording")} • المدة ${formatDuration(plDetail.playlist.duration_sec, locale)}`, `${countPhrase(plDetail.playlist.item_count, "en", "recording")} • ${formatDuration(plDetail.playlist.duration_sec, locale)}`)}</div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Button size="sm" onClick={() => playAllPlaylist(false)} disabled={!plDetail.items.length} icon={<Play size={15} className="fill-current" />}>{l("تشغيل الكل", "Play all")}</Button>
