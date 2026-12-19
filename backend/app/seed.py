@@ -641,6 +641,14 @@ def apply_content_updates(conn) -> int:
         "WHERE kind = 'hijri_seasonal' AND name_ar LIKE 'مجالس %'"
     )
     changed += max(0, cur.rowcount)
+    # Clean legacy wording stored in version/audit summaries on existing deployments.
+    for table in ("track_versions", "audit_log"):
+        cur = conn.execute(
+            f"UPDATE {table} SET summary = REPLACE(REPLACE(REPLACE(summary, "
+            "'canonical metadata', 'metadata'), 'Canonical metadata', 'Metadata'), 'canonical', 'standard') "
+            "WHERE summary LIKE '%canonical%' OR summary LIKE '%Canonical%'"
+        )
+        changed += max(0, cur.rowcount)
     return changed
 
 
