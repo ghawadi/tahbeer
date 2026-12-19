@@ -1396,6 +1396,8 @@ def _settings_state(conn) -> dict:
             "smtp_configured": bool(settings.smtp_host),
             "sms_configured": bool(settings.sms_webhook_url or settings.sms_email_gateway),
             "google_configured": bool(settings.google_client_id and settings.google_client_secret),
+            "whisper_quran_configured": bool(settings.whisper_quran_model and Path(settings.whisper_quran_model).exists()),
+            "whisper_general_configured": bool(settings.whisper_general_model and Path(settings.whisper_general_model).exists()),
             "vosk_model_configured": bool(settings.vosk_model_path and Path(settings.vosk_model_path).exists()),
             "fpcalc_installed": bool(shutil.which(settings.fpcalc_bin)),
             "upload_max_mb": settings.max_upload_mb,

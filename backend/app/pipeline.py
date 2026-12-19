@@ -37,7 +37,9 @@ from .tagging import (
     write_tagged_file,
 )
 from .artwork import generate_default_artwork
+from .tag_mapping import clean_original_tags_snapshot, map_upload_tags
 from .track_service import (
+    ROOT_RECITATIONS,
     _master_abs,
     build_signed_fields,
     build_download_copy_fields,
@@ -75,7 +77,8 @@ def _safe_filename(title: str, ext: str) -> str:
 
 
 def default_artwork_png(conn, track: dict) -> bytes:
-    """Render a minimal info-rich default cover (type, title, performer, place)."""
+    """Render a minimal info-rich default cover as optimized JPEG bytes
+    (type, title, performer, place)."""
     perf = [
         r["name_ar"]
         for r in rows(
@@ -102,6 +105,48 @@ def default_artwork_png(conn, track: dict) -> bytes:
 # ---------------------------------------------------------------------------
 # Upload analysis (pre-review)
 # ---------------------------------------------------------------------------
+def _quran_ayah_rows(conn) -> list[dict]:
+    return rows(
+        conn,
+        "SELECT q.surah, q.ayah, q.text_simple, q.text_uthmani, s.name_ar, s.name_en, s.ayah_count "
+        "FROM quran_ayahs q JOIN quran_surahs s ON s.number = q.surah ORDER BY q.surah, q.ayah",
+    )
+
+
+def _root_for_upload(conn, up: dict) -> str | None:
+    gid = up.get("genre_id")
+    if not gid:
+        return None
+    try:
+        return genre_root_id(conn, gid)
+    except Exception:
+        return None
+
+
+def _analyze_audio_content(conn, src: Path, root: str | None, title_hint: str, tag_fields: dict) -> tuple[dict, dict, list, list]:
+    """Run local ASR + Quran/maqam suggestions for an upload or track master."""
+    mode = "quran" if root == ROOT_RECITATIONS else "general"
+    transcript = transcribe_audio(src, mode=mode)
+    transcript_text = str(transcript.get("text") or "").strip()
+    if transcript.get("available") and len(transcript_text) >= 12:
+        hint = transcript_text
+    else:
+        parts = [str(tag_fields.get("title") or ""), str(title_hint or ""), str(tag_fields.get("subtitle") or "")]
+        hint = " ".join(p for p in parts if p).strip()
+    quran_rows = _quran_ayah_rows(conn)
+    quran_suggestions = suggest_quran_refs(hint, quran_rows) if hint else []
+    maqam_suggestions = suggest_maqamat(src)
+    transcript_out = {
+        "available": bool(transcript.get("available")),
+        "engine": transcript.get("engine") or "",
+        "reason": transcript.get("reason"),
+        "text": transcript_text[:8000],
+        "segment_count": len(transcript.get("segments") or []),
+        "word_count": len(transcript.get("words") or []),
+    }
+    return transcript, transcript_out, quran_suggestions, maqam_suggestions
+
+
 def analyze_upload(upload_id: str) -> dict:
     with db() as conn:
         up = one(conn, "SELECT * FROM upload_requests WHERE id = ?", (upload_id,))
@@ -124,49 +169,34 @@ def analyze_upload(upload_id: str) -> dict:
         wave_path = save_waveform(waveform, wave_dir / "waveform.json")
         cfp = content_fingerprint(src)
         afp = acoustic_fingerprint(src)
-        transcript = transcribe_audio(src)
-        root_guess = None
-        if up.get("genre_id"):
-            with db() as conn:
-                root_guess = genre_root_id(conn, up["genre_id"])
-        # Tag suggestions from the original file (for metadata form prefill).
-        tag_fields = {}
-        try:
-            rr = read_tags_and_provenance(src, engine=probe["engine"], format_name=probe["format_name"])
-            tf = rr.fields
-            for k in ("title", "performers", "place", "location_category", "maqamat", "lyricists", "subtitle", "riwaya_conductor", "genre", "recording_date"):
-                if tf.get(k):
-                    tag_fields[k] = tf[k]
-        except Exception:
-            pass
-        quran_suggestions = []
-        hint = " ".join([transcript.get("text") or "", str(tag_fields.get("title") or up.get("title") or ""), str(tag_fields.get("subtitle") or "")])
         with db() as conn:
-            ayahs = rows(conn, "SELECT q.surah AS surah, q.ayah, q.text_simple, s.ayah_count, s.name_ar FROM quran_ayahs q JOIN quran_surahs s ON s.number = q.surah")
-        quran_suggestions = suggest_quran_refs(hint, ayahs)
-        maqam_suggestions = suggest_maqamat(src)
+            root_guess = _root_for_upload(conn, up)
+            mapped = map_upload_tags(conn, root_guess, probe, original_tags, up.get("title") or "")
+            tag_fields = mapped["fields"]
+            transcript, transcript_out, quran_suggestions, maqam_suggestions = _analyze_audio_content(
+                conn, src, root_guess, up.get("title") or "", tag_fields
+            )
         analysis = {
+            "analysis_version": 2,
             "probe": probe,
             "original_tags": original_tags,
             "waveform_path": _rel(Path(wave_path)),
             "waveform": waveform,
             "content_fingerprint": cfp,
             "acoustic_fingerprint": afp,
-            "transcript": {
-                "available": bool(transcript.get("available")),
-                "reason": transcript.get("reason"),
-                "text": (transcript.get("text") or "")[:4000],
-                "segment_count": len(transcript.get("segments") or []),
-            },
+            "transcript": transcript_out,
             "tag_suggestions": tag_fields,
+            "mapped_tags": mapped,
             "maqam_suggestions": maqam_suggestions,
             "quran_suggestions": quran_suggestions,
             "genre_root_hint": root_guess,
+            "genre_root": root_guess,
         }
         suggestions = {
             "quran": quran_suggestions,
             "maqam": maqam_suggestions,
             "tags": tag_fields,
+            "mapped": mapped,
             "transcript_available": analysis["transcript"]["available"],
         }
         with db(write=True) as conn:
@@ -186,6 +216,104 @@ def analyze_upload(upload_id: str) -> dict:
                 (j({"error": str(exc)[:300]}), now_iso(), upload_id),
             )
         return {"ok": False, "error": str(exc)[:200]}
+
+
+def reanalyze_upload(upload_id: str) -> dict:
+    """Refresh stored automated analysis/suggestions for an existing upload
+    (including approved/rejected requests whose original is gone) from its
+    track master. Preserves upload status, metadata and original tags."""
+    with db() as conn:
+        up = one(conn, "SELECT * FROM upload_requests WHERE id = ?", (upload_id,))
+        if not up:
+            return {"skipped": True, "reason": "upload_not_found"}
+        existing = pj(up.get("analysis_json"), {}) or {}
+        track = one(conn, "SELECT * FROM tracks WHERE id = ?", (up.get("track_id"),)) if up.get("track_id") else None
+        src = _abs(up.get("file_path"))
+        from_quarantine = bool(src and src.exists())
+        if not from_quarantine:
+            src = _abs(track.get("master_path")) if track else None
+        if not src or not src.exists():
+            return {"skipped": True, "reason": "source_missing"}
+        root = _root_for_upload(conn, up) or existing.get("genre_root_hint") or existing.get("genre_root")
+        probe = existing.get("probe") or {}
+        original_tags = existing.get("original_tags")
+        if not isinstance(original_tags, dict):
+            original_tags = snapshot_original_tags(src, probe.get("engine") if isinstance(probe, dict) else None)
+        else:
+            original_tags = clean_original_tags_snapshot(original_tags)
+        mapped = map_upload_tags(conn, root, probe, original_tags, up.get("title") or "")
+        transcript, transcript_out, quran_suggestions, maqam_suggestions = _analyze_audio_content(
+            conn, src, root, up.get("title") or "", mapped["fields"]
+        )
+    analysis = dict(existing)
+    if not isinstance(analysis.get("probe"), dict) or not analysis.get("probe"):
+        try:
+            analysis["probe"] = probe_audio(src, up.get("original_filename") or "")
+        except Exception:
+            pass
+    analysis.update({
+        "analysis_version": 2,
+        "original_tags": original_tags,
+        "transcript": transcript_out,
+        "tag_suggestions": mapped["fields"],
+        "mapped_tags": mapped,
+        "maqam_suggestions": maqam_suggestions,
+        "quran_suggestions": quran_suggestions,
+        "genre_root_hint": root,
+        "genre_root": root,
+    })
+    with db() as conn:
+        up_now = one(conn, "SELECT suggestions_json FROM upload_requests WHERE id = ?", (upload_id,))
+        suggestions = pj((up_now or {}).get("suggestions_json"), {}) or {}
+    suggestions.update({
+        "quran": quran_suggestions,
+        "maqam": maqam_suggestions,
+        "tags": mapped["fields"],
+        "mapped": mapped,
+        "transcript_available": transcript_out["available"],
+    })
+    with db(write=True) as conn:
+        conn.execute(
+            "UPDATE upload_requests SET analysis_json = ?, suggestions_json = ?, updated_at = ? WHERE id = ?",
+            (j(analysis), j(suggestions), now_iso(), upload_id),
+        )
+    return {
+        "ok": True,
+        "upload_id": upload_id,
+        "from": "quarantine" if from_quarantine else "track_master",
+        "quran": len(quran_suggestions),
+        "maqam": len(maqam_suggestions),
+        "transcript": bool(transcript_out["available"]),
+    }
+
+
+def refresh_upload_analysis(payload: dict | None = None) -> dict:
+    """One-off migration: recompute analysis/suggestions for uploads stored by
+    the previous engine (analysis_version missing or < 2)."""
+    with db() as conn:
+        items = rows(conn, "SELECT id, analysis_json FROM upload_requests WHERE analysis_json IS NOT NULL ORDER BY created_at")
+    targets = []
+    for it in items:
+        a = pj(it.get("analysis_json"), {}) or {}
+        try:
+            ver = int(a.get("analysis_version") or 0)
+        except (TypeError, ValueError):
+            ver = 0
+        if ver < 2:
+            targets.append(it["id"])
+    ok = skipped = 0
+    errors: list[dict] = []
+    for uid in targets:
+        try:
+            res = reanalyze_upload(uid)
+            if res.get("ok"):
+                ok += 1
+            else:
+                skipped += 1
+        except Exception as exc:
+            log.warning("reanalyze upload %s failed: %s", uid, exc)
+            errors.append({"upload_id": uid, "error": str(exc)[:160]})
+    return {"ok": True, "updated": ok, "skipped": skipped, "failed": len(errors), "errors": errors[:20]}
 
 
 # ---------------------------------------------------------------------------
@@ -434,13 +562,32 @@ def deliver_outbox_job() -> dict:
     return process_outbox(60)
 
 
-def refresh_default_artwork(payload: dict | None = None) -> dict:
-    """One-off migration for pre-existing deployments: regenerate the info-rich
-    default artwork for seeded demo tracks (and any track missing artwork),
-    re-signing each master through the normal signed-change path."""
-    from .seed import TRACK_SPECS
+def _is_generated_default_artwork(conn, track: dict) -> bool:
+    """True when the track's current cover is the pipeline-generated default
+    (not uploaded/remote/edited custom artwork)."""
+    if track.get("upload_id"):
+        up = one(conn, "SELECT artwork_path FROM upload_requests WHERE id = ?", (track["upload_id"],))
+        if up and up.get("artwork_path"):
+            return False
+    if track.get("artwork_source_url"):
+        return False
+    last = one(
+        conn,
+        "SELECT change_kind FROM track_versions WHERE track_id = ? "
+        "AND change_kind IN ('default_artwork','artwork_edit','artwork') "
+        "ORDER BY version DESC, id DESC LIMIT 1",
+        (track["id"],),
+    )
+    if last and last["change_kind"] in ("artwork_edit", "artwork"):
+        return False
+    return True
 
-    demo_ids = {s["id"] for s in TRACK_SPECS}
+
+def refresh_default_artwork(payload: dict | None = None) -> dict:
+    """One-off migration: regenerate generated default artwork (including
+    previously deployed v1 covers) as corrected, optimized JPEG, re-signing
+    each master through the normal signed-change path. Custom artwork is
+    left untouched."""
     actor = {"id": None, "email": "system", "name": "system", "role": "SYSTEM"}
     ok = skipped = 0
     errors: list[dict] = []
@@ -452,23 +599,53 @@ def refresh_default_artwork(payload: dict | None = None) -> dict:
                 track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
                 if not track:
                     continue
-                art = _abs(track.get("artwork_path"))
-                if tid not in demo_ids and art and art.exists():
+                if not _is_generated_default_artwork(conn, track):
                     skipped += 1
                     continue
-                png = default_artwork_png(conn, track)
+                cover = default_artwork_png(conn, track)
                 res = store_track_artwork(
-                    conn, track, png, actor=actor, change_kind="default_artwork",
-                    summary="Default artwork refreshed with track details — re-signed",
+                    conn, track, cover, actor=actor, change_kind="default_artwork",
+                    summary="Default artwork refreshed (corrected Arabic text, optimized JPEG) — re-signed",
                 )
                 audit(
                     "track.default_artwork", actor, "track", tid,
-                    "Refreshed default artwork with track details (re-signed)",
+                    "Refreshed default artwork with corrected Arabic text (re-signed)",
                     after={"version": res.get("version"), "bumped": bool(res.get("bumped"))}, conn=conn,
                 )
                 ok += 1
         except Exception as exc:
             log.warning("refresh_default_artwork failed for %s: %s", tid, exc)
+            errors.append({"track_id": tid, "error": str(exc)[:160]})
+    return {"ok": True, "updated": ok, "skipped": skipped, "failed": len(errors), "errors": errors[:20]}
+
+
+def refresh_auto_lyrics(payload: dict | None = None) -> dict:
+    """One-off migration: regenerate DRAFT lyrics previously auto-generated by
+    the old ASR/alignment engine using the new Whisper + transcript alignment.
+    Manual drafts and approved lyrics are left untouched."""
+    old_sources = ("quran_breath_alignment", "hadith_corpus_alignment", "adhan_phrases", "raw_transcription")
+    placeholders = ",".join("?" for _ in old_sources)
+    with db() as conn:
+        targets = rows(
+            conn,
+            f"SELECT l.track_id FROM lyrics l JOIN tracks t ON t.id = l.track_id "
+            f"WHERE l.status = 'DRAFT' AND l.source IN ({placeholders}) AND t.master_path IS NOT NULL "
+            "ORDER BY l.updated_at",
+            old_sources,
+        )
+    ok = skipped = 0
+    errors: list[dict] = []
+    for row in targets:
+        tid = row["track_id"]
+        try:
+            with db() as conn:
+                res = generate_draft_for_track(conn, tid)
+            if res.get("skipped"):
+                skipped += 1
+            else:
+                ok += 1
+        except Exception as exc:
+            log.warning("refresh_auto_lyrics failed for %s: %s", tid, exc)
             errors.append({"track_id": tid, "error": str(exc)[:160]})
     return {"ok": True, "updated": ok, "skipped": skipped, "failed": len(errors), "errors": errors[:20]}
 

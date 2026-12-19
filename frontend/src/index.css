@@ -2,6 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
+/* King Fahd Glorious Qur'an Printing Complex — Hafs Uthmanic script */
+@font-face {
+  font-family: "KFGQPC Uthmanic Script HAFS";
+  src: url("/fonts/kfgqpc-uthmanic-hafs.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root,
 [data-theme="light"] {
   --c-bg: 245 240 229;
@@ -85,15 +94,15 @@
     accent-color: rgb(var(--c-brand));
   }
   h1, h2, h3, .font-display {
-    font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif;
-    letter-spacing: -0.005em;
+    font-family: "Noto Kufi Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
+    letter-spacing: 0;
   }
   html[lang="en"] h1,
   html[lang="en"] h2,
   html[lang="en"] h3,
   html[lang="en"] .font-display {
-    font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
-    letter-spacing: -0.02em;
+    font-family: "Plus Jakarta Sans", "Noto Kufi Arabic", system-ui, sans-serif;
+    letter-spacing: -0.025em;
   }
 }
 
@@ -237,18 +246,19 @@
 .mushaf-frame svg text {
   display: none;
 }
-.mushaf-frame polygon.ayah-hotspot {
+.mushaf-frame .ayah-hotspot {
   fill: transparent;
   stroke: transparent;
   cursor: pointer;
+  pointer-events: all;
   transition: fill 0.2s ease, stroke 0.2s ease;
 }
-.mushaf-frame polygon.ayah-hotspot:hover {
+.mushaf-frame .ayah-hotspot:hover {
   fill: rgb(163 114 32 / 0.14);
   stroke: rgb(163 114 32 / 0.5);
   stroke-width: 0.8;
 }
-.mushaf-frame polygon.ayah-hotspot.is-selected {
+.mushaf-frame .ayah-hotspot.is-selected {
   fill: rgb(12 92 83 / 0.2);
   stroke: rgb(12 92 83 / 0.75);
   stroke-width: 1;

@@ -52,6 +52,10 @@ class Settings:
         self.ffprobe_bin = os.getenv("TAHBEER_FFPROBE", "ffprobe")
         self.fpcalc_bin = os.getenv("TAHBEER_FPCALC", "fpcalc")
         self.vosk_model_path = os.getenv("TAHBEER_VOSK_MODEL", "")
+        self.whisper_quran_model = os.getenv("TAHBEER_WHISPER_QURAN_MODEL", "")
+        self.whisper_general_model = os.getenv("TAHBEER_WHISPER_GENERAL_MODEL", "")
+        self.whisper_threads = max(1, _env_int("TAHBEER_WHISPER_THREADS", 4))
+        self.whisper_beam_size = max(1, _env_int("TAHBEER_WHISPER_BEAM", 5))
         self.mushaf_cdn = os.getenv("TAHBEER_MUSHAF_CDN", "https://cdn.quran.ws/svg/pages/v1.1.1")
         self.mushaf_editions = ["hafs-kfqc", "warsh-kfqc", "qalon-kfqc", "douri-kfqc", "shubah-kfqc"]
 

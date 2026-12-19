@@ -1,0 +1,102 @@
+// Human-friendly labels for container metadata tags shown in staff review.
+// Covers ID3v2, MP4/iTunes, Vorbis/FLAC and common TXXX/WMP fields.
+const TAG_LABELS: Record<string, [string, string]> = {
+  title: ["العنوان", "Title"],
+  "©nam": ["العنوان", "Title"],
+  tit2: ["العنوان", "Title"],
+  artist: ["المؤدون", "Performers"],
+  "©art": ["المؤدون", "Performers"],
+  tpe1: ["المؤدون", "Performers"],
+  album_artist: ["مؤدي الألبوم", "Album artist"],
+  aart: ["مؤدي الألبوم", "Album artist"],
+  tpe2: ["مؤدي الألبوم", "Album artist"],
+  album: ["الألبوم", "Album"],
+  "©alb": ["الألبوم", "Album"],
+  talb: ["الألبوم", "Album"],
+  genre: ["التصنيف / نوع التسجيل", "Genre / recording type"],
+  "©gen": ["التصنيف / نوع التسجيل", "Genre / recording type"],
+  tcon: ["التصنيف / نوع التسجيل", "Genre / recording type"],
+  date: ["تاريخ التسجيل", "Recording date"],
+  year: ["السنة", "Year"],
+  "©day": ["تاريخ التسجيل", "Recording date"],
+  tdrc: ["تاريخ التسجيل", "Recording date"],
+  tyer: ["السنة", "Year"],
+  track: ["رقم المسار", "Track number"],
+  tracknumber: ["رقم المسار", "Track number"],
+  trkn: ["رقم المسار", "Track number"],
+  trck: ["رقم المسار", "Track number"],
+  disc: ["رقم القرص", "Disc number"],
+  disk: ["رقم القرص", "Disc number"],
+  discnumber: ["رقم القرص", "Disc number"],
+  tpos: ["رقم القرص", "Disc number"],
+  composer: ["الملحن / المقام", "Composer / maqam"],
+  "©wrt": ["الملحن / المقام", "Composer / maqam"],
+  tcom: ["الملحن / المقام", "Composer / maqam"],
+  lyricist: ["كاتب الكلمات", "Lyricist"],
+  text: ["كاتب الكلمات", "Lyricist"],
+  comment: ["التعليق", "Comment"],
+  "©cmt": ["التعليق", "Comment"],
+  comm: ["التعليق", "Comment"],
+  description: ["الوصف", "Description"],
+  "©des": ["الوصف", "Description"],
+  subtitle: ["عنوان فرعي / مرجع", "Subtitle / reference"],
+  tit3: ["عنوان فرعي / مرجع", "Subtitle / reference"],
+  conductor: ["الرواية / القائد", "Riwaya / conductor"],
+  tpe3: ["الرواية / القائد", "Riwaya / conductor"],
+  publisher: ["الناشر", "Publisher"],
+  tpub: ["الناشر", "Publisher"],
+  copyright: ["حقوق النشر", "Copyright"],
+  "©cpy": ["حقوق النشر", "Copyright"],
+  cprt: ["حقوق النشر", "Copyright"],
+  tcop: ["حقوق النشر", "Copyright"],
+  encoder: ["برنامج الترميز", "Encoder"],
+  "©too": ["برنامج الترميز", "Encoder"],
+  tsse: ["برنامج الترميز", "Encoder"],
+  encoded_by: ["برنامج الترميز", "Encoded by"],
+  mood: ["المزاج", "Mood"],
+  bpm: ["الإيقاع (BPM)", "Tempo (BPM)"],
+  tbpm: ["الإيقاع (BPM)", "Tempo (BPM)"],
+  grouping: ["المجموعة", "Grouping"],
+  "©grp": ["المجموعة", "Grouping"],
+  lyrics: ["الكلمات", "Lyrics"],
+  "©lyr": ["الكلمات", "Lyrics"],
+  uslt: ["الكلمات", "Lyrics"],
+  lyrics_text: ["الكلمات", "Lyrics"],
+  rating: ["التقييم", "Rating"],
+  rating_wmp: ["تقييم WMP", "WMP rating"],
+  rating_mm: ["تقييم Windows", "Windows rating"],
+  "rating wmp": ["تقييم WMP", "WMP rating"],
+  "rating mm": ["تقييم Windows", "Windows rating"],
+  compilation: ["مجموعة مجمّعة", "Compilation"],
+  cpil: ["مجموعة مجمّعة", "Compilation"],
+  tcmp: ["مجموعة مجمّعة", "Compilation"],
+  language: ["اللغة", "Language"],
+  lang: ["اللغة", "Language"],
+  tahbeer_track_id: ["معرّف التسجيل في تحبير", "Tahbeer track ID"],
+  tahbeer_content_fingerprint: ["بصمة محتوى تحبير", "Tahbeer content fingerprint"],
+  tahbeer_location_link: ["رابط الموقع", "Location link"],
+  location: ["مكان التسجيل", "Recording place"],
+  place: ["مكان التسجيل", "Recording place"],
+  location_category: ["فئة المكان", "Location category"],
+  riwaya: ["الرواية", "Riwaya"],
+  maqam: ["المقام", "Maqam"],
+  maqamat: ["المقامات", "Maqamat"],
+  hadith_book: ["كتاب الحديث", "Hadith book"],
+  syncedlyrics: ["الكلمات المتزامنة", "Synced lyrics"],
+  lyrics_synced: ["الكلمات المتزامنة", "Synced lyrics"],
+};
+
+export function tagLabel(key: string, locale: string): string {
+  let k = String(key || "").trim().toLowerCase();
+  // Strip MP4 free-form namespace prefixes down to the useful leaf name.
+  if (k.includes(":")) {
+    const idx = k.lastIndexOf(":");
+    const leaf = k.slice(idx + 1).trim();
+    if (leaf) k = leaf;
+  }
+  const hit = TAG_LABELS[k] || TAG_LABELS[k.replace(/^©/, "©")] || TAG_LABELS[k.replace(/_/g, " ")];
+  if (hit) return locale === "ar" ? hit[0] : hit[1];
+  // Friendly fallback for free-form iTunes/WMP tags.
+  const cleaned = k.replace(/[©_]/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned ? cleaned.replace(/\b\w/g, (c) => c.toUpperCase()) : String(key || "—");
+}

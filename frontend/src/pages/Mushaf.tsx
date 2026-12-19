@@ -69,6 +69,22 @@ function data0Url(edition: string, page: number, kind: "svg" | "json") {
   return `${base}/${edition}/${String(page).padStart(3, "0")}.${kind}`;
 }
 
+// quran.ws SVG pages >= 3 encode ayah polygons as SVG path data (M/L/Z, with
+// multiple sub-paths per ayah); pages 1–2 use a plain "x,y x,y" point list.
+// Normalise both shapes to path data for the transparent overlay <path>.
+function polygonPathData(raw: unknown): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/[a-zA-Z]/.test(s)) return s;
+  const nums = s.match(/-?\d+(?:\.\d+)?/g) || [];
+  if (nums.length < 6) return "";
+  let d = "";
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    d += `${i === 0 ? "M" : "L"} ${nums[i]} ${nums[i + 1]} `;
+  }
+  return `${d}Z`;
+}
+
 // ---------------------------------------------------------------------------
 // Single mushaf page (vector artwork + clickable ayah polygons)
 // ---------------------------------------------------------------------------
@@ -117,20 +133,18 @@ function MushafPageView({
             const isSel = !!selected && selected.surah === Number(p.surahNumber) && selected.ayah === Number(p.ayahNumber);
             const sName = surahNames[Number(p.surahNumber)] || (bundle.data.surahs_on_page || []).find((s: any) => Number(s.number) === Number(p.surahNumber))?.name_ar || "";
             return (
-              <polygon
+              <path
                 key={`${p.surahNumber}-${p.ayahNumber}-${i}`}
-                points={p.polygon}
+                d={polygonPathData(p.polygon)}
                 className={cn("ayah-hotspot", isSel && "is-selected")}
+                fillRule="evenodd"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectAyah(Number(p.surahNumber), Number(p.ayahNumber));
                 }}
-                onTouchEnd={(e) => {
-                  // Touch taps are handled by click in modern mobile browsers; keep explicit for older WebKit.
-                }}
               >
                 <title>{sName ? `${l("سورة", "Surah")} ${sName} • ${l("الآية", "Ayah")} ${num(Number(p.ayahNumber), locale)}` : l("آية", "Ayah")}</title>
-              </polygon>
+              </path>
             );
           })}
         </svg>

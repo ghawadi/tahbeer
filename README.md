@@ -35,7 +35,7 @@ Role-based access: `REGISTERED` (listener), `REVIEWER`, `ADMIN`.
 - Dashboard, job queue with status/retry visibility.
 - Upload review queue with audio stream, waveform, artwork, analysis snapshot and structured approve/reject with reason.
 - Tracks management: edit metadata, artwork (upload or remote fetch with SSRF protection), publish/unpublish, retag, regenerate lyrics, permanent delete, bulk actions.
-- Lyrics workflow: queue, draft editor, generate-from-audio (Vosk + corpus/breath alignment), approve, unpublish.
+- Lyrics workflow: queue, draft editor, generate-from-audio (local faster-whisper ASR + exact-text word-timestamp alignment to Quran/hadith/adhan units), approve, unpublish.
 - Direct add and batch add (up to 50 files per request) with full metadata.
 - Corrections review with evidence, feedback responses.
 - Taxonomy: genres (hierarchical), maqamat, riwayat, location categories, places, performers (with photos).
@@ -49,7 +49,7 @@ Role-based access: `REGISTERED` (listener), `REVIEWER`, `ADMIN`.
 - **Triple embedding**: container tags + private provenance envelope (ID3 `PRIV` / FLAC `APPLICATION` / MP4 `uuid` box / OGG comment / WAV chunk) + trailing provenance record (`TBPR1` footer), so stripped tags can still be detected.
 - **Content fingerprint**: SHA-256 of decoded PCM (16 kHz mono signed 16-bit LE). **Acoustic fingerprint**: Chromaprint `fpcalc` when available, spectral fallback otherwise.
 - Immutable `provenance_registry` of every signed master version; per-user signed download copies cached by private-tag state.
-- **Generated cover art**: tracks without uploaded artwork get an info-rich default cover (type, title, performer, place) before signing, embedded in the master like any other artwork.
+- **Generated cover art**: tracks without uploaded artwork get an info-rich 800×800 JPEG cover (type, title, performer, place, explicit Arabic shaping) before signing, embedded in the master like any other artwork; artwork URLs are versioned and long-cached.
 - Verdicts: `authentic`, `tampered` (with reason: `altered_embedded_field`, `stripped_provenance`, `invalid_signature`, `unknown_key`, …), `not_tahbeer`.
 - New masters use the `TAHBEER-EMBEDDED-PAYLOAD-V1` payload header; masters signed before the 2026-12 terminology update remain verifiable through a legacy-header fallback.
 
@@ -66,14 +66,14 @@ See [DESIGN.md](DESIGN.md#provenance-tagging--verification) for the byte-level s
 | Media | FFmpeg / FFprobe — probing, normalization, HLS, waveforms | Free / OSS |
 | Tagging | mutagen, hand-written container parsers | Free / OSS |
 | Crypto | `cryptography` Ed25519, Argon2id, HMAC-SHA256 | Free / OSS |
-| Speech recognition | Vosk small Arabic model (local, offline) | Free / Apache-2.0 |
+| Speech recognition | faster-whisper (CTranslate2) local, offline: Tarteel fine-tuned Quran Whisper-base + OpenAI Whisper-base multilingual | Free / Apache-2.0 & MIT |
 | Acoustic fingerprint | Chromaprint `fpcalc` with spectral fallback | Free / LGPL-2.1 |
 | Frontend | React 19, Vite 6, TypeScript, Tailwind CSS 3 | Free / OSS |
 | Motion & icons | Framer Motion, lucide-react | Free / OSS |
 | Audio playback | hls.js + native `<audio>` | Free / OSS |
 | Maps | Leaflet + OpenStreetMap tiles + markercluster | Free |
 | Charts | Recharts | Free / OSS |
-| Fonts | IBM Plex Sans Arabic, Inter (UI via Fontsource), Amiri / Amiri Quran; bundled IBM Plex Sans Arabic TTFs for generated cover art | Free / OFL |
+| Fonts | Noto Kufi Arabic & Plus Jakarta Sans (headings), IBM Plex Sans Arabic & Inter (UI body), Amiri (long-form), KFGQPC Uthmanic Script HAFS (Quran text), bundled IBM Plex Sans Arabic TTFs (cover art) | Free / OFL (KFGQPC: free use/redistribution) |
 | Mushaf pages | quran.ws SVG pages (CDN, optional) | Free |
 | Optional email/SMS/Google | Any free SMTP tier, generic SMS webhook/email gateway, Google OAuth | Free tiers |
 
@@ -95,11 +95,11 @@ docker run -d --name tahbeer \
 
 Open <http://localhost:8000/ar> (or `/en`). In `development` mode the app is `noindex`, and auth links (verification / password reset) are returned to the UI because no SMTP server is configured by default.
 
-The image includes FFmpeg, optional Chromaprint tools, and the offline Vosk Arabic model at `/opt/vosk/model`. The first start seeds reference data (Quran, hadith, taxonomy, demo accounts) and, unless disabled, an 18-track demo catalog whose masters are processed asynchronously by the worker — wait until tracks appear as READY (usually under a minute on a modest server; the first `/api/ready` after start is a good check).
+The image includes FFmpeg, optional Chromaprint tools, and the offline faster-whisper models at `/opt/whisper/quran` (Tarteel Quran-tuned) and `/opt/whisper/general` (multilingual Whisper-base). The first start seeds reference data (Quran, hadith, taxonomy, demo accounts) and, unless disabled, an 18-track demo catalog whose masters are processed asynchronously by the worker — wait until tracks appear as READY (usually under a minute on a modest server; the first `/api/ready` after start is a good check).
 
 ### Local development
 
-Prerequisites: Python 3.12+ (tested on 3.14), Node.js 20+, FFmpeg/FFprobe, optional `fpcalc` and a Vosk Arabic model.
+Prerequisites: Python 3.12+ (tested on 3.14), Node.js 20+, FFmpeg/FFprobe, optional `fpcalc` and optional faster-whisper model directories for local transcription (`TAHBEER_WHISPER_QURAN_MODEL`, `TAHBEER_WHISPER_GENERAL_MODEL`).
 
 ```powershell
 # Backend
@@ -138,7 +138,7 @@ The seed data covers:
 - **20 riwayat** (all ten readings with both transmitters each), **8 maqamat**, **17 genres** (hierarchical: recitations, studio, taraweeh, tahajjud, events, adhan, nasheeds, hidaa, duaa, hadith, …), **11 performers**, places across Saudi Arabia/Egypt/Yemen and location categories.
 - **4 hadith entries** from Al-Nawawi's Forty in a browsable corpus (book → chapter → number).
 - **Curated sections** including "Editors' Picks" and seasonal "نفحات رجب / Rajab Reflections" (seasonal titles follow the «نفحات {month} / {month} Reflections» pattern).
-- **18 demo tracks** covering every audio type: 8 real Quran recitations (everyayah.com), 1 adhan (islamcan.com) and 9 Arabic TTS demo clips (nasheed, hidaa, duaa, hadith). Each is processed end-to-end: analyzed, mastered, HLS-packaged, waveforms generated, tagged and signed, with generated info-rich cover art (type, title, performer, place) and seeded approved lyrics (Quran ayah timings, hadith alignment, adhan phrases, planned lines).
+- **18 demo tracks** covering every audio type: 8 real Quran recitations (everyayah.com), 1 adhan (islamcan.com) and 9 Arabic TTS demo clips (nasheed, hidaa, duaa, hadith). Each is processed end-to-end: analyzed, mastered, HLS-packaged, waveforms generated, tagged and signed, with generated info-rich JPEG cover art (type, title, performer, place) and seeded approved lyrics (Quran ayah timings, hadith alignment, adhan phrases, planned lines).
 - Demo playlists, favorites, ratings and comments are created on demand by the seed logic; smoke-test fixtures are **not** part of the seed.
 
 Set `TAHBEER_SEED_DEMO=0` before first boot to skip the demo catalog (reference data and accounts are still created).
@@ -166,7 +166,9 @@ All configuration is environment variables. See [.env.example](.env.example) for
 | `TAHBEER_ADMIN_EMAIL` / `TAHBEER_ADMIN_PASSWORD` | `admin@tahbeer.local` / `TahbeerAdmin!2026` | First-boot administrator |
 | `TAHBEER_SEED_DEMO` | `1` | Seed the 18-track demo catalog |
 | `TAHBEER_FFMPEG` / `TAHBEER_FFPROBE` / `TAHBEER_FPCALC` | `ffmpeg` / `ffprobe` / `fpcalc` | Media tool binaries |
-| `TAHBEER_VOSK_MODEL` | empty | Directory of an extracted Vosk model (Docker: `/opt/vosk/model`) |
+| `TAHBEER_WHISPER_QURAN_MODEL` | empty | Directory of the Tarteel Quran faster-whisper model (Docker: `/opt/whisper/quran`) |
+| `TAHBEER_WHISPER_GENERAL_MODEL` | empty | Directory of the multilingual Whisper-base model (Docker: `/opt/whisper/general`) |
+| `TAHBEER_WHISPER_THREADS` / `TAHBEER_WHISPER_BEAM` | `4` / `5` | CPU threads and beam width for local transcription |
 | `TAHBEER_MUSHAF_CDN` | `https://cdn.quran.ws/svg/pages/v1.1.1` | Base URL for Mushaf page SVGs |
 | `TAHBEER_EXPOSE_AUTH_LINKS` | `0` | Dev/demo only: return verification/reset links in API responses when no SMTP is configured; never takes effect when `TAHBEER_SMTP_HOST` is set |
 | `TAHBEER_SIGNING_KEY_PEM` | auto-generated in `<data>/keys/signing_key.pem` | Ed25519 private key PEM (PKCS#8). Back it up — it defines your `key_id` and verifies all masters |
@@ -248,7 +250,7 @@ $env:SMOKE_BASE="http://127.0.0.1:8000"
 .\.venv\Scripts\python tools\smoke_test.py
 ```
 
-- `tools/fetch_seed_assets.py` regenerates the seed audio and Quran fixtures. Generated cover art is produced at runtime by `backend/app/artwork.py` (with IBM Plex Sans Arabic TTFs under `backend/app/assets/fonts/`), and the brand SVG/icon assets live in `frontend/public/`.
+- `tools/fetch_seed_assets.py` generates the seed audio manifest and downloads the Quran JSON. Generated cover art is produced at runtime by `backend/app/artwork.py` (Pillow BASIC layout + Arabic reshaping, bundled IBM Plex Sans Arabic TTFs under `backend/app/assets/fonts/`), the KFGQPC Quran font lives under `frontend/public/fonts/`, and the brand SVG/icon assets live in `frontend/public/`.
 
 ---
 
@@ -257,7 +259,7 @@ $env:SMOKE_BASE="http://127.0.0.1:8000"
 The included [Dockerfile](Dockerfile) is multi-stage:
 
 1. `node:22-bookworm-slim` installs the frontend lockfile and runs `vite build`.
-2. `python:3.12-slim-bookworm` installs FFmpeg (+ Chromaprint when packaged), downloads the free Vosk Arabic model, installs `backend/requirements.txt`, copies the backend, seed assets and built frontend, creates `/data`, and runs as non-root user `tahbeer` with `uvicorn` on port 8000 (`--workers 1`, required because the job worker is in-process).
+2. `python:3.12-slim-bookworm` installs FFmpeg (+ Chromaprint when packaged), `libgomp1` and the faster-whisper requirement, downloads the pinned Tarteel Quran + OpenAI Whisper-base CTranslate2 models into `/opt/whisper`, copies the backend, seed assets and built frontend, creates `/data`, and runs as non-root user `tahbeer` with `uvicorn` on port 8000 (`--workers 1`, required because the job worker is in-process).
 3. Healthcheck: `GET /api/health`; readiness (DB writable, storage writable, FFmpeg/FFprobe, worker heartbeat, signing key): `GET /api/ready`.
 
 Production checklist (also used by the Coolify deployment at **https://tahbeer.ghawadi.com**):
@@ -292,7 +294,7 @@ Indexing behavior: in production, public routes are indexable with a generated `
 - **Demo adhan clip**: [islamcan.com](https://www.islamcan.com) free audio.
 - **Synthetic demo clips** (nasheed/hidaa/duaa/hadith): generated locally with free Arabic neural text-to-speech and are not real recitations; they exist so every workflow can be demonstrated. Replace with real, licensed recordings for production content.
 - **Quran text**: Tanzil Uthmani text packaged in `seed_assets/quran-uthmani.json`; **Mushaf page SVGs**: quran.ws CDN.
-- **Fonts**: IBM Plex Sans Arabic, Inter, Amiri / Amiri Quran (SIL OFL / Google Fonts, bundled via `@fontsource`); IBM Plex Sans Arabic TTFs used for generated cover art are bundled under `backend/app/assets/fonts/` with their OFL licence.
+- **Fonts**: IBM Plex Sans Arabic, Inter, Noto Kufi Arabic, Plus Jakarta Sans, Amiri (SIL OFL / Google Fonts, bundled via `@fontsource` for the UI); IBM Plex Sans Arabic TTFs used for generated cover art are bundled under `backend/app/assets/fonts/` with their OFL licence; KFGQPC HAFS Uthmanic Script (`frontend/public/fonts/kfgqpc-uthmanic-hafs.woff`, unmodified, with attribution in `frontend/public/fonts/README.txt`) is used for Quranic text.
 - **Map tiles**: OpenStreetMap contributors (ODbL); attribution is shown on the map.
-- **Vosk Arabic model**: Apache-2.0 (downloaded in the Docker build).
+- **Speech recognition models**: `tarteel-ai/whisper-base-ar-quran` (Apache-2.0; CTranslate2 conversion by `hkhan0327`) and `Systran/faster-whisper-base` (OpenAI Whisper-base, MIT), downloaded at the pinned revisions in the Docker build.
 - **FFmpeg, Chromaprint, Leaflet, hls.js, React, FastAPI, etc.**: their respective open-source licences.

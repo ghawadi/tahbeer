@@ -110,10 +110,6 @@ export function UploadPage() {
     const roots = genres.filter((g: any) => !g.parent_id);
     return roots.map((r: any) => ({ root: r, items: genres.filter((g: any) => g.id !== r.id && (g.path_ar || "").startsWith((r.path_ar || r.name_ar) + " /")) }));
   }, [genres]);
-  const leafGenres = useMemo(
-    () => genres.filter((g: any) => !genres.some((x: any) => x.parent_id === g.id)),
-    [genres]
-  );
   const selectedGenre = genres.find((g: any) => g.id === genreId);
   const rootId = selectedGenre ? (genreGroups.find((gr: any) => gr.root.id === selectedGenre.id)?.root.id || genreGroups.find((gr: any) => gr.items.some((x: any) => x.id === selectedGenre.id))?.root.id) : null;
   const isLyricistType = rootId === "nasheeds" || rootId === "hidaa";
@@ -228,7 +224,7 @@ export function UploadPage() {
               <Field label={l("نوع التسجيل", "Recording type")} required>
                 <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
                   <option value="">{l("اختر النوع…", "Choose a type…")}</option>
-                  {leafGenres.map((g: any) => (
+                  {genres.map((g: any) => (
                     <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>
                   ))}
                 </select>

@@ -344,61 +344,92 @@ export function PlaceInput({
   const { locale, l } = useI18n();
   const [open, setOpen] = useState(false);
   const labelOf = (p: PlaceOption) => (locale === "ar" ? p.display_ar || p.name_ar : p.display_en || p.name_ar);
-  const matchedExact = options.some((p) => labelOf(p).trim().toLowerCase() === value.trim().toLowerCase() || p.name_ar.trim().toLowerCase() === value.trim().toLowerCase());
+  const trimmed = value.trim();
+  const matchedExact = options.some((p) => labelOf(p).trim().toLowerCase() === trimmed.toLowerCase() || p.name_ar.trim().toLowerCase() === trimmed.toLowerCase());
   const suggestions = useMemo(() => {
-    const q = value.trim().toLowerCase();
+    const q = trimmed.toLowerCase();
     return options
       .filter((p) => !q || `${p.name_ar} ${p.display_ar || ""} ${p.display_en || ""} ${p.city_ar || ""} ${p.city_en || ""}`.toLowerCase().includes(q))
       .slice(0, q ? 8 : 6);
-  }, [options, value]);
+  }, [options, trimmed]);
+  const showAdd = !!trimmed && !matchedExact;
+  const showList = open && !disabled && !matchedExact && (suggestions.length > 0 || showAdd);
   return (
-    <div className="relative">
-      <MapPin size={15} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-gold" />
-      <input
-        className="input pe-9 ps-9"
-        value={value}
-        disabled={disabled}
-        onChange={(e) => { onChange(e.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
-        placeholder={placeholder || l("اكتب اسم مكان التسجيل أو اختر من القائمة…", "Type the recording place or choose from the list…")}
-        aria-label={l("مكان التسجيل", "Recording place")}
-      />
-      {value && !disabled && (
-        <button
-          type="button"
-          onClick={() => { onChange(""); setOpen(false); }}
-          className="absolute end-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-surface2 hover:text-ink"
-          aria-label={l("مسح المكان", "Clear place")}
-          title={l("مسح", "Clear")}
-        >
-          <X size={13} />
-        </button>
-      )}
-      <SuggestionList open={open && !disabled && suggestions.length > 0 && !matchedExact}>
-        {suggestions.map((p) => (
+    <div>
+      <div className="relative">
+        <MapPin size={15} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-gold" />
+        <input
+          className="input pe-9 ps-9"
+          value={value}
+          disabled={disabled}
+          onChange={(e) => { onChange(e.target.value); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              setOpen(false);
+              (e.currentTarget as HTMLInputElement).blur();
+            } else if (e.key === "Escape") {
+              setOpen(false);
+            }
+          }}
+          placeholder={placeholder || l("اكتب اسم مكان التسجيل أو اختر من القائمة…", "Type the recording place or choose from the list…")}
+          aria-label={l("مكان التسجيل", "Recording place")}
+        />
+        {value && !disabled && (
           <button
-            key={p.id || p.name_ar}
             type="button"
-            className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-start text-xs transition hover:bg-surface2"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => { onChange(labelOf(p)); setOpen(false); }}
+            onClick={() => { onChange(""); setOpen(false); }}
+            className="absolute end-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-surface2 hover:text-ink"
+            aria-label={l("مسح المكان", "Clear place")}
+            title={l("مسح", "Clear")}
           >
-            <span className="min-w-0">
-              <span className="block truncate font-semibold">{labelOf(p)}</span>
-              {(p.city_ar || p.city_en) && (
-                <span className="block truncate text-[10px] text-muted">{locale === "ar" ? p.city_ar : p.city_en || p.city_ar}</span>
-              )}
-            </span>
-            <Check size={13} className="shrink-0 text-muted" />
+            <X size={13} />
           </button>
-        ))}
-      </SuggestionList>
+        )}
+        <SuggestionList open={showList}>
+          {showAdd && (
+            <button
+              type="button"
+              className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-start text-xs text-brand transition hover:bg-surface2"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { onChange(trimmed); setOpen(false); }}
+            >
+              <Plus size={14} className="mt-0.5 shrink-0" />
+              <span>
+                <span className="font-bold">{l("إضافة مكان جديد: ", "Add new place: ")}</span>
+                <span className="font-semibold">{trimmed}</span>
+                <span className="mt-0.5 block text-[10px] font-normal text-muted">
+                  {l("سيُضاف دون إحداثيات حتى يكتمل من لوحة الفريق.", "Added without coordinates until completed by staff.")}
+                </span>
+              </span>
+            </button>
+          )}
+          {suggestions.map((p) => (
+            <button
+              key={p.id || p.name_ar}
+              type="button"
+              className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-start text-xs transition hover:bg-surface2"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { onChange(labelOf(p)); setOpen(false); }}
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-semibold">{labelOf(p)}</span>
+                {(p.city_ar || p.city_en) && (
+                  <span className="block truncate text-[10px] text-muted">{locale === "ar" ? p.city_ar : p.city_en || p.city_ar}</span>
+                )}
+              </span>
+              <Check size={13} className="shrink-0 text-muted" />
+            </button>
+          ))}
+        </SuggestionList>
+      </div>
       {!disabled && (
         <p className="mt-1.5 text-[11px] leading-5 text-muted">
           {matchedExact
             ? l("مكان موجود في القائمة — يمكنك تعديل النص لكتابة مكان جديد.", "Existing place selected — edit the text to enter a new place.")
-            : l("اختر مكاناً من القائمة أو اكتب اسماً جديداً؛ سيُضاف المكان الجديد دون إحداثيات حتى يكتمل من لوحة الفريق.", "Pick a place or type a new name; new places are added without coordinates until completed by staff.")}
+            : l("اختر مكاناً من القائمة أو اكتب اسماً جديداً ثم اضغط Enter أو «إضافة مكان جديد»؛ سيُضاف المكان الجديد دون إحداثيات حتى يكتمل من لوحة الفريق.", "Pick a place from the list or type a new name then press Enter or “Add new place”; new places are added without coordinates until completed by staff.")}
         </p>
       )}
     </div>

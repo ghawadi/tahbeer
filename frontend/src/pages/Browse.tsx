@@ -166,7 +166,7 @@ function BulkEditModal({ open, onClose, selectedIds, onDone }: { open: boolean; 
             <select className="input" value={genre} onChange={(e) => setGenre(e.target.value)}>
               <option value="">{l("بدون تغيير", "No change")}</option>
               {(options?.genres || []).map((g: any) => (
-                <option key={g.id} value={g.id}>{g.path_ar || g.name_ar}</option>
+                <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>
               ))}
             </select>
           </Field>

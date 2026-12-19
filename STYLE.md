@@ -17,7 +17,7 @@ For architecture and data rules see [DESIGN.md](DESIGN.md); for setup see [READM
   - **Warm parchment** (`bg`, `surface`) — aged paper in light mode; deep pine-teal night in dark mode.
   - **Muted gold** (`gold`) — illumination, borders, active lyric, star ratings, small ornaments.
   - **Geometric star & arch patterns** — low-opacity SVG backgrounds (`.pattern-stars`, `.pattern-arch`, `divider-gold`) used sparingly on hero and section headers; never behind dense text.
-  - **Artwork tiles** — square cover art with jewel-tone gradients (emerald, teal, indigo, amber, rose, sand, midnight, slate) and subtle geometric stars echoing Islamic manuscript tiles; default covers are generated server-side as 800×800 PNGs carrying minimal track info (type, title, performer, place), and uploaded artwork is validated and normalized. Consistent radii are applied in UI.
+  - **Artwork tiles** — square cover art with jewel-tone gradients (emerald, teal, indigo, amber, rose, sand, midnight, slate) and subtle geometric stars echoing Islamic manuscript tiles; default covers are generated server-side as optimized 800×800 JPEGs carrying minimal track info (type, title, performer, place) with explicit Arabic shaping, and uploaded artwork is validated and normalized. Consistent radii are applied in UI.
 - **Do**: generous whitespace, calm surfaces, one accent per action, readable line lengths, soft elevation.
 - **Don't**: neon gradients, glassmorphism overuse, decorative Arabic calligraphy used as texture, mixed Latin/Arabic display type in the same line unless unavoidable (e.g. "Tahbeer" wordmark lock-up in the header).
 
@@ -56,14 +56,14 @@ Mushaf pages deliberately keep their own light parchment surface (`#fbf3df`) in 
 
 ## 3. Typography
 
-Fonts are **self-hosted via Fontsource** (no external font CDN, CSP-friendly):
+Fonts are **self-hosted** (Fontsource for UI families + bundled KFGQPC WOFF for Quran text; no external font CDN, CSP-friendly):
 
 | Role | Font | Weights | Notes |
 |---|---|---|---|
-| Display / headings | **IBM Plex Sans Arabic** (Arabic) + **Inter** (English) | 600–700 | `font-display` and all `h1–h3`; Arabic headings use IBM Plex Sans Arabic, English headings switch to Inter via `html[lang="en"]` |
+| Display / headings | **Noto Kufi Arabic** (Arabic) + **Plus Jakarta Sans** (English) | 500–700 / 600–700 | `font-display` and all `h1–h3`; deliberately distinct from body text. English headings switch to Plus Jakarta Sans via `html[lang="en"]` |
 | UI body (Arabic) | **IBM Plex Sans Arabic** | 300–700 | `font-sans` default; designed for Arabic UI legibility |
 | UI body (English) | **Inter** | 400–700 | `font-latin` / applied to `html[lang="en"] body`; Latin numerals and English copy |
-| Quranic text / ayahs | **Amiri Quran** | 400 | `.font-quran` for Uthmani ayah text, with tashkeel |
+| Quranic text / ayahs | **KFGQPC Uthmanic Script HAFS** | 400 | `.font-quran` for Uthmani ayah text, with tashkeel; King Fahd Complex Hafs font bundled at `frontend/public/fonts/kfgqpc-uthmanic-hafs.woff` |
 | Long-form reading (hadith, quotes) | **Amiri** | 400, 700 | `.font-amiri` for classical Arabic passages; fallback for Quran text |
 
 Type usage:
@@ -154,17 +154,17 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 ### 6.6 Forms & modals
 - `.input` (rounded-2xl, `bg-bg/60`, 1px line, focus ring `brand/20` + brand border), `.label` above, optional hint below in muted text, error text in `danger` with icon. Textareas auto-grow where reasonable. Selects use native styling with custom chevron respecting direction. Checkboxes/toggles use brand accent; radio groups use segmented cards for 2–3 options. Binary switches use `role="switch"` with an LTR-isolated track (`dir="ltr"`) so the knob geometry is consistent in RTL.
 - Forms always show a clear primary submit (loading state, disabled while submitting) and a secondary cancel/back.
-- **Shared metadata inputs** (`components/inputs.tsx`): `PerformersInput` and `PlaceInput` are chip/combobox fields accepting free-text values in addition to existing catalog suggestions (resolved find-or-create on save); `RecordingDateInput` collects a friendly year with optional month/day and precision; `TagsInput` creates chips from Enter/comma input. Composite controls use `<Field group>` rather than nesting interactive elements inside `<label>`.
+- **Shared metadata inputs** (`components/inputs.tsx`): `PerformersInput` and `PlaceInput` are chip/combobox fields accepting free-text values in addition to existing catalog suggestions (resolved find-or-create on save); `PlaceInput` shows an explicit «إضافة مكان جديد» action for free-text entries and handles Enter without submitting the form; `RecordingDateInput` collects a friendly year with optional month/day and precision; `TagsInput` creates chips from Enter/comma input. All genre selects in upload/staff metadata forms are flat single-level lists including base and child types. Composite controls use `<Field group>` rather than nesting interactive elements inside `<label>`.
 - **Modals**: overlay `bg-black/50` + backdrop blur, centered `.panel` with max-height and internal scroll, title + close button, Escape closes, focus trapped, body scroll locked. Destructive confirmations use a red button and restate the exact item name and consequence; for permanent track deletion the action requires explicit confirmation. The correction request modal offers only title, audio type, performer, recording place and recording date, with free-text performers/place and the friendly date input.
 - **Toasts**: top/start or bottom-center stack above the player, semantic icon + color (success/danger/info), readable in both locales, auto-dismiss with pause on hover, never sole feedback for destructive/approval actions (state updates remain visible on screen).
 - **Tables** (staff): `.table-base` — sticky header on scroll where useful, muted uppercase/small headers start-aligned, row hover `surface2/60`, numeric columns aligned consistently, actions as icon buttons with tooltips; row click never conflicts with inner buttons. Pagination or "load more" with counts. Bulk-selection bars appear pinned above the table when items are selected.
 
 ### 6.7 Domain-specific
 - **Verification result card**: large verdict banner color-coded (success/danger/muted) with icon, bilingual reason, then structured sections: embedded metadata (bidi-safe), envelope/signature details with `key_id` and truncated signature, computed fingerprints (content + acoustic) with copy buttons, registry match (track link, version), public key fingerprint. Technical strings are `dir="ltr"` monospace chips.
-- **Mushaf page**: framed parchment sheet (`.mushaf-frame`) with gold hairline, hover ayah highlight (`.ayah-hotspot`), selected ayah (brand fill/stroke), ayahs with recitations (`.ayah-reciters`). Page-turn animation classes `.mushaf-turning-next` / `-prev` with RTL-aware transform origins; side panel shows page surahs, selected ayah text in Amiri Quran, and recitations with "play from ayah" buttons. Swipe and arrow-key navigation respects RTL.
+- **Mushaf page**: framed parchment sheet (`.mushaf-frame`) with gold hairline, hover ayah highlight (`.ayah-hotspot`), selected ayah (brand fill/stroke), ayahs with recitations (`.ayah-reciters`). Page-turn animation classes `.mushaf-turning-next` / `-prev` with RTL-aware transform origins; side panel shows page surahs, selected ayah text in KFGQPC Hafs, and recitations with "play from ayah" buttons. Ayah hotspots support both legacy point-list polygons (pages 1–2) and path-based polygons (pages 3–604). Swipe and arrow-key navigation respects RTL.
 - **Timeline**: horizontal or vertical era rail with grouped cards, zoom controls, date badges (dual calendar), track mini-cards.
 - **Map**: rounded-2xl bordered container, Leaflet controls themed via CSS, custom teardrop markers, cluster circles in brand, popup cards with track/place summary and link.
-- **Staff review screen**: split view — audio player + waveform + snapshot/metadata on one side, editable form (free-text performers/place, friendly date, tags) and approve/reject decision (reason required for reject) on the other; sticky action bar. Approving an upload returns directly to the Tracks list; the staff lyrics editor highlights the active section during playback and auto-scrolls the list as playback advances.
+- **Staff review screen**: split view — audio player + waveform + snapshot/metadata on one side, editable form (free-text performers/place, friendly date, tags) and approve/reject decision (reason required for reject) on the other; sticky action bar. Approving an upload returns directly to the Tracks list; the staff upload review shows friendly tag names plus mapped track metadata by audio type, transcript (Whisper), pitch-based maqam suggestions and Quran passage suggestions; the staff lyrics editor highlights the active section during playback and auto-scrolls the list as playback advances.
 - **Analytics**: Recharts line/bar/pie cards in `.panel`s, consistent token colors (brand, gold, success, danger, muted series), legends localized, CSV export button; responsive grid.
 
 ---
@@ -182,8 +182,8 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 ## 8. Iconography & imagery
 
 - **Icons**: `lucide-react` outline style, stroke ~1.75–2, sizes 16/18/20/24. Directional icons (arrow-left/right, chevrons, skip) mirror in RTL via logical handling; non-directional icons (play, heart, download, shield, wave, map-pin, moon/sun) never mirror. Decorative icons are `aria-hidden`; icon-only controls carry `aria-label` + `title` in the active locale.
-- **Artwork**: square, maximum clarity at 400×400 and 96×96; when no artwork is uploaded, the pipeline generates an 800×800 cover before signing, featuring the type, title, performer and place on a jewel-tone geometric tile (Pillow + Arabic shaping with bundled IBM Plex Sans Arabic TTFs). Uploaded artwork is validated, resized/compressed and served as normalized PNG/JPEG. Always use `object-cover` with reserved aspect ratio to avoid layout shift, `loading="lazy"` below the fold, and a tinted initial/ornament fallback when missing.
-- **Brand mark**: colored mihrab/sound-wave mark in brand teal, gold and soft gold, rendered by the theme-aware `Logo` component in the public header/footer, auth shell and staff console. Standalone `logo.svg`, `logo-light.svg`, `logo-mono.svg` and `favicon.svg` plus PWA icons (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) live in `frontend/public/`.
+- **Artwork**: square, maximum clarity at 400×400 and 96×96; when no artwork is uploaded, the pipeline generates an optimized 800×800 JPEG cover before signing, featuring the type, title, performer and place on a jewel-tone geometric tile (Pillow BASIC layout + explicit Arabic reshaping with bundled IBM Plex Sans Arabic TTFs, preventing reversed text on Raqm-enabled servers). Uploaded artwork is validated, resized/compressed and served as normalized PNG/JPEG; versioned cover URLs use long-lived immutable caching. Always use `object-cover` with reserved aspect ratio to avoid layout shift, `loading="lazy"` below the fold, and a tinted initial/ornament fallback when missing.
+- **Brand mark**: complete cloud/mihrab sound-wave mark in brand teal, gold and soft gold, rendered by the theme-aware `Logo` component with a tight `95 234 1064.4 814.6` viewBox (no clipped edges) in the public header/footer, auth shell and staff console. Standalone `logo.svg`, `logo-light.svg`, `logo-mono.svg` and `favicon.svg` plus regenerated PWA icons (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) live in `frontend/public/`.
 - **Patterns**: only as low-contrast ornament (≤16–22% opacity) at the edges/hero; keep text zones clean.
 
 ---
@@ -230,7 +230,8 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 | لوحة التحكم | Dashboard / Staff console | Staff area |
 | القُرّاء / فريق التحرير | Curation team / editors | People who review submissions and edit metadata |
 
-- **Public taxonomy**: only the leaf (most specific) genre is shown publicly (e.g., «تراويح»); full hierarchy paths appear only in the staff taxonomy page.
+- **Public taxonomy**: only the leaf (most specific) genre is shown publicly (e.g., «تراويح»); full hierarchy paths appear only in the staff taxonomy page. Metadata-form type selectors instead list every genre flat in one level, including base types.
+- **Reference & chip display**: Quran refs render via `QuranRefs` as localized chips (e.g. «سورة النمل • الآيات ٧٦–٩٣» or «سورة الإخلاص • كاملة»), never raw `name:from-to` strings anywhere in the UI. Maqam chips show the bare maqam name without a «مقام» prefix. Track pages show the recording place under the performer line.
 - **Counts & plurals**: use the Arabic count helpers in `lib/format.ts` (`arCount` / `countPhrase`) so agreement is correct (e.g., «٥ مقاطع», «٣ تسجيلات»); never hardcode singular-only count strings. Surahs are always named (e.g., «سورة الإخلاص»), never referenced by number alone. Use «البيانات المضمّنة» / «embedded metadata» for metadata wording in visible copy.
 - **Buttons** are verb-first and concrete: "شغّل الكل" / "Play all", "احفظ التغييرات" / "Save changes", "اعتمد التسجيل" / "Approve upload", "أعد التوليد" / "Regenerate". Destructive verbs are explicit: "احذف نهائياً" / "Delete permanently".
 - **Errors**: say what happened, why (if known), and the next action; never expose stack traces or raw English server messages in Arabic UI — map API codes to bilingual copy where possible and show a retry path.

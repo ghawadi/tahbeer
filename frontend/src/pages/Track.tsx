@@ -38,6 +38,7 @@ import { Badge, Button, Cover, EmptyState, Field, InfoRow, Modal, PageLoader, Sp
 import { AddToPlaylistModal, DownloadButton, FavoriteButton, RateButton, ShareButton, Stars, useLivePlayCount } from "../components/tracks";
 import { PerformersInput, PlaceInput, RecordingDateInput } from "../components/inputs";
 import { LyricsPanel } from "../components/Player";
+import { QuranRefs, formatHadithRefsText } from "../components/QuranRefs";
 
 const PRECISION_LABEL: Record<string, [string, string]> = {
   year: ["السنة فقط", "Year only"],
@@ -155,7 +156,6 @@ function CorrectionModal({ open, onClose, track }: { open: boolean; onClose: () 
   };
 
   const genres = options?.genres || [];
-  const leafGenres = genres.filter((g: any) => !genres.some((x: any) => x.parent_id === g.id));
   const performers = options?.performers || [];
   const places = options?.places || [];
 
@@ -182,7 +182,7 @@ function CorrectionModal({ open, onClose, track }: { open: boolean; onClose: () 
         </FieldToggle>
         <FieldToggle checked={!!fields.genre} onChange={toggle("genre")} label={l("نوع التسجيل", "Recording type")}>
           <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
-            {leafGenres.map((g: any) => (
+            {genres.map((g: any) => (
               <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>
             ))}
           </select>
@@ -485,15 +485,35 @@ export default function TrackPage() {
                 <span className="text-muted">{l("مؤدٍ غير معروف", "Unknown performer")}</span>
               )}
             </div>
-            <p className="mt-4 text-sm leading-8 text-muted">
-              {track.subtitle_ref ? (
-                <>
-                  <span className="font-semibold text-ink/85">{subLabel}:</span> <span className="font-quran text-[22px] leading-[2] text-ink">{track.subtitle_ref}</span>
-                </>
+            <div className="mt-1.5 flex items-center gap-1.5 text-sm text-muted">
+              <MapPin size={15} className="shrink-0 text-gold" />
+              {track.place ? (
+                <span>{locale === "ar" ? track.place.display_ar || track.place.name_ar : track.place.display_en || track.place.name_ar}</span>
+              ) : (
+                <span>{l("مكان التسجيل غير محدد", "Recording place not specified")}</span>
+              )}
+            </div>
+            <div className="mt-4 text-sm leading-8 text-muted">
+              {track.quran_refs?.length ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-muted">{subLabel}:</span>
+                  <QuranRefs refs={track.quran_refs} />
+                </div>
+              ) : isHadith && track.hadith_refs?.length ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-muted">{subLabel}:</span>
+                  <span className="flex flex-wrap gap-1.5">
+                    {formatHadithRefsText(track.hadith_refs, locale).map((text, i) => (
+                      <span key={i} className="inline-flex items-center gap-1.5 rounded-full border border-gold/30 bg-gold/10 px-2.5 py-1 text-xs font-semibold leading-5 text-gold">{text}</span>
+                    ))}
+                  </span>
+                </div>
+              ) : track.subtitle_ref ? (
+                <span className="font-semibold text-ink/85">{subLabel}: {track.subtitle_ref}</span>
               ) : (
                 <span>{l("تسجيل صوتي إسلامي منسّق ومراجَع تحريرياً، ببيانات مضمّنة في الملف وتوقيع إثبات أصالة.", "A curated, editorially reviewed Islamic vocal recording with embedded metadata and a signed proof of authenticity.")}</span>
               )}
-            </p>
+            </div>
 
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-line/80 bg-bg/45 p-3.5">

@@ -458,7 +458,7 @@ export function Footer() {
         <div>
           <Brand />
           <p className="mt-4 max-w-sm text-sm leading-7 text-muted">
-            {l("مكتبة صوتية إسلامية منسّقة: كل تلاوة وأنشودة وحداء وأذان ودعاء وحديث ينتقيه ويحرّره قُرّاء متخصصون، ويُوصف ببيانات مضمّنة دقيقة وكلمات متزامنة، ويُوقَّع ليحمل إثبات أصالته معه.", "A curated Islamic vocal library: every recitation, nasheed, hidaa, adhan, dua and hadith is curated and reviewed by specialist readers, described with precise embedded metadata and synced lyrics, and signed so its provenance travels with the file.")}
+            {l("مكتبة صوتية إسلامية منسّقة: ينتقيها ويحرّرها قُرّاء متخصصون، ويُوصف كل تسجيل ببيانات مضمّنة دقيقة وكلمات متزامنة، ويُوقَّع ليحمل إثبات أصالته معه.", "A curated Islamic vocal library: every recording is selected and reviewed by specialist readers, described with precise embedded metadata and synced lyrics, and signed so its provenance travels with the file.")}
           </p>
           <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold">
             <BadgeCheck size={15} /> {l("مراجعة القُرّاء • توقيع Ed25519", "Editorially reviewed • Ed25519 signed")}

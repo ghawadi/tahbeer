@@ -178,7 +178,7 @@ export function PerformerPage() {
             {(bf.maqamat?.length > 0 || bf.genres?.length > 0 || bf.surahs?.length > 0) && (
               <div className="mt-4 flex flex-wrap justify-center gap-1.5 sm:justify-start">
                 {(bf.maqamat || []).map((m: string) => (
-                  <Link key={`m-${m}`} to={to(`/browse?performer=${p.id}&maqam=${encodeURIComponent(m)}`)} className="rounded-full border border-gold/30 bg-gold/10 px-2.5 py-1 text-[11px] font-semibold text-gold">{l("مقام", "Maqam")} {m}</Link>
+                  <Link key={`m-${m}`} to={to(`/browse?performer=${p.id}&maqam=${encodeURIComponent(m)}`)} className="rounded-full border border-gold/30 bg-gold/10 px-2.5 py-1 text-[11px] font-semibold text-gold">{m}</Link>
                 ))}
                 {(bf.surahs || []).map((n: number) => {
                   const sn = surahs.find((s: any) => Number(s.number) === Number(n));

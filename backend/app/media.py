@@ -167,15 +167,30 @@ def snapshot_original_tags(path: str | Path, engine: str | None = None) -> dict:
         else:
             tags = None
         if tags:
+            def _fmt(v: Any) -> str:
+                if isinstance(v, (bytes, bytearray)):
+                    try:
+                        return bytes(v).decode("utf-8").strip("\x00 ")
+                    except UnicodeDecodeError:
+                        return bytes(v).decode("latin-1", "replace").strip("\x00 ")
+                if isinstance(v, (list, tuple)):
+                    return " / ".join(x for x in (_fmt(x) for x in v[:8]) if x)
+                return str(v).replace("\x00", "").strip()
+
             items: list[dict] = []
             for key in list(tags.keys())[:120]:
+                key_s = str(key)
                 val = tags.get(key)
-                if isinstance(val, list):
-                    text = " / ".join(str(v) for v in val[:8])
+                if key_s.lower() in ("trkn", "disk"):
+                    text = _fmt(val)
+                    m = re.search(r"\d+", text)
+                    if m:
+                        text = m.group(0)
                 else:
-                    text = str(val)
-                text = text[:400]
-                items.append({"key": str(key)[:80], "value": text})
+                    text = _fmt(val)[:400]
+                if not text:
+                    continue
+                items.append({"key": key_s[:80], "value": text})
             snapshot["tags"] = items
     except Exception as exc:
         snapshot["error"] = str(exc)[:200]
@@ -443,67 +458,345 @@ def voiced_intervals(path: str | Path, duration: float | None = None, silence_ra
 
 
 MAQAM_TEMPLATES: dict[str, list[int]] = {
-    "صبا": [0, 2, 3, 6, 7, 9, 10],      # D Eb F#(G) A Bb C centered on D
-    "نهاوند": [0, 2, 4, 5, 7, 9, 10],   # D E F G A Bb C
-    "عجم": [0, 2, 4, 5, 7, 9, 11],      # Bb C D Eb F G A
-    "بيات": [0, 1, 3, 5, 7, 8, 10],     # D E-half-flat F G A Bb C
-    "سيكا": [0, 1, 4, 5, 7, 8, 10],     # E F G# A B C D
-    "حجاز": [0, 2, 4, 5, 7, 8, 10],     # D Eb F# G A Bb C
-    "رست": [0, 2, 5, 7, 9, 11, 0],      # C D E-half-flat F G A Bb
-    "كرد": [0, 1, 3, 5, 7, 8, 10],      # D Eb F G A Bb C
+    # Quarter-tone steps above the tonic (24 steps per octave), 7 distinct degrees.
+    "رست": [0, 4, 7, 10, 14, 18, 21],
+    "بيات": [0, 3, 6, 10, 14, 16, 20],
+    "صبا": [0, 3, 6, 8, 14, 16, 20],
+    "سيكا": [0, 3, 7, 11, 14, 17, 21],
+    "حجاز": [0, 2, 8, 10, 14, 16, 20],
+    "نهاوند": [0, 4, 6, 10, 14, 16, 22],
+    "عجم": [0, 4, 8, 10, 14, 18, 22],
+    "كرد": [0, 2, 6, 10, 14, 16, 20],
 }
+_MAQAM_DEGREE_WEIGHTS = [1.35, 0.95, 1.30, 1.05, 1.15, 0.80, 0.85]
+
+
+def _f0_track(samples: "np.ndarray", sr: int = 16000, max_seconds: float = 150.0):
+    """Track fundamental frequency for voiced monophonic frames (autocorrelation)."""
+    import numpy as np
+
+    x = samples[: int(sr * max_seconds)]
+    frame = 640  # 40 ms
+    hop = 320    # 20 ms
+    if len(x) < frame * 3:
+        return np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32)
+    starts = range(0, len(x) - frame + 1, hop)
+    rms = np.array([float(np.sqrt(np.mean(x[i:i + frame] ** 2))) for i in starts], dtype=np.float32)
+    if not len(rms):
+        return np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32)
+    p90 = float(np.percentile(rms, 90))
+    if p90 <= 1e-5:
+        return np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32)
+    threshold = max(0.002, p90 * 0.16)
+    win = np.hanning(frame).astype(np.float32)
+    nfft = 2048
+    min_lag = max(2, int(sr / 650.0))
+    max_lag = min(int(sr / 65.0), frame)
+    freqs: list[float] = []
+    weights: list[float] = []
+    for k, i in enumerate(starts):
+        if rms[k] < threshold:
+            continue
+        seg = x[i:i + frame] * win
+        spec = np.fft.rfft(seg, nfft)
+        ac = np.fft.irfft(np.abs(spec) ** 2, nfft)[: max_lag + 2]
+        if ac[0] <= 0:
+            continue
+        ac = ac / ac[0]
+        hi = min(max_lag, len(ac) - 2)
+        if hi <= min_lag + 2:
+            continue
+        sub = ac[min_lag:hi + 1]
+        peak_idx = int(np.argmax(sub)) + min_lag
+        peak_val = float(ac[peak_idx])
+        if peak_val < 0.30:
+            continue
+        # Prefer the first strong peak to avoid octave-down errors.
+        for j in range(min_lag + 1, hi):
+            if ac[j] >= 0.82 * peak_val and ac[j] >= ac[j - 1] and ac[j] >= ac[j + 1]:
+                peak_idx = j
+                peak_val = float(ac[j])
+                break
+        a, b, c = float(ac[peak_idx - 1]), float(ac[peak_idx]), float(ac[peak_idx + 1])
+        denom = a - 2 * b + c
+        delta = 0.5 * (a - c) / denom if abs(denom) > 1e-9 else 0.0
+        lag = peak_idx + max(-0.5, min(0.5, delta))
+        f = sr / lag
+        if 65.0 <= f <= 650.0:
+            freqs.append(float(f))
+            weights.append(min(1.0, peak_val))
+    return np.array(freqs, dtype=np.float32), np.array(weights, dtype=np.float32)
 
 
 def suggest_maqamat(path: str | Path, top_k: int = 2) -> list[dict]:
-    """Harmonic pitch-class template scoring. Advisory suggestion only — every
-    result is reviewed by the editorial team before publication."""
+    """Advisory maqam suggestions from estimated vocal F0 contours compared to
+    quarter-tone maqam templates (all roots). Conservative confidence; results
+    are always reviewed by the editorial team."""
     from .tagging import decode_pcm
+    import numpy as np
 
-    raw = decode_pcm(path, 8000, 1)
+    try:
+        raw = decode_pcm(path, 16000, 1)
+    except Exception as exc:
+        log.warning("maqam decode failed: %s", exc)
+        return []
     x = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-    if len(x) < 2048:
+    if len(x) < 16000 * 2:
         return []
-    # Limit analysis to the first ~90 seconds to bound CPU.
-    x = x[: 8000 * 90]
-    frame, hop = 4096, 4096
-    freqs = np.fft.rfftfreq(frame, 1.0 / 8000.0)
-    window = np.hanning(frame)
-    chroma = np.zeros(12, dtype=np.float64)
-    for start in range(0, len(x) - frame + 1, hop):
-        spec = np.abs(np.fft.rfft(x[start:start + frame] * window))
-        for f, mag in zip(freqs[1:], spec[1:]):
-            if f < 65 or f > 1200:
+    freqs, weights = _f0_track(x)
+    if len(freqs) < 60:
+        return []
+    cents = 1200.0 * np.log2(freqs / 440.0)
+    qt = cents / 50.0  # quarter-tone units relative to A
+    offs = np.linspace(-0.5, 0.5, 101)
+    diffs = (((qt[None, :] - offs[:, None] + 0.5) % 1.0) - 0.5) / 0.09
+    tuning_scores = np.sum(weights[None, :] * np.exp(-0.5 * diffs * diffs), axis=1)
+    best_off = float(offs[int(np.argmax(tuning_scores))])
+    bins = np.round(qt - best_off).astype(int) % 24
+    hist = np.bincount(bins, weights=weights, minlength=24)
+    kernel = np.array([math.exp(-0.5 * (d / 0.55) ** 2) for d in range(-3, 4)])
+    sm = np.zeros(24, dtype=np.float64)
+    for d in range(-3, 4):
+        sm += hist[(np.arange(24) + d) % 24] * kernel[d + 3]
+    norm = float(np.linalg.norm(sm))
+    if norm <= 0 or float(sm.max()) <= 0:
+        return []
+    c = sm / norm
+    results: list[tuple[float, str, int]] = []
+    for name, scale in MAQAM_TEMPLATES.items():
+        for root in range(24):
+            vec = np.zeros(24, dtype=np.float64)
+            for deg, wt in zip(scale, _MAQAM_DEGREE_WEIGHTS):
+                vec[(root + deg) % 24] = wt
+            nv = float(np.linalg.norm(vec)) or 1.0
+            score = float(np.dot(vec / nv, c)) + 0.05 * float(sm[root] / (sm.max() or 1.0))
+            results.append((score, name, root))
+    results.sort(key=lambda item: -item[0])
+    top_per_name: list[tuple[float, str]] = []
+    seen: set[str] = set()
+    for score, name, _root in results:
+        if name in seen:
+            continue
+        seen.add(name)
+        top_per_name.append((score, name))
+    if not top_per_name:
+        return []
+    best_score = top_per_name[0][0]
+    if best_score < 0.64:
+        return []
+    second_score = top_per_name[1][0] if len(top_per_name) > 1 else best_score
+    base = max(0.0, min(1.0, (best_score - 0.60) / 0.24))
+    margin = max(0.0, min(1.0, (best_score - second_score) / 0.16))
+    quality = max(0.0, min(1.0, 0.58 * base + 0.42 * margin))
+    top_conf = round(max(0.22, min(0.93, 0.26 + 0.64 * quality)), 3)
+    out: list[dict] = []
+    for idx, (score, name) in enumerate(top_per_name[: max(1, top_k)]):
+        if idx == 0:
+            conf = top_conf
+        else:
+            ratio = score / max(best_score, 1e-6)
+            conf = round(max(0.05, min(top_conf, top_conf * (ratio ** 4))), 3)
+            if conf < 0.32:
                 continue
-            midi = int(round(69 + 12 * math.log2(f / 440.0)))
-            chroma[midi % 12] += float(mag) ** 2
-    if chroma.sum() <= 0:
-        return []
-    chroma = chroma / chroma.max()
-    root_cycle = [2, 0, 4, 5, 7, 9, 10, 0, 1, 3, 5, 7]  # tonic candidates for each template (D, D, Bb, D, E, D, C, D)
-    results: list[tuple[float, str]] = []
-    for index, (name, template) in enumerate(MAQAM_TEMPLATES.items()):
-        tonic = root_cycle[index] if index < len(root_cycle) else 0
-        vec = np.zeros(12, dtype=np.float64)
-        for i, deg in enumerate(template):
-            pc = (tonic + deg) % 12
-            vec[pc] = max(vec[pc], 1.25 if i == 0 else (1.05 if i == 4 else 0.9))
-        vec /= np.linalg.norm(vec) or 1.0
-        c = chroma / (np.linalg.norm(chroma) or 1.0)
-        score = float(np.dot(vec, c))
-        # Slight preference for emphasis on the tonic pitch class.
-        score += 0.08 * float(chroma[tonic])
-        results.append((score, name))
-    results.sort(reverse=True)
-    best = results[0][0] or 1.0
-    out = []
-    for score, name in results[:top_k]:
-        out.append({"name": name, "confidence": round(max(0.0, min(0.99, 0.45 + 0.5 * (score / best - 0.85))), 3)})
+        out.append({"name": name, "confidence": conf})
     return out
 
 
 # ---------------------------------------------------------------------------
-# Local speech recognition (Vosk, Apache-2.0; fully offline)
+# Local speech recognition (faster-whisper models, fully offline)
 # ---------------------------------------------------------------------------
+_whisper_lock = threading.Lock()
+_whisper_models: dict[tuple[str, int], Any] = {}
+_whisper_failed: set[str] = set()
+
+
+def _whisper_model_for_mode(mode: str) -> tuple[str, str]:
+    quran = (getattr(settings, "whisper_quran_model", "") or "").strip()
+    general = (getattr(settings, "whisper_general_model", "") or "").strip()
+    q_ok = bool(quran and Path(quran).exists())
+    g_ok = bool(general and Path(general).exists())
+    if mode == "quran":
+        if q_ok:
+            return quran, "faster-whisper-quran"
+        if g_ok:
+            return general, "faster-whisper-general"
+        return "", ""
+    if g_ok:
+        return general, "faster-whisper-general"
+    if q_ok:
+        return quran, "faster-whisper-quran"
+    return "", ""
+
+
+def _get_whisper_model(mode: str):
+    path, engine = _whisper_model_for_mode(mode)
+    if not path:
+        return None, engine
+    key = (path, int(getattr(settings, "whisper_threads", 4) or 4))
+    with _whisper_lock:
+        if key in _whisper_models:
+            return _whisper_models[key], engine
+        if path in _whisper_failed:
+            return None, engine
+        try:
+            from faster_whisper import WhisperModel
+
+            model = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=key[1])
+            _whisper_models[key] = model
+            return model, engine
+        except Exception as exc:
+            log.warning("faster-whisper unavailable (%s): %s", path, exc)
+            _whisper_failed.add(path)
+            return None, engine
+
+
+def _split_speech_chunks(samples: "np.ndarray", sr: int = 16000, max_seconds: float = 45.0) -> list[tuple[int, int]]:
+    """Split audio into chunks at quiet gaps near the target duration.
+
+    Whisper long-form can occasionally skip quiet/echoey introductory phrases;
+    independent silence-bounded chunks keep opening ayahs intact and preserve
+    accurate local timestamps. Falls back to fixed windows for continuous audio.
+    """
+    import numpy as np
+
+    if len(samples) == 0:
+        return []
+    frame = 320  # 20 ms
+    n = len(samples) // frame
+    if n < 8:
+        return [(0, len(samples))]
+    rms = np.sqrt(np.mean(samples[: n * frame].reshape(n, frame) ** 2, axis=1))
+    p90 = float(np.percentile(rms, 90))
+    if p90 <= 1e-6:
+        return [(0, len(samples))]
+    voiced = rms > max(0.002, p90 * 0.12)
+    intervals: list[tuple[int, int]] = []
+    start: int | None = None
+    last_end = 0
+    for i, v in enumerate(voiced):
+        if v:
+            if start is None:
+                start = i
+            last_end = i + 1
+        elif start is not None and i - last_end > 18:  # >360ms silence
+            intervals.append((start * frame, last_end * frame))
+            start = None
+    if start is not None:
+        intervals.append((start * frame, last_end * frame))
+    if not intervals:
+        return [(0, len(samples))]
+    max_samples = int(max_seconds * sr)
+    chunks: list[tuple[int, int]] = []
+    chunk_start = 0
+    prev_end = 0
+    for a, b in intervals:
+        if b - chunk_start > max_samples and a - chunk_start > int(5 * sr):
+            split = int((prev_end + a) / 2) if prev_end > chunk_start else a
+            if split > chunk_start + int(2 * sr):
+                chunks.append((chunk_start, split))
+                chunk_start = split
+        prev_end = b
+    if chunk_start < len(samples):
+        chunks.append((chunk_start, len(samples)))
+    out: list[tuple[int, int]] = []
+    for a, b in chunks:
+        if b - a > int(max_samples * 1.4):
+            cur = a
+            while b - cur > int(max_samples * 1.4):
+                out.append((cur, cur + max_samples))
+                cur += max_samples
+            if b > cur:
+                out.append((cur, b))
+        else:
+            out.append((a, b))
+    return [(a, b) for a, b in out if b - a > int(0.25 * sr)]
+
+
+def _transcribe_whisper(path: str | Path, timeout: int, mode: str) -> dict | None:
+    model, engine = _get_whisper_model(mode)
+    if model is None:
+        return None
+    try:
+        from .tagging import decode_pcm
+        import numpy as np
+
+        raw = decode_pcm(str(path), 16000, 1)
+        samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        if len(samples) < 1600:
+            return {"available": True, "engine": engine, "text": "", "words": [], "segments": []}
+        # Pass the whole recording to Whisper for recordings up to 10 minutes
+        # (internal 30s windows stay context-aware); only split very long audio.
+        chunks = [(0, len(samples))] if len(samples) <= 16000 * 600 else _split_speech_chunks(samples, max_seconds=180.0)
+        words: list[dict] = []
+        segments: list[dict] = []
+        text_parts: list[str] = []
+        beam = int(getattr(settings, "whisper_beam_size", 5) or 5)
+        for a, b in chunks:
+            clip = samples[a:b]
+            off_ms = int(round(a * 1000.0 / 16000.0))
+            seg_iter, _info = model.transcribe(
+                clip,
+                language="ar",
+                beam_size=beam,
+                word_timestamps=True,
+                vad_filter=False,
+                condition_on_previous_text=False,
+            )
+            for seg in seg_iter:
+                text = str(getattr(seg, "text", "") or "").strip()
+                if not text:
+                    continue
+                st = off_ms + max(0, int(round(float(getattr(seg, "start", 0.0)) * 1000.0)))
+                en = off_ms + max(0, int(round(float(getattr(seg, "end", 0.0)) * 1000.0)))
+                if en <= st:
+                    en = st + 200
+                try:
+                    logprob = float(getattr(seg, "avg_logprob", -1.0))
+                except (TypeError, ValueError):
+                    logprob = -1.0
+                try:
+                    nsp = float(getattr(seg, "no_speech_prob", 0.0))
+                except (TypeError, ValueError):
+                    nsp = 0.0
+                if logprob < -1.6 and nsp > 0.8:
+                    continue
+                seg_words: list[dict] = []
+                for w in getattr(seg, "words", None) or []:
+                    wt = str(getattr(w, "word", "") or "").strip()
+                    if not wt:
+                        continue
+                    ws = off_ms + max(0, int(round(float(getattr(w, "start", 0.0)) * 1000.0)))
+                    we = off_ms + max(0, int(round(float(getattr(w, "end", 0.0)) * 1000.0)))
+                    if we <= ws:
+                        we = ws + 120
+                    try:
+                        prob = float(getattr(w, "probability", 0.0) or 0.0)
+                    except (TypeError, ValueError):
+                        prob = 0.0
+                    if we - ws < 35 and prob < 0.45:
+                        continue
+                    item = {"word": wt, "start_ms": int(ws), "end_ms": int(we), "conf": round(max(0.0, min(1.0, prob)), 3)}
+                    seg_words.append(item)
+                    words.append(item)
+                if not seg_words:
+                    continue
+                conf = round(max(0.05, min(0.99, math.exp(max(-3.0, logprob)))), 3)
+                segments.append({"start_ms": int(st), "end_ms": int(en), "text": text, "confidence": conf, "words": seg_words})
+                text_parts.append(text)
+        words.sort(key=lambda w: w["start_ms"])
+        return {
+            "available": True,
+            "engine": engine,
+            "text": " ".join(text_parts).strip(),
+            "words": words,
+            "segments": segments,
+        }
+    except Exception as exc:
+        log.warning("whisper transcription failed: %s", exc)
+        return None
+
+
+# Legacy Vosk fallback (optional; not shipped in the Docker image)
 _vosk_lock = threading.Lock()
 _vosk_model = None
 _vosk_unavailable = False
@@ -535,12 +828,10 @@ def _get_vosk_model():
         return _vosk_model
 
 
-def transcribe_audio(path: str | Path, timeout: int = 300) -> dict:
-    """Offline Arabic transcription with word timings using Vosk when installed.
-    Returns empty word/segment lists with available=False if the model is absent."""
+def _transcribe_vosk(path: str | Path, timeout: int = 300) -> dict:
     model = _get_vosk_model()
     if model is None:
-        return {"available": False, "reason": "vosk_model_not_installed", "text": "", "words": [], "segments": []}
+        return {"available": False, "reason": "speech_model_not_installed", "text": "", "words": [], "segments": []}
     import vosk
 
     tmpdir = tempfile.mkdtemp(prefix="tb_asr_")
@@ -595,12 +886,24 @@ def transcribe_audio(path: str | Path, timeout: int = 300) -> dict:
         if current:
             segments.append(_segment_from_words(current))
         segments = [s for s in segments if s["text"].strip()]
-        return {"available": True, "text": " ".join(p for p in text_parts if p).strip(), "words": words, "segments": segments}
+        return {"available": True, "engine": "vosk", "text": " ".join(p for p in text_parts if p).strip(), "words": words, "segments": segments}
     except Exception as exc:
         log.warning("transcription failed: %s", exc)
         return {"available": False, "reason": "transcription_failed", "text": "", "words": [], "segments": []}
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def transcribe_audio(path: str | Path, timeout: int = 300, mode: str = "general") -> dict:
+    """Offline Arabic transcription with word timings.
+
+    Uses faster-whisper (Tarteel Quran fine-tuned model for Quran recitations,
+    multilingual base model for other content) and falls back to Vosk only if
+    configured. Returns empty lists with available=False when no model works."""
+    res = _transcribe_whisper(path, timeout, mode)
+    if res is not None:
+        return res
+    return _transcribe_vosk(path, timeout)
 
 
 def _segment_from_words(ws: list[dict]) -> dict:
@@ -617,47 +920,19 @@ def _segment_from_words(ws: list[dict]) -> dict:
 # ---------------------------------------------------------------------------
 # Quran reference suggestion from arbitrary transcript/hint text
 # ---------------------------------------------------------------------------
-def _words_for_matching(text: str) -> list[str]:
-    from .utils import normalize_arabic
-    import re
-
-    text = normalize_arabic(text or "")
-    text = re.sub(r"[^\w\u0600-\u06FF]+", " ", text)
-    toks = [t for t in text.split() if len(t) >= 2 or t.isdigit()]
-    return toks
-
-
 def suggest_quran_refs(text: str, ayah_rows: list[dict]) -> list[dict]:
-    """Advisory Quran surah/ayah suggestions by token overlap against standard
-    Uthmani text. ``ayah_rows`` = [{surah, ayah, text_simple, ayah_count, name_ar}]."""
-    qtokens = set(_words_for_matching(text))
-    if len(qtokens) < 3:
+    """Advisory Quran surah/ayah suggestions via the normalized Quran matcher.
+
+    ``ayah_rows`` = [{surah, ayah, text_simple/text_uthmani, ayah_count, name_ar}]."""
+    from .quran_match import suggest_quran_refs as _suggest
+
+    try:
+        matches = _suggest(text or "", ayah_rows, top_k=2)
+        return [
+            {"surah": int(m["surah"]), "ayahs": [int(a) for a in m.get("ayahs") or []], "confidence": float(m.get("confidence") or 0.0)}
+            for m in matches
+            if m.get("surah") and m.get("ayahs")
+        ]
+    except Exception as exc:
+        log.warning("quran suggestion failed: %s", exc)
         return []
-    by_surah: dict[int, list[dict]] = {}
-    for row in ayah_rows:
-        by_surah.setdefault(int(row["surah"]), []).append(row)
-    scored: list[tuple[float, int, list[int]]] = []
-    for surah, rows in by_surah.items():
-        hits: list[tuple[float, int]] = []
-        for row in rows:
-            atoks = set(_words_for_matching(row["text_simple"]))
-            if not atoks:
-                continue
-            overlap = len(atoks & qtokens) / len(atoks)
-            if overlap >= 0.34:
-                hits.append((overlap, int(row["ayah"])))
-        if not hits:
-            continue
-        hits.sort(key=lambda h: (-h[0], h[1]))
-        top = hits[:8]
-        ayahs = sorted(a for _s, a in top)
-        # compact into a single contiguous-ish set; keep hit ayahs only
-        avg = sum(s for s, _a in top) / len(top)
-        coverage = len(rows) and len(ayahs) / len(rows)
-        confidence = min(0.96, 0.35 + 0.5 * avg + 0.15 * min(1.0, coverage))
-        scored.append((confidence, surah, ayahs))
-    scored.sort(reverse=True)
-    out = []
-    for confidence, surah, ayahs in scored[:2]:
-        out.append({"surah": surah, "ayahs": ayahs, "confidence": round(confidence, 3)})
-    return out

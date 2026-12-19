@@ -46,6 +46,8 @@ import { compactTags, prettyJson } from "../../lib/staffUtils";
 import { Badge, Button, Cover, Drawer, EmptyState, Field, Modal, PageLoader, Spinner, StatusBadge, Tabs, Waveform, cn } from "../../components/ui";
 import { PerformersInput, PlaceInput, RecordingDateInput, TagsInput } from "../../components/inputs";
 import { HadithRefsEditor, QuranRefsEditor, type HadithRef, type QuranRef } from "./StaffWidgets";
+import { QuranRefs, formatQuranRefText } from "../../components/QuranRefs";
+import { tagLabel } from "../../lib/tagLabels";
 
 // ===========================================================================
 // Dashboard
@@ -397,11 +399,6 @@ export function StaffUploadDetail() {
   const [rejectReason, setRejectReason] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const surahLabel = (n: number | string) => {
-    const s = surahs.find((x: any) => Number(x.number) === Number(n));
-    const name = s ? (locale === "ar" ? s.name_ar : s.name_en || s.name_ar) : "";
-    return name ? `${l("سورة", "Surah")} ${name}` : l("سورة", "Surah");
-  };
 
   const load = useCallback(async () => {
     if (!uploadId) return;
@@ -524,6 +521,25 @@ export function StaffUploadDetail() {
   if (loading && !upload) return <PageLoader />;
   if (!upload) return <EmptyState title={t("error_generic")} description={error || ""} action={<Button onClick={load}>{t("retry")}</Button>} />;
   const isPending = upload.status === "PENDING";
+  const mappedFields = (analysis.mapped_tags?.fields || suggestions.tags || {}) as Record<string, any>;
+  const asList = (v: any) => (Array.isArray(v) ? v.filter(Boolean).map(String) : v ? [String(v)] : []);
+  const mappedRows: { label: string; value: string }[] = [
+    { label: l("العنوان", "Title"), value: String(mappedFields.title || "") },
+    { label: l("التصنيف", "Genre"), value: String(mappedFields.genre || "") },
+    { label: l("المؤدون", "Performers"), value: asList(mappedFields.performers).join(locale === "ar" ? "، " : ", ") },
+  ];
+  if (genreRoot === "recitations") {
+    mappedRows.push({ label: l("المقامات", "Maqamat"), value: asList(mappedFields.maqamat).join(locale === "ar" ? "، " : ", ") });
+    mappedRows.push({ label: l("الرواية", "Riwaya"), value: String(mappedFields.riwaya || mappedFields.riwaya_or_conductor || "") });
+  } else if (genreRoot === "nasheeds" || genreRoot === "hidaa") {
+    mappedRows.push({ label: l("كاتب الكلمات", "Lyricists"), value: asList(mappedFields.lyricists).join(locale === "ar" ? "، " : ", ") });
+  } else if (genreRoot === "hadith") {
+    mappedRows.push({ label: l("كتاب الحديث", "Hadith book"), value: String(mappedFields.hadith_book || "") });
+  } else {
+    mappedRows.push({ label: l("المرجع", "Reference"), value: String(mappedFields.riwaya_or_conductor || "") });
+  }
+  mappedRows.push({ label: l("مكان التسجيل", "Recording place"), value: String(mappedFields.place || "") });
+  mappedRows.push({ label: l("تاريخ التسجيل", "Recording date"), value: String(mappedFields.recording_date || "") });
   return (
     <div className="space-y-5">
       <button onClick={() => nav(-1)} className="btn-ghost btn-sm -ms-2"><ArrowLeft size={16} /> {l("العودة إلى قائمة المراجعة", "Back to review queue")}</button>
@@ -574,7 +590,7 @@ export function StaffUploadDetail() {
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-2xl border border-line/70 bg-bg/35 p-3.5">
-                  <div className="text-xs font-bold text-muted">{l("النسخ الصوتي التلقائي (Vosk محلي)", "Automatic transcription (local Vosk)")}</div>
+                  <div className="text-xs font-bold text-muted">{l("النسخ الصوتي التلقائي (Whisper محلي)", "Automatic transcription (local Whisper)")}</div>
                   {transcript.available ? <p className="mt-1.5 max-h-40 overflow-y-auto text-xs leading-6 text-ink/80" dir="rtl">{transcript.text || "—"}</p> : <p className="mt-1.5 text-xs leading-6 text-muted">{l("نموذج التعرف على الكلام غير متاح في هذه البيئة؛ يمكن توليد الكلمات للمحتوى غير القرآني يدوياً أو بعد تفعيل النموذج.", "Speech recognition model is unavailable in this environment; lyrics for non-Quran content can be added manually or generated once the model is enabled.")}</p>}
                 </div>
                 <div className="rounded-2xl border border-line/70 bg-bg/35 p-3.5">
@@ -590,7 +606,7 @@ export function StaffUploadDetail() {
                     <ul className="mt-2 space-y-1.5">
                       {suggestions.quran.map((s: any, i: number) => (
                         <li key={i} className="flex items-center justify-between gap-2 text-xs">
-                          <span>{surahLabel(s.surah)} • {l("آيات", "ayahs")} {(s.ayahs || []).join(", ")} • {l("الثقة", "confidence")} {num(Math.round((s.confidence || 0) * 100), locale)}%</span>
+                          <span>{formatQuranRefText({ surah: Number(s.surah), ayahs: (s.ayahs || []).map(Number) }, surahs, locale)} • {l("الثقة", "confidence")} {num(Math.round((s.confidence || 0) * 100), locale)}%</span>
                           {isQuran && <button type="button" className="btn-secondary btn-sm py-1" onClick={() => applySuggestionQuran(s)}>{l("استخدام", "Use")}</button>}
                         </li>
                       ))}
@@ -600,7 +616,7 @@ export function StaffUploadDetail() {
                   )}
                 </div>
                 <div className="rounded-2xl border border-gold/30 bg-gold/[0.06] p-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-gold"><AudioLines size={14} /> {l("اقتراح المقامات (تحليل توافقي)", "Maqam suggestions (harmonic analysis)")}</div>
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-gold"><AudioLines size={14} /> {l("اقتراح المقامات (تحليل نغمي)", "Maqam suggestions (pitch analysis)")}</div>
                   {(suggestions.maqam || []).length ? (
                     <ul className="mt-2 space-y-1.5">
                       {suggestions.maqam.map((m: any, i: number) => (
@@ -616,13 +632,45 @@ export function StaffUploadDetail() {
                 </div>
               </div>
               {origTags.length > 0 && (
-                <details className="rounded-2xl border border-line/70 bg-bg/35 p-3.5">
-                  <summary className="cursor-pointer text-xs font-bold text-muted">{l("وسوم الملف الأصلي كما وردت", "Original tags as found")} ({num(origTags.length, locale)})</summary>
-                  <div className="mt-2 max-h-48 overflow-y-auto">
-                    <table className="table-base text-xs"><tbody>{origTags.map((tg: any, i: number) => <tr key={i}><td className="w-40 font-mono text-[10px] text-muted ltr">{tg.key}</td><td className="break-words">{tg.value}</td></tr>)}</tbody></table>
+                <details open className="rounded-2xl border border-line/70 bg-bg/35 p-3.5">
+                  <summary className="cursor-pointer text-xs font-bold text-muted">{l("وسوم الملف الأصلي", "Original file tags")} ({num(origTags.length, locale)})</summary>
+                  <div className="mt-2 max-h-56 overflow-y-auto">
+                    <table className="table-base text-xs">
+                      <thead>
+                        <tr>
+                          <th>{l("اسم الوسم", "Tag name")}</th>
+                          <th>{l("الرمز الأصلي", "Raw key")}</th>
+                          <th>{l("القيمة", "Value")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {origTags.map((tg: any, i: number) => (
+                          <tr key={i}>
+                            <td className="whitespace-nowrap font-semibold text-ink">{tagLabel(tg.key, locale)}</td>
+                            <td className="font-mono text-[10px] text-muted ltr">{tg.key}</td>
+                            <td className="break-words" dir="auto">{tg.value}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </details>
               )}
+              <div className="rounded-2xl border border-gold/30 bg-gold/[0.05] p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-gold"><FileText size={14} /> {l("بيانات التسجيل المستخرجة من الوسوم حسب نوع التسجيل", "Track metadata mapped from tags for this audio type")}</div>
+                <div className="mt-2 overflow-x-auto">
+                  <table className="table-base text-xs">
+                    <tbody>
+                      {mappedRows.map((row) => (
+                        <tr key={row.label}>
+                          <td className="w-40 whitespace-nowrap font-semibold text-muted">{row.label}</td>
+                          <td className="break-words" dir="auto">{row.value || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </section>
         </div>
@@ -650,6 +698,11 @@ export function StaffUploadDetail() {
                       const valid = tagsug.maqamat.filter((m: string) => maqamatAll.some((x: any) => x.name_ar === m));
                       if (valid.length) setMaqamat(valid);
                     }
+                    if (tagsug.riwaya) {
+                      const rw = (options?.riwayat || []).find((x: any) => x.name_ar === tagsug.riwaya);
+                      if (rw) setRiwayaId(rw.id);
+                    }
+                    if (tagsug.hadith_book) setHadithBook(String(tagsug.hadith_book));
                     toast(l("طُبّقت الحقول المطابقة من وسوم الملف الأصلي حيث وُجدت.", "Matching fields from the original tags were applied where available."), "info");
                   }}
                 >
@@ -665,7 +718,7 @@ export function StaffUploadDetail() {
                   <select className="input" value={genreId} onChange={(e) => { setGenreId(e.target.value); }}>
                     <option value="">{l("اختر التصنيف…", "Choose genre…")}</option>
                     {(options?.genres || []).map((g: any) => (
-                      <option key={g.id} value={g.id}>{locale === "ar" ? g.path_ar || g.name_ar : g.path_en || g.name_en || g.name_ar}</option>
+                      <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>
                     ))}
                   </select>
                 </Field>
@@ -696,7 +749,7 @@ export function StaffUploadDetail() {
                     <Field label={l("مجموعات السور والآيات (مرتبة)", "Surah/ayah sets (ordered)")} required>
                       <QuranRefsEditor value={quranRefs} onChange={setQuranRefs} surahs={surahs} />
                     </Field>
-                    {quranRefs.length > 0 && <p className="rounded-xl bg-brand/[0.06] px-3 py-2 font-quran text-lg leading-loose text-brand">{quranRefs.map((r) => { const s = surahs.find((x) => x.number === r.surah); const whole = s && r.ayahs.length === s.ayah_count; return `${s?.name_ar || r.surah}${whole ? "" : `:${r.ayahs[0]}${r.ayahs.length > 1 ? "-" + r.ayahs[r.ayahs.length - 1] : ""}`}`; }).join("; ")}</p>}
+                    {quranRefs.length > 0 && <div className="rounded-xl bg-brand/[0.06] px-3 py-2.5"><QuranRefs refs={quranRefs} surahs={surahs} /></div>}
                   </>
                 )}
                 {isHadith && (

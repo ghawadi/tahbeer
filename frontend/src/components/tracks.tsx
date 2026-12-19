@@ -22,6 +22,7 @@ import { usePlayer } from "../context/PlayerContext";
 import { del, errText, get, post, put, type Track } from "../lib/api";
 import { compactNum, countPhrase, formatDuration, formatDualDate, formatDurationWords, num } from "../lib/format";
 import { Badge, Button, Cover, Field, Modal, Spinner, StatusBadge, cn } from "./ui";
+import { formatHadithRefsText } from "./QuranRefs";
 
 // Live play count updates from telemetry.
 export function useLivePlayCount(trackId: string, initial: number): number {
@@ -626,10 +627,14 @@ export function TrackCard({
             <span className="truncate" title={placeText}>{placeText || l("مكان التسجيل غير معروف", "Recording place unknown")}</span>
           </div>
         </div>
-        {track.audio_type?.id === "hadith" && (track.hadith_book || track.subtitle_ref) && (
+        {track.audio_type?.id === "hadith" && (track.hadith_book || track.hadith_refs?.length || track.subtitle_ref) && (
           <div className="rounded-xl border border-brand/20 bg-brand/[0.06] px-2.5 py-1.5 text-[11px] leading-5">
             {track.hadith_book && <div className="font-bold text-brand">{l("كتاب", "Book")}: {track.hadith_book}</div>}
-            {track.subtitle_ref && <div className="line-clamp-2 text-muted">{l("الفصول والأرقام", "Chapters & numbers")}: {track.subtitle_ref}</div>}
+            {track.hadith_refs?.length ? (
+              <div className="line-clamp-2 text-muted">{formatHadithRefsText(track.hadith_refs, locale).join(locale === "ar" ? "، " : "; ")}</div>
+            ) : (
+              track.subtitle_ref && <div className="line-clamp-2 text-muted">{track.subtitle_ref}</div>
+            )}
           </div>
         )}
         {track.recommendation && (

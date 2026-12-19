@@ -4,6 +4,7 @@ import { useI18n } from "../../lib/i18n";
 import { compressNumbersClient } from "../../lib/staffUtils";
 import { num } from "../../lib/format";
 import { Button } from "../../components/ui";
+import { formatQuranRefText } from "../../components/QuranRefs";
 
 export type QuranRef = { surah: number; ayahs: number[] };
 export type HadithRef = { chapter: string; numbers: number[] };
@@ -47,16 +48,12 @@ export function QuranRefsEditor({ value, onChange, surahs, allowEmpty = false }:
         <p className="rounded-xl bg-surface2/60 px-3 py-2 text-[11px] text-muted">{allowEmpty ? l("لا توجد مجموعات (اختياري لهذا النوع).", "No surah/ayah sets (optional for this type).") : l("أضف مجموعة سور وآيات واحدة على الأقل — إن كانت السورة كاملة فاختر من ١ إلى آخر آية.", "Add at least one surah/ayah set — for a whole surah pick 1 to its last ayah.")}</p>
       ) : (
         <ul className="flex flex-wrap gap-1.5">
-          {value.map((ref, i) => {
-            const s = surahs.find((x) => x.number === ref.surah);
-            const whole = s && ref.ayahs.length === s.ayah_count && ref.ayahs.includes(1) && ref.ayahs.includes(s.ayah_count);
-            return (
+          {value.map((ref, i) => (
               <li key={i} className="inline-flex items-center gap-1.5 rounded-full border border-gold/35 bg-gold/10 py-1 pe-1.5 ps-3 text-xs font-semibold text-gold">
-                {s?.name_ar || ref.surah}{whole ? "" : `: ${compressNumbersClient(ref.ayahs)}`}
+                {formatQuranRefText(ref, surahs, locale)}
                 <button type="button" onClick={() => onChange(value.filter((_, idx) => idx !== i))} className="rounded-full p-1 hover:bg-gold/20" aria-label={l("إزالة", "Remove")}><Trash2 size={12} /></button>
               </li>
-            );
-          })}
+            ))}
         </ul>
       )}
     </div>

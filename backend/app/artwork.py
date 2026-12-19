@@ -1,8 +1,10 @@
 """Default cover artwork generator.
 
-Every recording without uploaded artwork gets a generated 800x800 PNG cover
+Every recording without uploaded artwork gets a generated 800x800 JPEG cover
 that carries a minimal, readable summary of the track: type, title, performer(s)
-and recording place, on a jewel-tone manuscript-inspired background.
+and recording place, on a jewel-tone manuscript-inspired background. Text is
+shaped explicitly and rendered with Pillow's basic layout engine so Arabic
+never gets reversed twice on systems whose Pillow builds include Raqm.
 """
 from __future__ import annotations
 
@@ -61,7 +63,10 @@ def _shape(text: str) -> str:
 @lru_cache(maxsize=48)
 def _font(weight: str, size: int) -> ImageFont.FreeTypeFont:
     path = {"bold": FONT_BOLD, "semi": FONT_SEMI, "regular": FONT_REGULAR}.get(weight, FONT_REGULAR)
-    return ImageFont.truetype(str(path), size)
+    try:
+        return ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.BASIC)
+    except Exception:
+        return ImageFont.truetype(str(path), size)
 
 
 def _hex_rgb(value: str) -> tuple[int, int, int]:
@@ -161,7 +166,7 @@ def generate_default_artwork(
     genre: str = "",
     recording_date: str = "",
 ) -> bytes:
-    """Return PNG bytes for a minimal, info-rich default cover."""
+    """Return optimized JPEG bytes for a minimal, info-rich default cover."""
     size = 800
     digest = hashlib.sha256((track_id or title or "tahbeer").encode("utf-8")).digest()
     c1_hex, c2_hex, gold_hex, glow_hex = PALETTES[digest[0] % len(PALETTES)]
@@ -276,5 +281,5 @@ def generate_default_artwork(
 
     img = Image.alpha_composite(img, text_layer)
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, "PNG", optimize=True)
+    img.convert("RGB").save(buf, "JPEG", quality=86, optimize=True, progressive=True, subsampling=1)
     return buf.getvalue()

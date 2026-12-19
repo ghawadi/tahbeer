@@ -17,24 +17,31 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TAHBEER_DATA_DIR=/data \
     TAHBEER_STATIC_DIR=/app/frontend/dist \
     TAHBEER_SEED_ASSETS=/app/seed_assets \
-    TAHBEER_VOSK_MODEL=/opt/vosk/model \
+    TAHBEER_WHISPER_QURAN_MODEL=/opt/whisper/quran \
+    TAHBEER_WHISPER_GENERAL_MODEL=/opt/whisper/general \
+    TAHBEER_WHISPER_THREADS=4 \
     TAHBEER_APP_ORIGIN=https://tahbeer.ghawadi.com \
     TAHBEER_CORS_ORIGINS=https://tahbeer.ghawadi.com
 
 # Free system media tooling: FFmpeg (probe/transcode/HLS/waveform), Chromaprint fpcalc when available.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg curl unzip ca-certificates \
+    && apt-get install -y --no-install-recommends ffmpeg curl unzip ca-certificates libgomp1 \
     && (apt-get install -y --no-install-recommends libchromaprint-tools || true) \
     && rm -rf /var/lib/apt/lists/*
 
-# Free offline Arabic speech recognition model (Vosk, Apache-2.0). Used only for draft lyrics/transcripts;
-# every draft is reviewed by the editorial team before publication.
-ARG VOSK_MODEL_URL=https://alphacephei.com/vosk/models/vosk-model-small-ar-tn-0.1-linto.zip
-RUN mkdir -p /opt/vosk && cd /opt/vosk \
-    && curl -fsSL --retry 3 --retry-delay 2 "$VOSK_MODEL_URL" -o model.zip \
-    && unzip -q model.zip \
-    && mv vosk-model-* model \
-    && rm -f model.zip
+# Free offline Arabic speech recognition (faster-whisper / CTranslate2, Apache-2.0).
+# Tarteel's Quran fine-tuned Whisper-base model for recitations and OpenAI's
+# multilingual Whisper-base for other content. Used only for draft lyrics and
+# analysis suggestions; every draft is reviewed by the editorial team.
+ARG WHISPER_QURAN_SHA=b704f0275faa945b52c01180a1f579d2cee119fd
+ARG WHISPER_GENERAL_SHA=ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66
+RUN mkdir -p /opt/whisper/quran /opt/whisper/general \
+    && for f in added_tokens.json config.json model.bin normalizer.json preprocessor_config.json special_tokens_map.json tokenizer.json tokenizer_config.json vocabulary.json; do \
+         curl -fsSL --retry 3 --retry-delay 2 "https://huggingface.co/hkhan0327/faster-whisper-base-ar-quran/resolve/${WHISPER_QURAN_SHA}/$f" -o "/opt/whisper/quran/$f" || exit 1; \
+       done \
+    && for f in config.json model.bin tokenizer.json vocabulary.txt; do \
+         curl -fsSL --retry 3 --retry-delay 2 "https://huggingface.co/Systran/faster-whisper-base/resolve/${WHISPER_GENERAL_SHA}/$f" -o "/opt/whisper/general/$f" || exit 1; \
+       done
 
 WORKDIR /app
 COPY backend/requirements.txt /app/backend/requirements.txt
@@ -44,7 +51,7 @@ COPY backend/app /app/backend/app
 COPY seed_assets /app/seed_assets
 COPY --from=frontend /build/frontend/dist /app/frontend/dist
 
-RUN mkdir -p /data && useradd --create-home --uid 10001 tahbeer && chown -R tahbeer:tahbeer /app /data /opt/vosk
+RUN mkdir -p /data && useradd --create-home --uid 10001 tahbeer && chown -R tahbeer:tahbeer /app /data /opt/whisper
 USER tahbeer
 
 VOLUME ["/data"]

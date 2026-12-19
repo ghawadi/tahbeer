@@ -9,6 +9,7 @@ pillow==13.0.0
 numpy==2.5.5
 hijridate==2.6.0
 vosk==0.3.45
+faster-whisper==1.2.1
 pydantic==2.14.4
 arabic-reshaper==3.1.0
 python-bidi==0.6.12

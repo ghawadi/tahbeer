@@ -132,7 +132,13 @@ def artwork(track_id: str, request: Request):
     if not path or not path.exists():
         raise HTTPException(404, {"code": "artwork_not_found", "message": "No artwork for this recording."})
     mime = track.get("artwork_mime") or ("image/png" if path.suffix.lower() == ".png" else "image/jpeg")
-    headers = {"Cache-Control": "public, max-age=86400" if (track["status"] == "READY" and not staff) else "private, no-store"}
+    if track["status"] == "READY" and not staff:
+        # Serializer artwork URLs carry ?v=<artwork sha prefix>; cache versioned
+        # covers aggressively so repeated page views do not refetch them.
+        cache = "public, max-age=31536000, immutable" if request.query_params.get("v") else "public, max-age=604800"
+    else:
+        cache = "private, no-store"
+    headers = {"Cache-Control": cache}
     etag = f'"{track.get("artwork_sha256") or "none"}"'
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={**headers, "ETag": etag})

@@ -31,6 +31,7 @@ import { get, type Track } from "../lib/api";
 import { clamp, formatDuration, num } from "../lib/format";
 import { Cover, Spinner, Waveform, cn } from "./ui";
 import { TrackActions, performerLine } from "./tracks";
+import { QuranRefs, formatHadithRefsText } from "./QuranRefs";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
@@ -492,7 +493,7 @@ export function ExpandedPlayer() {
                     {current.place && <span className="rounded-full bg-surface2 px-2.5 py-1 text-muted">{locale === "ar" ? current.place.display_ar : current.place.display_en}</span>}
                     {current.maqamat?.map((m) => (
                       <span key={m} className="rounded-full bg-gold/15 px-2.5 py-1 font-semibold text-gold">
-                        {l("مقام", "Maqam")} {m}
+                        {m}
                       </span>
                     ))}
                     {current.has_lyrics && <span className="rounded-full bg-brand/15 px-2.5 py-1 font-semibold text-brand">{l("كلمات متزامنة", "Synced lyrics")}</span>}
@@ -595,10 +596,22 @@ export function ExpandedPlayer() {
                       <div className="text-xs font-bold text-muted">{l("التصنيف", "Type")}</div>
                       <div className="mt-1 leading-7">{current.genre ? (locale === "ar" ? current.genre.name_ar : current.genre.name_en || current.genre.name_ar) : "—"}</div>
                     </div>
-                    {current.subtitle_ref && (
+                    {(current.quran_refs?.length || current.hadith_refs?.length || current.subtitle_ref) && (
                       <div className="rounded-2xl bg-surface2/60 p-3.5">
-                        <div className="text-xs font-bold text-muted">{l("العنوان الفرعي / المرجع", "Subtitle / reference")}</div>
-                        <div className="mt-1 leading-7">{current.subtitle_ref}</div>
+                        <div className="text-xs font-bold text-muted">{current.audio_type?.id === "recitations" ? l("السور والآيات", "Surahs & ayahs") : current.audio_type?.id === "hadith" ? l("الفصول والأحاديث", "Chapters & hadiths") : l("العنوان الفرعي / المرجع", "Subtitle / reference")}</div>
+                        <div className="mt-1.5 leading-7">
+                          {current.quran_refs?.length ? (
+                            <QuranRefs refs={current.quran_refs} />
+                          ) : current.hadith_refs?.length ? (
+                            <span className="flex flex-wrap gap-1.5">
+                              {formatHadithRefsText(current.hadith_refs, locale).map((text, i) => (
+                                <span key={i} className="rounded-full border border-gold/30 bg-gold/10 px-2.5 py-1 text-xs font-semibold leading-5 text-gold">{text}</span>
+                              ))}
+                            </span>
+                          ) : (
+                            current.subtitle_ref
+                          )}
+                        </div>
                       </div>
                     )}
                     {current.riwaya_or_conductor && (

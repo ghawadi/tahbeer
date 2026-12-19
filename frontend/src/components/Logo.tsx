@@ -10,7 +10,7 @@ export function Logo({ className, title, mono }: { className?: string; title?: s
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="100 310 1064 590"
+      viewBox="95 234 1064.4 814.6"
       className={cn("h-9 w-auto shrink-0", className)}
       role="img"
       aria-label={title || "تحبير Tahbeer"}

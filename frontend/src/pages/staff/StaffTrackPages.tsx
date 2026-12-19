@@ -37,6 +37,7 @@ import { compactTags } from "../../lib/staffUtils";
 import { Badge, Button, Cover, EmptyState, Field, Modal, PageLoader, StatusBadge, Tabs, cn } from "../../components/ui";
 import { PerformersInput, PlaceInput, RecordingDateInput, TagsInput } from "../../components/inputs";
 import { HadithRefsEditor, QuranRefsEditor, type HadithRef, type QuranRef } from "./StaffWidgets";
+import { QuranRefs } from "../../components/QuranRefs";
 
 const TRACK_SORTS = [
   { value: "upload_date", ar: "تاريخ الإضافة", en: "Upload date" },
@@ -244,7 +245,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={l("نوع التسجيل", "Recording type")} required>
                 <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
-                  {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{locale === "ar" ? g.path_ar || g.name_ar : g.path_en || g.name_en || g.name_ar}</option>)}
+                  {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>)}
                 </select>
               </Field>
               <Field group label={l("مكان التسجيل", "Recording place")}>
@@ -275,7 +276,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
                 <Field label={l("مجموعات السور والآيات", "Surah/ayah sets")} required>
                   <QuranRefsEditor value={quranRefs} onChange={setQuranRefs} surahs={surahs} />
                 </Field>
-                {quranRefs.length > 0 && <p className="rounded-xl bg-brand/[0.06] px-3 py-2 font-quran text-lg leading-loose text-brand">{quranRefs.map((r) => { const s = surahs.find((x) => x.number === r.surah); const whole = s && r.ayahs.length === s.ayah_count; return `${s?.name_ar || r.surah}${whole ? "" : `:${r.ayahs[0]}${r.ayahs.length > 1 ? "-" + r.ayahs[r.ayahs.length - 1] : ""}`}`; }).join("; ")}</p>}
+                {quranRefs.length > 0 && <div className="rounded-xl bg-brand/[0.06] px-3 py-2.5"><QuranRefs refs={quranRefs} surahs={surahs} /></div>}
               </>
             )}
             {isHadith && (
@@ -764,7 +765,7 @@ export function StaffAddPage() {
                 <Field label={l("نوع التسجيل", "Recording type")} required>
                   <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
                     <option value="">{l("اختر التصنيف…", "Choose genre…")}</option>
-                    {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{locale === "ar" ? g.path_ar || g.name_ar : g.path_en || g.name_en || g.name_ar}</option>)}
+                    {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>)}
                   </select>
                 </Field>
                 <Field group label={l("مكان التسجيل", "Recording place")}>

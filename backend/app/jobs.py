@@ -22,7 +22,9 @@ from .pipeline import (
     deliver_outbox_job,
     process_track,
     reconcile_media,
+    refresh_auto_lyrics,
     refresh_default_artwork,
+    refresh_upload_analysis,
     retag_all_tracks,
     run_generate_lyrics,
 )
@@ -81,6 +83,8 @@ HANDLERS = {
     "rebuild_search": _handle_rebuild_search,
     "retag_all": lambda p: retag_all_tracks(p),
     "refresh_default_artwork": lambda p: refresh_default_artwork(p),
+    "refresh_upload_analysis": lambda p: refresh_upload_analysis(p),
+    "refresh_auto_lyrics": lambda p: refresh_auto_lyrics(p),
 }
 
 

@@ -11,7 +11,7 @@ For visual design and UI conventions see [STYLE.md](STYLE.md). For setup and ope
 1. **Arabic-first, truly bilingual.** Arabic is the default language and RTL is the default direction, but English is a first-class mirror: every public page, staff screen, API error and email exists in both languages, with locale-prefixed URLs (`/ar/...`, `/en/...`).
 2. **Curated, not scraped.** Audio becomes public only after analysis and editorial review by the curation team. Metadata is structured (genre hierarchy, maqamat, riwaya, places, Quran/hadith references) rather than free-form tags alone.
 3. **Provenance you can verify offline-from-the-platform.** Every master and every download copy embeds signed metadata, a private provenance envelope and a trailing record; fingerprints tie content to an immutable registry. A `Tahbeer` copyright tag alone proves nothing.
-4. **Free-only tooling.** Every runtime dependency is open source, self-hosted or free of charge: SQLite/FTS5, FFmpeg, Vosk (local Arabic ASR), Chromaprint, Ed25519, OpenStreetMap, quran.ws SVG pages, bundled OFL fonts. Optional SMTP/SMS/Google OAuth use free tiers or self-hosted gateways.
+4. **Free-only tooling.** Every runtime dependency is open source, self-hosted or free of charge: SQLite/FTS5, FFmpeg, faster-whisper / CTranslate2 (local Arabic ASR), Chromaprint, Ed25519, OpenStreetMap, quran.ws SVG pages, bundled OFL fonts. Optional SMTP/SMS/Google OAuth use free tiers or self-hosted gateways.
 5. **One deployable unit.** A single container runs the API, serves the SPA and drains a durable job queue. SQLite in WAL mode keeps the operational surface small.
 6. **Nothing stubbed.** Review queues, lyrics alignment, recommendations, notifications, analytics, error grouping, audit log, retention, safeguards and search are implemented end to end.
 
@@ -113,11 +113,13 @@ Safeguards:
 | `schema.sql`, `db.py` | Full schema, migrations-safe `CREATE IF NOT EXISTS`, helpers `one/rows/scalar/execute`, WAL connections |
 | `security.py` | Argon2id hashing, password policy, sessions, cookies, role dependencies, HMAC-signed short-lived tokens (download links, access tokens), rate limiter |
 | `tagging.py` | Container metadata read/write, signed payload, envelopes, trailers, fingerprints, verification signature checks |
-| `media.py` | FFprobe/FFmpeg probing, normalization, HLS, waveform, artwork validation, SSRF-safe remote fetch, voice-activity/breath intervals, maqam heuristics, Vosk transcription, Quran suggestion |
-| `artwork.py` | Default 800×800 cover art generator (Pillow + Arabic shaping with bundled IBM Plex Sans Arabic TTFs) embedding type, title, performer and place |
-| `pipeline.py` | `analyze_upload`, `process_track`, `build_download_copy_job`, `generate lyrics job`, retag-all, media reconciliation, outbox delivery |
+| `media.py` | FFprobe/FFmpeg probing, normalization, HLS, waveform, artwork validation, SSRF-safe remote fetch, voice-activity/breath intervals, F0 quarter-tone maqam analysis, faster-whisper transcription (with legacy Vosk fallback) |
+| `quran_match.py` | Normalized Quran token corpus, conservative weighted passage matching (partial or full surahs, basmala-aware) and transcript-word→ayah alignment |
+| `tag_mapping.py` | Conservative raw-tag→track-field mapping by audio type root, snapshot value cleaning |
+| `artwork.py` | Default 800×800 JPEG cover generator (Pillow BASIC layout + explicit Arabic reshaping/bidi, bundled IBM Plex Sans Arabic TTFs) embedding type, title, performer and place; avoids double-reversal on Raqm builds |
+| `pipeline.py` | `analyze_upload` (v2: Whisper + Quran/maqam suggestions + tag mapping), reanalysis/migration jobs, `process_track`, `build_download_copy_job`, `generate lyrics job`, retag-all, artwork refresh, media reconciliation, outbox delivery |
 | `track_service.py` | Resolve/validate metadata (find-or-create free-text performers/places), signed fields builder, version bump rules, master rewrite, registry insert, private-copy invalidation |
-| `lyrics_engine.py`, `lyrics_align.py` | Lyrics drafts, validation, alignment (Quran ayah timings, hadith corpus, adhan phrases, breath-silence DP), approve/unpublish/delete |
+| `lyrics_engine.py`, `lyrics_align.py` | Lyrics drafts, validation, Whisper word-timestamp alignment to standard Quran/hadith/adhan units (with breath-silence DP fallback), approve/unpublish/delete |
 | `search.py` | FTS5 index rebuild; Arabic normalization in application queries |
 | `discovery.py` | Explainable recommendations, cold-start niches, trending score |
 | `analytics.py`, `telemetry.py` | Event ingestion, rollups, error grouping/dedup, audit log, retention cleanup |
@@ -131,7 +133,7 @@ Safeguards:
 - `App.tsx` — route table, locale guards, staff layout nesting, error boundary, first-party pageview/error telemetry hook.
 - `context/AppContexts.tsx` — `ThemeProvider`, `ToastProvider`, `AuthProvider`, `StaffAuthProvider`, `I18nProvider`.
 - `context/PlayerContext.tsx` — global audio element, HLS attach/detach via hls.js with progressive fallback, queue/history, repeat/shuffle, sleep timer, speed, volume, Media Session metadata/handlers, 10-second play telemetry flush, current time, lyric sync clock, auto-suggestions when queue completes.
-- `components/` — `PublicLayout` (header/nav/search/theme/language/footer + mini-player), `StaffLayout` (role-gated nav), `Player` (expanded bottom bar + synced lyrics), `tracks.tsx` (cards, rows, artwork, rating stars, download/verify chips, `AddToPlaylist`), `filters.tsx` (faceted filter rail), `Logo.tsx` (theme-aware colored brand lockup), `inputs.tsx` (friendly recording-date, free-text performer/place and tags inputs), shared form primitives, media helpers.
+- `components/` — `PublicLayout` (header/nav/search/theme/language/footer + mini-player), `StaffLayout` (role-gated nav), `Player` (expanded bottom bar + synced lyrics + info panel), `tracks.tsx` (cards, rows, artwork, rating stars, download/verify chips, `AddToPlaylist`), `filters.tsx` (faceted filter rail), `Logo.tsx` (theme-aware colored brand lockup), `inputs.tsx` (friendly recording-date, free-text performer/place/tags inputs), `QuranRefs.tsx` (localized surah/ayah chips everywhere), shared form primitives, media helpers; `lib/tagLabels.ts` friendly container-tag names.
 - `pages/` — one module per route; `pages/staff/` for the console.
 - `lib/` — `api.ts` (typed fetch wrapper, error normalisation), `i18n.ts`, `format.ts`, `mushaf.ts` (SVG page loading/sanitizing with DOMPurify, ayah polygon mapping).
 
@@ -156,7 +158,9 @@ Conventions:
 - JSON list columns (`maqamat`, `lyricists`, tags, refs) are serialized arrays; many-to-many relations also get normalized link tables for joins.
 - Arabic search uses normalized forms in application code plus FTS5; slugs are Unicode Arabic-safe and unique.
 - Free-text performer and place inputs (`performer_names`, `place_name`) on uploads, corrections and staff add/edit resolve by normalised name (find-or-create) into catalog rows before validation and signing.
-- Public serializers expose only the leaf (most specific) genre name to non-staff clients; full `path_ar`/`path_en` is reserved for staff views. Tracks without uploaded artwork receive generated, info-rich default cover art before the master is signed.
+- Public serializers expose only the leaf (most specific) genre name to non-staff clients; full `path_ar`/`path_en` is reserved for staff views. Tracks without uploaded artwork receive generated, info-rich JPEG default cover art before the master is signed.
+- Upload analysis stores `analysis_version: 2` with local Whisper transcript, conservative Quran/maqam suggestions and `mapped_tags` derived by audio-type root; startup migration `refresh_upload_analysis` recomputes older records (from quarantine or the processed master) without altering upload status/metadata.
+- Auto-generated draft lyrics carry explicit sources (`quran_transcript_alignment`, `hadith_transcript_alignment`, `adhan_transcript_alignment`, `raw_transcription`); startup migration `refresh_auto_lyrics` regenerates old auto-generated DRAFT sources while leaving manual drafts and approved lyrics untouched.
 
 ---
 
@@ -169,8 +173,10 @@ Upload (listener or staff direct/batch add)
 analyze_upload job
    │ ffprobe (format, duration, bitrate, sample rate, channels)
    │ validate container/extension, size/type limits
-   │ waveform (720 buckets) + voice/breath intervals + maqam suggestion
-   │ snapshot existing tags (metadata suggestions, never auto-trusted)
+   │ waveform (720 buckets) + voice/breath intervals + F0 quarter-tone maqam suggestion
+   │ snapshot existing tags + map conservatively by audio type (never auto-trusted)
+   │ local Whisper transcription (Tarteel Quran model for recitations, general base otherwise)
+   │ normalized Quran passage match → surah/ayah suggestions
    ▼
 upload_requests.status = PENDING (staff queue)
    │ REVIEWER/ADMIN approves (maps/confirms metadata) or rejects (reason)
@@ -180,7 +186,7 @@ track created (status DRAFT, version 1) + process_track job
    │   MP3 → libmp3lame (or compatible copy) · FLAC → flac · WAV → pcm_s16le
    │   OGG → libvorbis · M4A/MP4 → AAC · AAC → ADTS
    │ compute content fingerprint + acoustic fingerprint
-   │ generate info-rich default cover if none uploaded; write signed tags + envelope + trailer → storage/masters/<id>/master.<ext>
+   │ generate info-rich optimized JPEG cover (explicit Arabic shaping, BASIC layout) if none uploaded; write signed tags + envelope + trailer → storage/masters/<id>/master.<ext>
    │ generate 3 HLS renditions (64k/128k/192k AAC 44.1 kHz, 6 s segments) + master.m3u8
    │ save waveform to storage/public/waveforms/<id>.json
    │ register envelope in provenance_registry, status → READY
@@ -360,11 +366,13 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 
 - **Segments**: `{idx, start_ms, end_ms, text, surah?, ayah?, chapter?, hadith_number?, confidence?, source}`. Validation enforces ordering, non-overlap handling (as designed in `validate_segments`), duration bounds when known, text length, and allowed reference fields.
 - **Approved lyrics are locked** for direct editing; staff must unpublish (moves to `DRAFT`) or use the explicit workflow. Computers refuse automatic regeneration over an `APPROVED` row (409) — the editorial team always approves.
-- **Generation** (`generate-lyrics` job): probes the master, extracts voiced/breath intervals, tries Vosk local transcription when the model is available, then builds alignment units in priority order:
-  - Tracks with Quran references → Uthmani ayah units from `quran_ayahs` for the referenced surah/ayahs; aligned to segments/time via DP with breath intervals and transcript cues (source `quran_breath_alignment`), confidence scored.
-  - Hadith tracks → units from the corpus entry text and chapter/number (source `hadith_corpus_alignment`).
-  - Adhan / generic tracks → adhan phrase template or raw transcript segments (source `raw_transcription` / `adhan_phrases`).
+- **Generation** (`generate-lyrics` job): probes the master, extracts voiced/breath intervals, runs local faster-whisper transcription with word timestamps (Quran-tuned Tarteel model for recitations, multilingual Whisper-base for other content), then aligns standard text to recognized words:
+  - Recitations → normalized full-corpus passage matching (`quran_match.py`) detects the recited surah/ayah passage from the transcript (works for partial surahs and ignores spoken basmala); Uthmani ayah text is aligned to word timestamps (source `quran_transcript_alignment`). Declared `quran_refs` are the fallback, and the old breath-interval alignment remains the last resort (`quran_breath_alignment`).
+  - Hadith tracks → corpus entries aligned to transcript timestamps (`hadith_transcript_alignment`) with breath fallback (`hadith_corpus_alignment`).
+  - Adhan → standard phrases aligned to transcript words (`adhan_transcript_alignment`) with fallback (`adhan_phrases`).
+  - Other content → timestamped Whisper transcript segments (`raw_transcription`).
   - Seed lyrics are written as curated drafts/sources (`quran_ayah_timing`, `hadith_text_alignment`, `planned_lines`).
+  - Low-confidence unmatched units are dropped instead of being shown at invented timestamps; sparse word gaps are interpolated between verified anchors.
 - **Mushaf integration**: approved segments carrying `surah`/`ayah` power per-ayah recitation lookup and "play from this ayah" timestamps; the Mushaf page overlays ayah polygons on quran.ws SVG pages and highlights the selected ayah, listing recitations whose timings cover it.
 - **Player sync**: approved lyrics are fetched per track; the active line is chosen from the player's `currentTime` (binary search over sorted starts) and rendered in the expanded player; clicking a line seeks. The staff lyrics editor highlights the active section during playback and auto-scrolls the sections list as playback advances.
 
@@ -398,7 +406,7 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 ## 11. Jobs, reliability & retention
 
 - **Durable queue**: `jobs(id, type, payload_json, status QUEUED|RUNNING|DONE|FAILED, attempts, max_attempts, run_at, locked_at, error, timestamps)`. The worker runs in the app's lifespan as an asyncio loop (single process), claims one job at a time with an atomic `UPDATE … WHERE status='QUEUED'`, updates a `worker_heartbeat` row, and recovers orphaned `RUNNING` jobs on startup (requeue or fail based on attempts).
-- **Job types**: `analyze_upload` (with downloads of remote artwork), `process_track`, `generate_lyrics`, `build_download`, `deliver_outbox`, `rebuild_recommendations`, `rebuild_trending`, `retention_cleanup`, `reconcile_media`, `rebuild_search`, `retag_all`, `refresh_default_artwork` (one-off regeneration and re-signing of default covers on older deployments). Periodic schedulers enqueue deduped maintenance jobs at startup and on intervals.
+- **Job types**: `analyze_upload` (with downloads of remote artwork), `process_track`, `generate_lyrics`, `build_download`, `deliver_outbox`, `rebuild_recommendations`, `rebuild_trending`, `retention_cleanup`, `reconcile_media`, `rebuild_search`, `retag_all`, `refresh_default_artwork` (one-off corrected JPEG cover regeneration and re-signing while skipping custom artwork), `refresh_upload_analysis` (v2 reanalysis of older uploads), `refresh_auto_lyrics` (v2 regeneration of old auto-generated DRAFT lyrics). Periodic schedulers enqueue deduped maintenance jobs at startup and on intervals.
 - **Retries**: each job has `max_attempts`; failures store a sanitized error and set `FAILED`; staff dashboard/jobs endpoint exposes status. Track-level pipeline failures mark the track `FAILED` with error info instead of leaving partial `READY`.
 - **Startup**: DB schema init (idempotent), settings init, key load, seeding (reference data, accounts, demo optional), job recovery, worker start, periodic enqueue. Graceful shutdown stops the worker and closes DB connections.
 - **Health & readiness**: `/api/health` liveness; `/api/ready` checks DB read/write, storage writable, FFmpeg/FFprobe presence, worker heartbeat age, signing key availability, returning 503 when a required check fails.
@@ -438,13 +446,15 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 - **Player**: one shared `<audio data-tahbeer-player>` element created in context; HLS sources attach hls.js when supported and MSE exists, falling back to progressive stream URL from the API (e.g. `/api/media/...` / HLS master). On errors it tries recovery/fallback and reports to toasts + error telemetry. Media Session metadata (title, artist, artwork, album) and handlers (play/pause/seek/next/prev) are kept in sync. Listening sessions flush at 10-second intervals and on pause/end; queue end triggers `/api/recommendations/next`.
 - **Accessibility**: landmarks, skip-friendly structure, focus-visible outlines, keyboard-accessible controls, `aria-label`s bilingual, reduced-motion media query, contrast-checked palettes, semantic buttons/links, title attributes on icon-only controls.
 - **Performance**: route-level code splitting where helpful (large libs such as Leaflet/Recharts live in route modules), lazy images/artwork, HLS adaptive playback, small waveform JSON, immutable cache headers for media/assets, font subset files bundled locally (no third-party font requests, compatible with strict CSP).
+- **Typography & brand**: Noto Kufi Arabic + Plus Jakarta Sans for display headings (distinct from IBM Plex Sans Arabic + Inter body), KFGQPC Uthmanic Script HAFS (`frontend/public/fonts/kfgqpc-uthmanic-hafs.woff`) for Quran text; colored theme-aware `Logo` with a tight viewBox and regenerated PWA icons.
+- **Reference display**: `QuranRefs.tsx` formats refs everywhere as localized chips (e.g. «سورة النمل • الآيات ٧٦–٩٣», full-surah chips, numbered ayah ranges), surahs are always named; track hero shows performer and place lines; maqam chips show bare names. Upload/staff genre selectors list all genres flat (including base types), and the place input supports explicit new-place entry and Enter without submitting the form.
 - **Error handling**: React error boundary with bilingual fallback and retry; global `unhandledrejection`/`error` reporting to `/api/errors/report`; toast feedback for user actions; explicit empty states for every list.
 
 ---
 
 ## 15. Seed data & test strategy
 
-- Seeding is idempotent (guarded by `system_settings` flags such as `seed_demo_done` and existence checks per domain) and runs at startup when needed. Reference data (surahs/ayahs from `seed_assets/quran-uthmani.json`, taxonomy, performers, places, hadith corpus, curated sections, demo users) is always created; the 18-track demo catalog is created only if `TAHBEER_SEED_DEMO` is enabled and `seed_assets/manifest.json` exists. Demo audio assets are copied to `storage/seed/` as quarantine sources and processed asynchronously like real uploads, with seeded approved lyrics and registry entries; tracks without uploaded artwork receive generated covers naming type/title/performer/place before signing. Startup content migrations are idempotent (including seasonal section naming and upserting the full 20-riwaya list).
+- Seeding is idempotent (guarded by `system_settings` flags such as `seed_demo_done` and existence checks per domain) and runs at startup when needed. Reference data (surahs/ayahs from `seed_assets/quran-uthmani.json`, taxonomy, performers, places, hadith corpus, curated sections, demo users) is always created; the 18-track demo catalog is created only if `TAHBEER_SEED_DEMO` is enabled and `seed_assets/manifest.json` exists. Demo audio assets are copied to `storage/seed/` as quarantine sources and processed asynchronously like real uploads, with seeded approved lyrics and registry entries; tracks without uploaded artwork receive generated covers naming type/title/performer/place before signing. Startup content migrations are idempotent (including seasonal section naming, upserting the full 20-riwaya list, corrected generated artwork, v2 upload analysis and regeneration of old auto-generated lyric drafts).
 - `tools/smoke_test.py` validates the contract end to end against a running server on a fresh data directory, including negative verification cases (tampered tag, stripped provenance, unrelated audio, spoofed copyright), role restrictions, moderation flows and privacy boundaries. Static checks: Python compilation of the backend and `tsc --noEmit` + `vite build` for the frontend.
 
 ---
@@ -453,5 +463,5 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 
 - SQLite + single in-process worker is deliberate for a free, single-node deployment; scaling out requires moving jobs to an external queue and replacing the process-local rate limiter.
 - Mushaf page SVGs depend on the free quran.ws CDN at read time; if unavailable, the UI shows a bilingual fallback while ayah text/recitations from the local database remain usable.
-- Vosk Arabic small model is tuned for short MSA/Levantine/Tunisian speech; generated lyrics are **drafts** and may be empty or approximate for sung/music-heavy recordings. The ADTS/AAC/MP4/FLAC/OGG/WAV tag paths are covered by engine-level tests and the writer/reader symmetry; the demo catalog masters are MP3 (the dominant distribution format) while the tagging engine supports all listed containers.
+- **Speech analysis**: the Tarteel Quran Whisper model is tuned for Quran recitation and is used for recitation tracks; multilingual Whisper-base handles other content (nasheeds, dua, adhan) approximately. Maqam suggestions are advisory from estimated vocal F0 contours over quarter-tone templates and can be ambiguous on short or heavily echoed clips, so editorial review is required. Generated lyrics are **drafts** until approved. The ADTS/AAC/MP4/FLAC/OGG/WAV tag paths are covered by engine-level tests and the writer/reader symmetry; the demo catalog masters are MP3 (the dominant distribution format) while the tagging engine supports all listed containers.
 - Acoustic fingerprinting falls back to a spectral heuristic when `fpcalc` is not installed in the runtime image; content fingerprints (SHA-256 of decoded PCM) are always exact.

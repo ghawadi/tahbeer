@@ -11,6 +11,7 @@ from .config import settings
 from .db import audit, j, now_iso, one, pj, rows
 from .lyrics_align import align_units_with_breaths, build_adhan_phrases
 from .media import transcribe_audio, voiced_intervals
+from .quran_match import align_units_to_words, get_index as get_quran_index, quran_word_tokens
 from .track_service import (
     ROOT_ADHAN,
     ROOT_HADITH,
@@ -290,23 +291,100 @@ def _hadith_units(conn, track: dict) -> list[dict]:
 
 def _raw_segments(transcript: dict, duration_ms: int) -> list[dict]:
     segs: list[dict] = []
+    limit = max(1, int(duration_ms or 0))
     for s in transcript.get("segments") or []:
         text = str(s.get("text") or "").strip()
         if not text:
             continue
-        start = max(0, int(s["start_ms"]))
-        end = min(max(start + 1, int(s["end_ms"])), max(start + 1, duration_ms))
+        start = max(0, int(s.get("start_ms") or 0))
+        end = max(start + 150, int(s.get("end_ms") or start + 800))
+        if limit > 1:
+            if start >= limit:
+                continue
+            end = min(end, limit)
         if segs and start < segs[-1]["end_ms"]:
             start = segs[-1]["end_ms"]
             if end <= start:
                 continue
-        segs.append({"start_ms": start, "end_ms": end, "text": text, "confidence": s.get("confidence"), "source": "raw_transcription"})
+        segs.append({
+            "start_ms": start,
+            "end_ms": max(start + 1, end),
+            "text": text,
+            "confidence": s.get("confidence"),
+            "source": "raw_transcription",
+        })
+    if segs:
+        return segs
+    # Fallback: group raw transcript words into short lines.
+    words = sorted(transcript.get("words") or [], key=lambda w: int(w.get("start_ms") or 0))
+    current: list[dict] = []
+    def flush():
+        nonlocal current
+        if not current:
+            return
+        start = max(0, int(current[0].get("start_ms") or 0))
+        end = max(start + 150, int(current[-1].get("end_ms") or start + 500))
+        if limit > 1:
+            end = min(end, limit)
+        text = " ".join(str(w.get("word") or "").strip() for w in current if str(w.get("word") or "").strip())
+        confs = [float(w.get("conf") or 0.0) for w in current if w.get("conf") is not None]
+        if text:
+            segs.append({
+                "start_ms": start,
+                "end_ms": max(start + 1, end),
+                "text": text,
+                "confidence": round(sum(confs) / len(confs), 3) if confs else None,
+                "source": "raw_transcription",
+            })
+        current = []
+    for w in words:
+        if not str(w.get("word") or "").strip():
+            continue
+        if current:
+            gap = int(w.get("start_ms") or 0) - int(current[-1].get("end_ms") or 0)
+            if gap > 700 or len(current) >= 9:
+                flush()
+        current.append(w)
+    flush()
     return segs
+
+
+def _all_quran_rows(conn) -> list[dict]:
+    return rows(
+        conn,
+        "SELECT q.surah, q.ayah, q.text_simple, q.text_uthmani, s.name_ar, s.name_en, s.ayah_count "
+        "FROM quran_ayahs q JOIN quran_surahs s ON s.number = q.surah ORDER BY q.surah, q.ayah",
+    )
+
+
+def _aligned_to_segments(units: list[dict], aligned: dict, source: str) -> list[dict]:
+    out: list[dict] = []
+    for seg in aligned.get("segments") or []:
+        if not seg.get("has_match"):
+            continue
+        cov = float(seg.get("coverage") or 0.0)
+        if cov < 0.12:
+            continue
+        item = {
+            "start_ms": int(seg["start_ms"]),
+            "end_ms": int(seg["end_ms"]),
+            "text": seg.get("text") or "",
+            "confidence": seg.get("confidence"),
+            "source": source,
+        }
+        for key in ("surah", "ayah", "chapter", "hadith_number"):
+            if seg.get(key) is not None:
+                item[key] = seg[key]
+        if item["text"].strip():
+            out.append(item)
+    return out
 
 
 def generate_draft_for_track(conn, track_id: str) -> dict:
     """Background generator. Always produces a draft for unpublished lyrics;
-    approved lyrics block automatic regeneration."""
+    approved lyrics block automatic regeneration. Uses local Whisper
+    transcription, then aligns exact canonical Quran/hadith/adhan text to the
+    recognized word timestamps before falling back to breath-interval timing."""
     track = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
     if not track:
         raise LyricsError("المقطع غير موجود / Track not found", "track_not_found")
@@ -317,49 +395,99 @@ def generate_draft_for_track(conn, track_id: str) -> dict:
     if not track.get("master_path") or not __import__("os").path.exists(master):
         raise LyricsError("الملف الرئيسي غير متاح لتوليد الكلمات / Master audio is unavailable", "master_missing")
     duration_ms = int(round(float(track.get("duration_sec") or 0) * 1000))
-    transcript = transcribe_audio(master)
-    intervals = voiced_intervals(master, float(track.get("duration_sec") or 0) or None)
     root = genre_root_id(conn, track.get("genre_id"))
+    mode = "quran" if root == ROOT_RECITATIONS else "general"
+    transcript = transcribe_audio(master, mode=mode)
+    words = transcript.get("words") or []
+    intervals = voiced_intervals(master, float(track.get("duration_sec") or 0) or None)
     source = "raw_transcription"
     segments: list[dict] = []
 
     if root == ROOT_RECITATIONS:
-        units = _quran_units(conn, track)
-        if units:
-            aligned = align_units_with_breaths(units, duration_ms, intervals, transcript.get("text") or "", transcript.get("segments") or [])
-            segments = [
-                {"start_ms": a["start_ms"], "end_ms": a["end_ms"], "text": u["text"], "surah": u["surah"], "ayah": u["ayah"], "confidence": a["confidence"], "source": "quran_breath_alignment"}
-                for u, a in zip(units, aligned)
-            ]
-            source = "quran_breath_alignment"
+        declared_units = _quran_units(conn, track)
+        quran_match_used = False
+        if words:
+            idx = get_quran_index(_all_quran_rows(conn))
+            t_tokens, _owners = quran_word_tokens(words)
+            matches = idx.match_tokens(t_tokens, top_k=1) if t_tokens else []
+            if matches:
+                best = matches[0]
+                global_units = []
+                for row in idx.ayah_rows_for(best["surah"], best["ayahs"]):
+                    global_units.append({
+                        "text": row["text"],
+                        "surah": int(row["surah"]),
+                        "ayah": int(row["ayah"]),
+                    })
+                aligned = align_units_to_words(global_units, words, duration_ms) if global_units else None
+                if aligned:
+                    segs = _aligned_to_segments(global_units, aligned, "quran_transcript_alignment")
+                    if segs and float(aligned.get("overall_coverage") or 0) >= 0.18:
+                        # Make timestamps continuous and keep all matched ayahs.
+                        segments = segs
+                        source = "quran_transcript_alignment"
+                        quran_match_used = True
+        if not quran_match_used and declared_units:
+            if words:
+                aligned = align_units_to_words(declared_units, words, duration_ms, min_coverage=0.10)
+                if aligned:
+                    segs = _aligned_to_segments(declared_units, aligned, "quran_transcript_alignment")
+                    if segs and float(aligned.get("overall_coverage") or 0) >= 0.15:
+                        segments = segs
+                        source = "quran_transcript_alignment"
+                        quran_match_used = True
+            if not quran_match_used:
+                aligned = align_units_with_breaths(declared_units, duration_ms, intervals, transcript.get("text") or "", transcript.get("segments") or [])
+                segments = [
+                    {"start_ms": a["start_ms"], "end_ms": a["end_ms"], "text": u["text"], "surah": u["surah"], "ayah": u["ayah"], "confidence": a["confidence"], "source": "quran_breath_alignment"}
+                    for u, a in zip(declared_units, aligned)
+                ]
+                source = "quran_breath_alignment"
     elif root == ROOT_HADITH:
         units = _hadith_units(conn, track)
         if units:
-            aligned = align_units_with_breaths(units, duration_ms, intervals, transcript.get("text") or "", transcript.get("segments") or [])
-            segments = [
-                {"start_ms": a["start_ms"], "end_ms": a["end_ms"], "text": u["text"], "chapter": u["chapter"], "hadith_number": u["hadith_number"], "confidence": a["confidence"], "source": "hadith_corpus_alignment"}
-                for u, a in zip(units, aligned)
-            ]
-            source = "hadith_corpus_alignment"
+            aligned = align_units_to_words(units, words, duration_ms) if words else None
+            segs = _aligned_to_segments(units, aligned, "hadith_transcript_alignment") if aligned and float(aligned.get("overall_coverage") or 0) >= 0.22 else []
+            if segs:
+                segments = segs
+                source = "hadith_transcript_alignment"
+            else:
+                aligned_b = align_units_with_breaths(units, duration_ms, intervals, transcript.get("text") or "", transcript.get("segments") or [])
+                segments = [
+                    {"start_ms": a["start_ms"], "end_ms": a["end_ms"], "text": u["text"], "chapter": u["chapter"], "hadith_number": u["hadith_number"], "confidence": a["confidence"], "source": "hadith_corpus_alignment"}
+                    for u, a in zip(units, aligned_b)
+                ]
+                source = "hadith_corpus_alignment"
     elif root == ROOT_ADHAN:
         phrases = build_adhan_phrases(track.get("title") or "")
         units = [{"text": p} for p in phrases]
-        aligned = align_units_with_breaths(units, duration_ms, intervals, transcript.get("text") or "", transcript.get("segments") or [])
-        segments = [
-            {"start_ms": a["start_ms"], "end_ms": a["end_ms"], "text": u["text"], "confidence": a["confidence"], "source": "adhan_phrases"}
-            for u, a in zip(units, aligned)
-        ]
-        source = "adhan_phrases"
+        aligned = align_units_to_words(units, words, duration_ms) if words else None
+        segs = _aligned_to_segments(units, aligned, "adhan_transcript_alignment") if aligned and float(aligned.get("overall_coverage") or 0) >= 0.22 else []
+        if segs:
+            segments = segs
+            source = "adhan_transcript_alignment"
+        else:
+            aligned_b = align_units_with_breaths(units, duration_ms, intervals, transcript.get("text") or "", transcript.get("segments") or [])
+            segments = [
+                {"start_ms": a["start_ms"], "end_ms": a["end_ms"], "text": u["text"], "confidence": a["confidence"], "source": "adhan_phrases"}
+                for u, a in zip(units, aligned_b)
+            ]
+            source = "adhan_phrases"
 
     if not segments and source == "raw_transcription":
         segments = _raw_segments(transcript, duration_ms or int(max(1000, (intervals[-1][1] if intervals else 1000))))
         source = "raw_transcription"
 
-    # Validated + saved as draft (even if empty when ASR has nothing to transcribe).
     clean = validate_segments(segments, float(track.get("duration_sec") or 0), allow_empty=True)
     _upsert_lyrics_row(conn, track_id, "DRAFT", source, generated=True)
     _replace_segments(conn, track_id, clean)
-    return {"skipped": False, "segment_count": len(clean), "source": source, "transcript_available": bool(transcript.get("available"))}
+    return {
+        "skipped": False,
+        "segment_count": len(clean),
+        "source": source,
+        "transcript_available": bool(transcript.get("available")),
+        "engine": transcript.get("engine") or "",
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -486,6 +486,9 @@ def seed_demo(conn, users: dict[str, str]) -> None:
     _seed_library_and_listening(conn, users, created)
     set_setting("seed_demo_done", True, conn)
     set_setting("default_artwork_v1_done", True, conn)
+    set_setting("default_artwork_v2_done", True, conn)
+    set_setting("analysis_v2_done", True, conn)
+    set_setting("auto_lyrics_v2_done", True, conn)
     audit("seed.demo_catalog", {"id": admin_id, "email": settings.default_admin_email, "role": "ADMIN"}, "catalog", None, f"Seeded demo catalog with {len(created)} tracks and queued processing jobs", conn=conn)
     log.info("seeded demo catalog metadata for %d tracks (processing queued)", len(created))
 
@@ -662,4 +665,16 @@ def seed_all() -> None:
             if scalar(conn, "SELECT COUNT(*) FROM tracks", default=0) > 0:
                 enqueue_job(conn, "refresh_default_artwork", {"trigger": "content_update"}, max_attempts=1, dedupe=True)
             set_setting("default_artwork_v1_done", True, conn)
+        if not get_setting("default_artwork_v2_done", False, conn):
+            if scalar(conn, "SELECT COUNT(*) FROM tracks", default=0) > 0:
+                enqueue_job(conn, "refresh_default_artwork", {"trigger": "content_update"}, max_attempts=1, dedupe=True)
+            set_setting("default_artwork_v2_done", True, conn)
+        if not get_setting("analysis_v2_done", False, conn):
+            if scalar(conn, "SELECT COUNT(*) FROM upload_requests WHERE analysis_json IS NOT NULL", default=0) > 0:
+                enqueue_job(conn, "refresh_upload_analysis", {"trigger": "v2"}, max_attempts=1, dedupe=True)
+            set_setting("analysis_v2_done", True, conn)
+        if not get_setting("auto_lyrics_v2_done", False, conn):
+            if scalar(conn, "SELECT COUNT(*) FROM lyrics WHERE status = 'DRAFT'", default=0) > 0:
+                enqueue_job(conn, "refresh_auto_lyrics", {"trigger": "v2"}, max_attempts=1, dedupe=True)
+            set_setting("auto_lyrics_v2_done", True, conn)
     log.info("seeding complete")

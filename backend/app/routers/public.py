@@ -1194,7 +1194,14 @@ def ready(response: Response):
     try:
         ff = _shutil.which(settings.ffmpeg_bin) or (settings.ffmpeg_bin if Path(settings.ffmpeg_bin).exists() else None)
         fp = _shutil.which(settings.ffprobe_bin) or (settings.ffprobe_bin if Path(settings.ffprobe_bin).exists() else None)
-        checks["media_tools"] = {"ok": bool(ff and fp), "ffmpeg": bool(ff), "ffprobe": bool(fp), "fpcalc": bool(_shutil.which(settings.fpcalc_bin)), "vosk_model": bool(settings.vosk_model_path and Path(settings.vosk_model_path).exists()), "chromaprint": bool(_shutil.which(settings.fpcalc_bin))}
+        checks["media_tools"] = {
+            "ok": bool(ff and fp), "ffmpeg": bool(ff), "ffprobe": bool(fp),
+            "fpcalc": bool(_shutil.which(settings.fpcalc_bin)),
+            "whisper_quran": bool(settings.whisper_quran_model and Path(settings.whisper_quran_model).exists()),
+            "whisper_general": bool(settings.whisper_general_model and Path(settings.whisper_general_model).exists()),
+            "vosk_model": bool(settings.vosk_model_path and Path(settings.vosk_model_path).exists()),
+            "chromaprint": bool(_shutil.which(settings.fpcalc_bin)),
+        }
         if not checks["media_tools"]["ok"]:
             overall = False
     except Exception as exc:
