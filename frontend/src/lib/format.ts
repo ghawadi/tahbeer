@@ -1,28 +1,32 @@
 import type { Locale } from "./api";
 
-const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
-
-export function toArabicDigits(text: string): string {
-  return text.replace(/\d/g, (d) => AR_DIGITS[Number(d)]);
+/** Convert any Arabic-Indic / Extended Arabic-Indic digits to Western 0-9. */
+export function toWesternDigits(text: string): string {
+  return text.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => {
+    const code = d.charCodeAt(0);
+    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
+  });
 }
 
 export function padDigits(value: number, width: number, locale: Locale): string {
-  const raw = String(Math.max(0, Math.floor(value))).padStart(width, "0");
-  return locale === "ar" ? toArabicDigits(raw) : raw;
+  void locale;
+  return String(Math.max(0, Math.floor(value))).padStart(width, "0");
 }
 
 export function num(value: number | string | null | undefined, locale: Locale): string {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return locale === "ar" ? "٠" : "0";
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "0";
   try {
-    return new Intl.NumberFormat(locale === "ar" ? "ar-SA-u-nu-arab" : "en-US").format(Number(value));
+    const formatted = new Intl.NumberFormat(locale === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(Number(value));
+    return toWesternDigits(formatted);
   } catch {
-    return locale === "ar" ? toArabicDigits(String(value)) : String(value);
+    return toWesternDigits(String(value));
   }
 }
 
 export function compactNum(value: number, locale: Locale): string {
   try {
-    return new Intl.NumberFormat(locale === "ar" ? "ar-SA-u-nu-arab" : "en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+    const formatted = new Intl.NumberFormat(locale === "ar" ? "ar-SA-u-nu-latn" : "en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+    return toWesternDigits(formatted);
   } catch {
     return num(value, locale);
   }
@@ -58,7 +62,7 @@ const COUNT_FORMS: Record<string, CountForms> = {
   play: { one: "مرة تشغيل واحدة", two: "مرتا تشغيل", few: "مرات تشغيل", many: "مرة تشغيل", hundred: "مرة تشغيل", enOne: "play", enOther: "plays" },
 };
 
-/** Arabic counted-noun phrase with locale digits, e.g. ٥ مقاطع / ١٥ مقطعاً. */
+/** Arabic counted-noun phrase with Western digits, e.g. 5 مقاطع / 15 مقطعاً. */
 export function arCount(n: number | null | undefined, key: string): string {
   const count = Math.max(0, Number(n) || 0);
   const f = COUNT_FORMS[key];
@@ -83,12 +87,12 @@ export function countPhrase(n: number | null | undefined, locale: Locale, key: s
 }
 
 export function formatDuration(totalSeconds: number | null | undefined, locale: Locale = "ar", forceHours = false): string {
+  void locale;
   const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  const raw = h > 0 || forceHours ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-  return locale === "ar" ? toArabicDigits(raw) : raw;
+  return h > 0 || forceHours ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
 export function formatDurationWords(totalSeconds: number | null | undefined, locale: Locale = "ar"): string {
@@ -120,11 +124,11 @@ function safeDate(year: number, monthIndex: number, day: number): Date | null {
 }
 
 function fmtCal(date: Date, locale: Locale, calendar: "gregory" | "islamic-umalqura", opts: Intl.DateTimeFormatOptions): string {
-  const tag = locale === "ar" ? `ar-SA-u-ca-${calendar}-nu-arab` : `en-US-u-ca-${calendar}`;
+  const tag = locale === "ar" ? `ar-SA-u-ca-${calendar}-nu-latn` : `en-US-u-ca-${calendar}`;
   try {
-    return new Intl.DateTimeFormat(tag, { ...opts, timeZone: "UTC" }).format(date);
+    return toWesternDigits(new Intl.DateTimeFormat(tag, { ...opts, timeZone: "UTC" }).format(date));
   } catch {
-    return new Intl.DateTimeFormat(locale === "ar" ? "ar" : "en", { ...opts, timeZone: "UTC" }).format(date);
+    return toWesternDigits(new Intl.DateTimeFormat(locale === "ar" ? "ar-SA-u-nu-latn" : "en", { ...opts, timeZone: "UTC" }).format(date));
   }
 }
 
@@ -165,9 +169,9 @@ export function formatDateTime(iso: string | null | undefined, locale: Locale): 
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   try {
-    return new Intl.DateTimeFormat(locale === "ar" ? "ar-SA-u-ca-gregory-nu-arab" : "en-GB", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
+    return toWesternDigits(new Intl.DateTimeFormat(locale === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(d));
   } catch {
-    return d.toLocaleString();
+    return toWesternDigits(d.toLocaleString(locale === "ar" ? "ar-SA-u-nu-latn" : "en-GB"));
   }
 }
 
@@ -176,9 +180,9 @@ export function formatDate(iso: string | null | undefined, locale: Locale, opts:
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   try {
-    return new Intl.DateTimeFormat(locale === "ar" ? "ar-SA-u-ca-gregory-nu-arab" : "en-GB", opts).format(d);
+    return toWesternDigits(new Intl.DateTimeFormat(locale === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", opts).format(d));
   } catch {
-    return d.toLocaleDateString();
+    return toWesternDigits(d.toLocaleDateString(locale === "ar" ? "ar-SA-u-nu-latn" : "en-GB", opts));
   }
 }
 
@@ -212,7 +216,7 @@ export function timeAgo(iso: string | null | undefined, locale: Locale): string 
     val = diff / 60;
   }
   try {
-    return new Intl.RelativeTimeFormat(locale === "ar" ? "ar" : "en", { numeric: "auto" }).format(Math.round(val), unit);
+    return toWesternDigits(new Intl.RelativeTimeFormat(locale === "ar" ? "ar-u-nu-latn" : "en", { numeric: "auto" }).format(Math.round(val), unit));
   } catch {
     return formatDate(iso, locale);
   }

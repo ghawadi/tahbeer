@@ -36,7 +36,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useI18n } from "../lib/i18n";
-import { useAuth, useToast } from "../context/AppContexts";
+import { useAuth, useStaffAuth, useToast } from "../context/AppContexts";
 import { errText, get, patch, post, uploadWithProgress, type Track } from "../lib/api";
 import { countPhrase, formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../lib/format";
 import { Badge, Button, EmptyState, Field, InfoRow, PageLoader, StatusBadge, cn } from "../components/ui";
@@ -46,6 +46,7 @@ import { Badge, Button, EmptyState, Field, InfoRow, PageLoader, StatusBadge, cn 
 // ===========================================================================
 export function VerifyPage() {
   const { t, l, locale, to } = useI18n();
+  const { staff } = useStaffAuth();
   const { toast } = useToast();
   const [config, setConfig] = useState<any | null>(null);
   const [pubKey, setPubKey] = useState<any | null>(null);
@@ -202,11 +203,11 @@ export function VerifyPage() {
                     {result.envelope ? (
                       <div className="mt-2">
                         <InfoRow label={l("الصيغة", "Magic")} mono>{result.envelope.magic}</InfoRow>
-                        <InfoRow label={l("إصدار الغلاف", "Envelope version")}>{num(result.envelope.envelope_version || 0, locale)}</InfoRow>
+                        {staff && <InfoRow label={l("إصدار الغلاف", "Envelope version")}>{num(result.envelope.envelope_version || 0, locale)}</InfoRow>}
                         <InfoRow label={l("معرّف المفتاح", "Key ID")} mono>{result.envelope.key_id}</InfoRow>
                         <InfoRow label={l("الخوارزمية", "Algorithm")}>{result.envelope.algorithm}</InfoRow>
                         <InfoRow label={l("معرّف التسجيل", "Track ID")} mono>{result.envelope.track_id || "—"}</InfoRow>
-                        <InfoRow label={l("الإصدار الموقّع", "Signed version")}>{num(result.envelope.track_version || 0, locale)}</InfoRow>
+                        {staff && <InfoRow label={l("الإصدار الموقّع", "Signed version")}>{num(result.envelope.track_version || 0, locale)}</InfoRow>}
                         <InfoRow label={l("ملخص البيانات الموقّعة", "Signed payload digest")} mono>{result.envelope.payload_digest}</InfoRow>
                         <InfoRow label={l("التوقيع", "Signature")} mono>{result.envelope.signature}</InfoRow>
                         <InfoRow label={l("بصمة المحتوى في الغلاف", "Envelope content fingerprint")} mono>{result.envelope.content_fingerprint}</InfoRow>
@@ -222,7 +223,7 @@ export function VerifyPage() {
                       <InfoRow label={l("مطابقة سجل الإثبات", "Registry match")}>
                         {reg?.matched ? <Badge tone="success"><CheckCircle2 size={12} /> {l("مطابق ومسجل", "Matched & registered")}</Badge> : <Badge tone="danger"><XCircle size={12} /> {l("غير مطابق", "Not matched")}</Badge>}
                       </InfoRow>
-                      {reg?.track_id && <InfoRow label={l("التسجيل في السجل", "Registered track")} mono>{reg.track_id} • v{num(reg.track_version || 0, locale)}</InfoRow>}
+                      {reg?.track_id && <InfoRow label={l("التسجيل في السجل", "Registered track")} mono>{reg.track_id}{staff ? ` • v${num(reg.track_version || 0, locale)}` : ""}</InfoRow>}
                       <InfoRow label={l("مطابقة بصمة المحتوى", "Content fingerprint match")}>{reg?.content_match ? l("نعم", "Yes") : l("لا", "No")}</InfoRow>
                       <InfoRow label={l("مطابقة البصمة الصوتية", "Acoustic fingerprint match")}>{reg?.acoustic_match ? l("نعم", "Yes") : l("لا", "No")}</InfoRow>
                       <InfoRow label={l("بصمة المحتوى المحسوبة", "Computed content fingerprint")} mono>{reg?.content_fingerprint}</InfoRow>
@@ -237,7 +238,7 @@ export function VerifyPage() {
                 <div className="panel p-5 sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="flex items-center gap-2 font-display text-lg font-bold"><FileSearch size={18} className="text-gold" /> {l("الحقول المفكوكة من وسوم الملف", "Fields decoded from embedded tags")}</h3>
-                    {result.verdict === "authentic" && <Badge tone="success">{l("الإصدار", "Version")} {num(embedded?.track_number || 0, locale)}</Badge>}
+                    {staff && result.verdict === "authentic" && <Badge tone="success">{l("الإصدار", "Version")} {num(embedded?.track_number || 0, locale)}</Badge>}
                   </div>
                   <p className="mt-1 text-xs leading-6 text-muted">{l("تُقرأ من مواضع الوسوم القياسية في الحاوية وتُقارن بالحمولة الموقّعة. الحقول الفارغة تعني عدم وجود وسم مطابق.", "Read from standard container tag locations and compared with the signed payload. Missing values mean no matching tag is present.")}</p>
                   {embedded && (embedded.title || embedded.performers?.length || embedded.genre || embedded.content_fingerprint) ? (
@@ -255,10 +256,10 @@ export function VerifyPage() {
                       </div>
                       <div>
                         <InfoRow label={l("تاريخ التسجيل", "Recording date")}>{embedded.recording_date || "—"}</InfoRow>
-                        <InfoRow label={l("رقم المسار = الإصدار الموقّع", "Track number = signed version")}>{num(embedded.track_number || 0, locale)}</InfoRow>
+                        {staff && <InfoRow label={l("رقم المسار = الإصدار الموقّع", "Track number = signed version")}>{num(embedded.track_number || 0, locale)}</InfoRow>}
                         <InfoRow label={l("رقم القرص / المجموعة", "Disc number / compilation")}>{num(embedded.disc_number || 1, locale)} / {embedded.compilation ? l("نعم", "Yes") : l("لا", "No")}</InfoRow>
                         <InfoRow label={l("الناشر (نسخ التنزيل فقط)", "Publisher (download copies only)")}>{embedded.publisher || "—"}</InfoRow>
-                        <InfoRow label={l("التقييم الخاص (نسخ التنزيل فقط)", "Private rating (download copies only)")}>{embedded.private_rating ? `${num(embedded.private_rating, locale)} / ٥` : "—"}</InfoRow>
+                        <InfoRow label={l("التقييم الخاص (نسخ التنزيل فقط)", "Private rating (download copies only)")}>{embedded.private_rating ? `${num(embedded.private_rating, locale)} / 5` : "—"}</InfoRow>
                         <InfoRow label={l("الملاحظة الخاصة (نسخ التنزيل فقط)", "Private comment (download copies only)")}>{embedded.private_comment || "—"}</InfoRow>
                         <InfoRow label={l("معرّف التسجيل", "Track identity")} mono>{embedded.track_id || "—"}</InfoRow>
                         <InfoRow label={l("كلمات متزامنة", "Synchronized lyrics")}>{embedded.synced_lyrics_count ? countPhrase(embedded.synced_lyrics_count, locale, "segment") : l("لا يوجد", "None")}</InfoRow>
@@ -293,7 +294,7 @@ export function VerifyPage() {
                 <InfoRow label={l("معرّف المفتاح", "Key ID")} mono>{pubKey.key_id}</InfoRow>
                 <InfoRow label={l("البصمة", "Fingerprint")} mono>{pubKey.fingerprint}</InfoRow>
                 <InfoRow label={l("المفتاح (Base64)", "Public key (Base64)")} mono>{pubKey.public_key_base64}</InfoRow>
-                <InfoRow label={l("صيغة الغلاف", "Envelope format")} mono>{pubKey.envelope_magic} / v{pubKey.envelope_version}</InfoRow>
+                <InfoRow label={l("صيغة الغلاف", "Envelope format")} mono>{pubKey.envelope_magic}{staff ? ` / v${pubKey.envelope_version}` : ""}</InfoRow>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <a href="/api/verify/public-key" target="_blank" rel="noreferrer" className="btn-secondary btn-sm"><ExternalLink size={14} /> JSON</a>
                 </div>
@@ -376,8 +377,8 @@ export function FeedbackPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (title.trim().length < 3) return setError(l("العنوان يجب أن يكون ٣ أحرف على الأقل.", "Title must be at least 3 characters."));
-    if (content.trim().length < 10) return setError(l("اكتب تفاصيل أكثر (١٠ أحرف على الأقل).", "Please add more detail (at least 10 characters)."));
+    if (title.trim().length < 3) return setError(l("العنوان يجب أن يكون 3 أحرف على الأقل.", "Title must be at least 3 characters."));
+    if (content.trim().length < 10) return setError(l("اكتب تفاصيل أكثر (10 أحرف على الأقل).", "Please add more detail (at least 10 characters)."));
     setBusy(true);
     try {
       const body: any = { kind, title: title.trim(), content: content.trim() };
@@ -809,7 +810,7 @@ export function NotFoundPage() {
           <SearchX size={44} />
         </div>
       </div>
-      <div className="font-display text-7xl font-bold text-gold/70">٤٠٤</div>
+      <div className="font-display text-7xl font-bold text-gold/70">404</div>
       <h1 className="mt-2 font-display text-3xl font-bold">{l("لم نعثر على هذه الصفحة", "We couldn’t find that page")}</h1>
       <p className="mt-3 max-w-md text-sm leading-8 text-muted">{l("قد يكون الرابط قديماً أو مكتوباً بشكل غير صحيح، أو أن الصفحة نُقلت. جرّب البحث في المكتبة أو العودة إلى الصفحة الرئيسية.", "The link may be outdated or mistyped, or the page may have moved. Try searching the library or return to the home page.")}</p>
       <div className="mt-6 flex flex-wrap justify-center gap-2.5">

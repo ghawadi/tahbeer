@@ -2,15 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* King Fahd Glorious Qur'an Printing Complex — Hafs Uthmanic script */
-@font-face {
-  font-family: "KFGQPC Uthmanic Script HAFS";
-  src: url("/fonts/kfgqpc-uthmanic-hafs.woff") format("woff");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root,
 [data-theme="light"] {
   --c-bg: 245 240 229;
@@ -332,6 +323,10 @@ html[dir="rtl"] .mushaf-turning-prev {
 }
 .tb-marker > span {
   transform: rotate(45deg);
+}
+.tb-marker-selected {
+  box-shadow: 0 0 0 4px rgb(var(--c-gold) / 0.4), 0 10px 22px -6px rgb(0 0 0 / 0.6);
+  transform: rotate(-45deg) scale(1.14);
 }
 .marker-cluster-small,
 .marker-cluster-medium,

@@ -304,7 +304,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
                   </div>
                 </div>
               </div>
-              <p className="mt-2 text-[11px] leading-5 text-muted">{l("الغلاف جزء من الحمولة الموقّعة: أي تغيّر في صورته يعيد وسم الرئيسي وتوقيعه ويزيد الإصدار بمقدار ١. الرفع الفوري إجراء منفصل عن حفظ النموذج.", "Artwork is part of the signed payload: any byte change re-tags/re-signs the master and increments the version by 1. Immediate upload is a separate action from saving this form.")}</p>
+              <p className="mt-2 text-[11px] leading-5 text-muted">{l("الغلاف جزء من الحمولة الموقّعة: أي تغيّر في صورته يعيد وسم الرئيسي وتوقيعه ويزيد الإصدار بمقدار 1. الرفع الفوري إجراء منفصل عن حفظ النموذج.", "Artwork is part of the signed payload: any byte change re-tags/re-signs the master and increments the version by 1. Immediate upload is a separate action from saving this form.")}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-4">
               <Button onClick={save} loading={busy === "save"} disabled={!!busy} icon={<Save size={16} />}>{l("حفظ بيانات التسجيل", "Save track metadata")}</Button>
@@ -500,7 +500,7 @@ export function StaffTracksPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">{l("إدارة التسجيلات", "Track management")}</h1>
-          <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("ابحث في كل التسجيلات بأي حالة، عدّل بيانات التسجيل والوسوم، انشر أو ألغِ النشر، أعد الوسم، أو أعد بناء فهرس البحث. كل تعديل موقّع يزيد الإصدار بمقدار ١.", "Search all tracks in every status, edit track metadata and tags, publish or unpublish, re-tag, or rebuild the search catalog. Every signed edit increments the version by 1.")}</p>
+          <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("ابحث في كل التسجيلات بأي حالة، عدّل بيانات التسجيل والوسوم، انشر أو ألغِ النشر، أعد الوسم، أو أعد بناء فهرس البحث. كل تعديل موقّع يزيد الإصدار بمقدار 1.", "Search all tracks in every status, edit track metadata and tags, publish or unpublish, re-tag, or rebuild the search catalog. Every signed edit increments the version by 1.")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to={to("/staff/add")} className="btn-primary btn-sm"><Plus size={15} /> {l("إضافة تسجيلات", "Add tracks")}</Link>
@@ -617,6 +617,8 @@ export function StaffAddPage() {
   const [config, setConfig] = useState<any | null>(null);
   // Direct form
   const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [fileDuration, setFileDuration] = useState<number | null>(null);
   const [title, setTitle] = useState("");
   const [genreId, setGenreId] = useState("");
   const [performerNames, setPerformerNames] = useState<string[]>([]);
@@ -651,6 +653,13 @@ export function StaffAddPage() {
     get("/api/surahs").then((d) => setSurahs(d.surahs || [])).catch(() => undefined);
     get("/api/config").then(setConfig).catch(() => undefined);
   }, []);
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+
+  const replaceFile = (f: File | null) => {
+    setPreviewUrl(f ? URL.createObjectURL(f) : null);
+    setFileDuration(null);
+    setFile(f);
+  };
 
   const root = genreRootOf(genreId, options?.genres || []);
   const isQuran = root === "recitations";
@@ -686,8 +695,8 @@ export function StaffAddPage() {
     try {
       const d = await uploadWithProgress("/api/staff/direct-add", form, (p) => setProgress(p));
       setLastResult(d);
-      toast(l(`أُضيف التسجيل «${d.track?.title}» بالإصدار ١ وجدولت معالجته. سيظهر منشوراً بعد نجاح المعالجة والتوقيع.`, `Track “${d.track?.title}” added at version 1 and queued for processing. It will publish once processing and signing succeed.`), "success");
-      setFile(null); setTitle(""); setGenreId(""); setPerformerNames([]); setPlaceName(""); setMaqamat([]); setLyricists(""); setRecDate(""); setQuranRefs([]); setHadithRefs([]); setHadithBook(""); setTags([]); setArtFile(null); setRemoteArt("");
+      toast(l(`أُضيف التسجيل «${d.track?.title}» بالإصدار 1 وجدولت معالجته. سيظهر منشوراً بعد نجاح المعالجة والتوقيع.`, `Track “${d.track?.title}” added at version 1 and queued for processing. It will publish once processing and signing succeed.`), "success");
+      replaceFile(null); setTitle(""); setGenreId(""); setPerformerNames([]); setPlaceName(""); setMaqamat([]); setLyricists(""); setRecDate(""); setQuranRefs([]); setHadithRefs([]); setHadithBook(""); setTags([]); setArtFile(null); setRemoteArt("");
       if (fileRef.current) fileRef.current.value = "";
       if (artRef.current) artRef.current.value = "";
     } catch (err) {
@@ -742,21 +751,41 @@ export function StaffAddPage() {
     <div className="space-y-5">
       <div>
         <h1 className="font-display text-2xl font-bold">{l("الإضافة المباشرة والدفعية", "Direct-add & batch-add")}</h1>
-        <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار ١، أو أضف حتى ٥٠ ملفاً مشبعاً بوسوم تحبير المضمّنة. الإضافة الدفعية تتطلب مطابقة تامة للتصنيفات وتُعطّل الكلمات تلقائياً.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add up to 50 files carrying embedded Tahbeer tags. Batch-add requires exact taxonomy matches and disables lyrics by default.")}</p>
+        <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار 1، أو أضف حتى 50 ملفاً مشبعاً بوسوم تحبير المضمّنة. الإضافة الدفعية تتطلب مطابقة تامة للتصنيفات وتُعطّل الكلمات تلقائياً.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add up to 50 files carrying embedded Tahbeer tags. Batch-add requires exact taxonomy matches and disables lyrics by default.")}</p>
       </div>
-      <Tabs value={tab} onChange={(v) => setTab(v as any)} className="w-fit" tabs={[{ id: "direct", label: l("إضافة مباشرة (ملف واحد)", "Direct-add (one file)") }, { id: "batch", label: l("إضافة دفعية (حتى ٥٠ ملفاً)", "Batch-add (up to 50 files)") }]} />
+      <Tabs value={tab} onChange={(v) => setTab(v as any)} className="w-fit" tabs={[{ id: "direct", label: l("إضافة مباشرة (ملف واحد)", "Direct-add (one file)") }, { id: "batch", label: l("إضافة دفعية (حتى 50 ملفاً)", "Batch-add (up to 50 files)") }]} />
 
       {tab === "direct" && (
         <form onSubmit={submitDirect} className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <div className="space-y-5">
             <section className="panel p-5">
               <h2 className="mb-3 font-display text-lg font-bold">{l("الملف الصوتي", "Audio file")}</h2>
-              <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); setFile(e.dataTransfer.files?.[0] || null); }} className={cn("flex flex-col items-center justify-center gap-2.5 rounded-3xl border-2 border-dashed p-6 text-center transition", file ? "border-brand/50 bg-brand/[0.04]" : "border-line bg-bg/40 hover:border-gold/50")}>
+              <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); replaceFile(e.dataTransfer.files?.[0] || null); }} className={cn("flex flex-col items-center justify-center gap-2.5 rounded-3xl border-2 border-dashed p-6 text-center transition", file ? "border-brand/50 bg-brand/[0.04]" : "border-line bg-bg/40 hover:border-gold/50")}>
                 <div className="grid h-12 w-12 place-items-center rounded-2xl bg-brand/12 text-brand">{file ? <FileAudio size={24} /> : <UploadCloud size={24} />}</div>
                 {file ? <><div className="font-bold">{file.name}</div><div className="text-xs text-muted">{formatBytes(file.size, locale)}</div></> : <><div className="text-sm font-bold">{l("اسحب ملفاً صوتياً هنا أو اختره", "Drop an audio file here or choose one")}</div><div className="text-xs text-muted">MP3 · M4A · FLAC · WAV · OGG · AAC · MP4 — ≤ {num(maxMb, locale)} MB</div></>}
-                <button type="button" className="btn-secondary btn-sm" onClick={() => fileRef.current?.click()}><UploadCloud size={14} /> {file ? l("استبدال", "Replace") : l("اختيار ملف", "Choose file")}</button>
-                <input ref={fileRef} type="file" accept=".mp3,.m4a,.flac,.wav,.ogg,.aac,.mp4,audio/*,video/mp4" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => fileRef.current?.click()}><UploadCloud size={14} /> {file ? l("استبدال", "Replace") : l("اختيار ملف", "Choose file")}</button>
+                  {file && <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => { replaceFile(null); if (fileRef.current) fileRef.current.value = ""; }}><X size={14} /> {l("إزالة", "Remove")}</button>}
+                </div>
+                <input ref={fileRef} type="file" accept=".mp3,.m4a,.flac,.wav,.ogg,.aac,.mp4,audio/*,video/mp4" className="hidden" onChange={(e) => { replaceFile(e.target.files?.[0] || null); e.currentTarget.value = ""; }} />
               </div>
+              {file && previewUrl && (
+                <div className="mt-4 rounded-2xl border border-line bg-bg/50 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2 text-xs font-bold text-muted">
+                    <span>{l("معاينة محلية قبل الإضافة", "Local preview before adding")}</span>
+                    {fileDuration != null && <span dir="ltr">{formatDuration(fileDuration, locale)}</span>}
+                  </div>
+                  <audio
+                    controls
+                    src={previewUrl}
+                    className="w-full"
+                    onLoadedMetadata={(e) => {
+                      const d = (e.currentTarget as HTMLAudioElement).duration;
+                      if (Number.isFinite(d)) setFileDuration(d);
+                    }}
+                  />
+                </div>
+              )}
             </section>
             <section className="panel space-y-3.5 p-5">
               <h2 className="font-display text-lg font-bold">{l("بيانات التسجيل", "Recording metadata")}</h2>
@@ -818,12 +847,12 @@ export function StaffAddPage() {
               <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-line bg-bg/35 p-3 text-xs leading-6"><input type="checkbox" className="mt-1 h-4 w-4 accent-[rgb(var(--c-brand))]" checked={autoLyrics} onChange={(e) => setAutoLyrics(e.target.checked)} /><span>{l("توليد مسودة كلمات متزامنة تلقائياً بعد نجاح المعالجة.", "Generate a synchronized lyrics draft after processing succeeds.")}</span></label>
               {error && <p className="mt-3 flex items-start gap-2 rounded-2xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs leading-6 text-danger"><AlertTriangle size={15} className="mt-1 shrink-0" /> {error}</p>}
               {busy && <div className="mt-3"><div className="mb-1 flex justify-between text-xs font-semibold"><span>{l("جارٍ الرفع…", "Uploading…")}</span><span>{num(progress, locale)}%</span></div><div className="h-2 overflow-hidden rounded-full bg-surface2"><div className="h-full rounded-full bg-gold transition-[width]" style={{ width: `${progress}%` }} /></div></div>}
-              <Button type="submit" className="mt-3 h-12 w-full" loading={busy} icon={<UploadCloud size={17} />}>{l("إضافة مباشرة ونشر بالإصدار ١", "Direct-add & publish at v1")}</Button>
-              <p className="mt-2 text-center text-[11px] leading-5 text-muted">{l("ينشئ التسجيل فوراً بالإصدار ١ في حالة «قيد المعالجة»، ثم يُنشر تلقائياً عند نجاح المعالجة والتوقيع.", "Creates the track immediately at version 1 in PROCESSING, then publishes automatically when processing and signing succeed.")}</p>
+              <Button type="submit" className="mt-3 h-12 w-full" loading={busy} icon={<UploadCloud size={17} />}>{l("إضافة مباشرة ونشر بالإصدار 1", "Direct-add & publish at v1")}</Button>
+              <p className="mt-2 text-center text-[11px] leading-5 text-muted">{l("ينشئ التسجيل فوراً بالإصدار 1 في حالة «قيد المعالجة»، ثم يُنشر تلقائياً عند نجاح المعالجة والتوقيع.", "Creates the track immediately at version 1 in PROCESSING, then publishes automatically when processing and signing succeed.")}</p>
             </section>
             {lastResult && (
               <section className="panel border-success/40 bg-success/[0.05] p-4 text-sm leading-7">
-                <div className="flex items-center gap-2 font-bold text-success"><CheckCircle2 size={17} /> {l("أُضيف التسجيل بالإصدار ١", "Track added at version 1")}</div>
+                <div className="flex items-center gap-2 font-bold text-success"><CheckCircle2 size={17} /> {l("أُضيف التسجيل بالإصدار 1", "Track added at version 1")}</div>
                 <div className="mt-1 text-xs text-muted">{lastResult.track?.title} • <span className="ltr">{lastResult.track_id}</span></div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button type="button" className="btn-secondary btn-sm" onClick={() => nav(to(`/staff/tracks?edit=${lastResult.track_id}`))}>{l("فتح في إدارة التسجيلات", "Open in Track management")}</button>
@@ -873,7 +902,7 @@ export function StaffAddPage() {
           <section className="panel p-5">
             <h2 className="mb-3 font-display text-lg font-bold">{l("نتائج الدفعة (لكل ملف)", "Batch results (per file)")}</h2>
             {!batchResult ? (
-              <p className="rounded-2xl bg-surface2/60 p-4 text-xs leading-7 text-muted">{l("ستظهر هنا نتيجة كل ملف: مقبول مع معرّف التسجيل والإصدار ١، أو مرفوض مع سبب واضح (وسم مفقود، تصنيف غير مطابق، مؤدٍ غير موجود، مرجع حديث غير موجود، …).", "Per-file results appear here: accepted with track ID and version 1, or rejected with a clear reason (missing tag, taxonomy mismatch, unknown performer, missing Hadith reference, …).")}</p>
+              <p className="rounded-2xl bg-surface2/60 p-4 text-xs leading-7 text-muted">{l("ستظهر هنا نتيجة كل ملف: مقبول مع معرّف التسجيل والإصدار 1، أو مرفوض مع سبب واضح (وسم مفقود، تصنيف غير مطابق، مؤدٍ غير موجود، مرجع حديث غير موجود، …).", "Per-file results appear here: accepted with track ID and version 1, or rejected with a clear reason (missing tag, taxonomy mismatch, unknown performer, missing Hadith reference, …).")}</p>
             ) : (
               <>
                 <div className="mb-3 flex flex-wrap gap-2">

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@fontsource/amiri": "^5.3.1",
+    "@fontsource/amiri-quran": "^5.3.1",
     "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
     "@fontsource/inter": "^5.3.1",
     "@fontsource/noto-kufi-arabic": "^5.3.1",

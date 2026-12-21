@@ -60,10 +60,10 @@ export function readBrowseState(sp: URLSearchParams): BrowseState {
 }
 
 export const DURATION_LABELS: Record<string, [string, string]> = {
-  short: ["أقل من ٥ دقائق", "Under 5 minutes"],
-  medium: ["٥ – ١٥ دقيقة", "5 – 15 minutes"],
-  long: ["١٥ – ٣٠ دقيقة", "15 – 30 minutes"],
-  extended: ["أكثر من ٣٠ دقيقة", "Over 30 minutes"],
+  short: ["أقل من 5 دقائق", "Under 5 minutes"],
+  medium: ["5 – 15 دقيقة", "5 – 15 minutes"],
+  long: ["15 – 30 دقيقة", "15 – 30 minutes"],
+  extended: ["أكثر من 30 دقيقة", "Over 30 minutes"],
 };
 
 function FacetSection({ title, icon, children, defaultOpen = true, badge }: { title: string; icon?: React.ReactNode; children: React.ReactNode; defaultOpen?: boolean; badge?: number }) {

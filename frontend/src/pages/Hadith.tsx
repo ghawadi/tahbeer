@@ -132,7 +132,7 @@ export default function HadithPage() {
         </div>
         <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr_1.2fr]">
           <div>
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-muted"><span className="grid h-5 w-5 place-items-center rounded-full bg-gold/15 text-[10px] text-gold">١</span> {l("الكتاب", "Book")}</div>
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-muted"><span className="grid h-5 w-5 place-items-center rounded-full bg-gold/15 text-[10px] text-gold">1</span> {l("الكتاب", "Book")}</div>
             <div className="flex flex-wrap gap-1.5">
               {(hadith.books || []).length === 0 && <span className="text-xs text-muted">{l("لا توجد كتب مطابقة", "No matching books")}</span>}
               {(hadith.books || []).map((b: any) => (
@@ -143,7 +143,7 @@ export default function HadithPage() {
             </div>
           </div>
           <div>
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-muted"><span className="grid h-5 w-5 place-items-center rounded-full bg-gold/15 text-[10px] text-gold">٢</span> {l("الباب", "Chapter")}</div>
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-muted"><span className="grid h-5 w-5 place-items-center rounded-full bg-gold/15 text-[10px] text-gold">2</span> {l("الباب", "Chapter")}</div>
             <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pe-1">
               {chapters.length === 0 && <span className="text-xs text-muted">{l(book ? "لا توجد أبواب لهذا الكتاب ضمن النتائج" : "اختر كتاباً أو تصفّح كل الأبواب", book ? "No chapters for this book in the results" : "Pick a book or browse all chapters")}</span>}
               {chapters.map((c: any) => (
@@ -155,7 +155,7 @@ export default function HadithPage() {
             </div>
           </div>
           <div>
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-muted"><span className="grid h-5 w-5 place-items-center rounded-full bg-gold/15 text-[10px] text-gold">٣</span> {l("رقم الحديث", "Hadith number")}</div>
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-muted"><span className="grid h-5 w-5 place-items-center rounded-full bg-gold/15 text-[10px] text-gold">3</span> {l("رقم الحديث", "Hadith number")}</div>
             <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pe-1">
               {numbers.length === 0 && <span className="text-xs text-muted">{l(chapter ? "لا توجد أرقام لهذا الباب" : "اختر باباً أو تصفّح كل الأرقام", chapter ? "No numbers for this chapter" : "Pick a chapter or browse all numbers")}</span>}
               {numbers.map((n: any) => (

@@ -540,7 +540,7 @@ export default function MushafPage() {
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="kicker"><BookOpen size={14} /> {l("المصحف التفاعلي", "Interactive Mushaf")}</div>
-          <h1 className="mt-1 font-display text-3xl font-bold">{l("مصحف المدينة النبوية — ٦٠٤ صفحات", "Madinah Mushaf — 604 pages")}</h1>
+          <h1 className="mt-1 font-display text-3xl font-bold">{l("مصحف المدينة النبوية — 604 صفحات", "Madinah Mushaf — 604 pages")}</h1>
           <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("صفحات متجهية من المصحف مع مناطق الآيات القابلة للنقر. اختر الرواية، واقلب الصفحات بالأسهم أو السحب أو لوحة المفاتيح، ثم اضغط أي آية لسماع التلاوات التي تحتويها من توقيتها الدقيق.", "Vector Mushaf pages with clickable ayah regions. Pick a riwaya, turn pages with arrows, swipe or keyboard, then click any ayah to hear recitations containing it from the exact ayah timing.")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

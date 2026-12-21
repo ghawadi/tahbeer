@@ -105,7 +105,7 @@ export default function SettingsPage() {
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPassError(null);
-    if (newPass.length < 8) return setPassError(l("كلمة المرور الجديدة يجب أن تكون ٨ أحرف على الأقل.", "New password must be at least 8 characters."));
+    if (newPass.length < 8) return setPassError(l("كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.", "New password must be at least 8 characters."));
     if (newPass !== confirmPass) return setPassError(l("كلمتا المرور الجديدتان غير متطابقتين.", "New passwords do not match."));
     setPassBusy(true);
     try {
@@ -283,7 +283,7 @@ export default function SettingsPage() {
               <input type="password" className="input ltr" dir="ltr" value={curPass} onChange={(e) => setCurPass(e.target.value)} autoComplete="current-password" />
             </Field>
             <div className="grid gap-3.5 sm:grid-cols-2">
-              <Field label={l("كلمة المرور الجديدة", "New password")} required hint={l("٨ أحرف على الأقل.", "At least 8 characters.")}>
+              <Field label={l("كلمة المرور الجديدة", "New password")} required hint={l("8 أحرف على الأقل.", "At least 8 characters.")}>
                 <input type="password" className="input ltr" dir="ltr" value={newPass} onChange={(e) => setNewPass(e.target.value)} autoComplete="new-password" />
               </Field>
               <Field label={l("تأكيد كلمة المرور", "Confirm password")} required>

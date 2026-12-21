@@ -84,6 +84,18 @@ export function MapPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const selectedPlaceId = state.multi.place?.length === 1 ? state.multi.place[0] : "";
+  const selectedPlace = useMemo(() => {
+    if (!selectedPlaceId) return null;
+    const marker = (data?.markers || []).find((m: any) => m.place?.id === selectedPlaceId);
+    const facet = (data?.facets?.places || []).find((p: any) => p.id === selectedPlaceId);
+    return marker?.place || facet || null;
+  }, [data, selectedPlaceId]);
+  const selectedPlaceLabel = selectedPlace
+    ? locale === "ar"
+      ? selectedPlace.display_ar || selectedPlace.name_ar
+      : selectedPlace.display_en || selectedPlace.name_ar
+    : selectedPlaceId;
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const clusterRef = useRef<any>(null);
@@ -167,10 +179,12 @@ export function MapPage() {
     if (!map || !cluster) return;
     cluster.clearLayers();
     const markers = data?.markers || [];
+    const markerByPlace: Record<string, L.Marker> = {};
     for (const m of markers) {
       const pl = m.place;
       if (typeof pl.latitude !== "number" || typeof pl.longitude !== "number") continue;
-      const icon = L.divIcon({ className: "", html: `<div class="tb-marker"><span>${num(m.count, locale)}</span></div>`, iconSize: [38, 38], iconAnchor: [19, 36], popupAnchor: [0, -34] });
+      const isSelected = pl.id === selectedPlaceId;
+      const icon = L.divIcon({ className: "", html: `<div class="tb-marker${isSelected ? " tb-marker-selected" : ""}"><span>${num(m.count, locale)}</span></div>`, iconSize: [38, 38], iconAnchor: [19, 36], popupAnchor: [0, -34] });
       const marker = L.marker([pl.latitude, pl.longitude], { icon, title: locale === "ar" ? pl.display_ar : pl.display_en, alt: pl.name_ar });
       (marker.options as any).trackCount = Number(m.count || 0);
       const popup = document.createElement("div");
@@ -224,9 +238,22 @@ export function MapPage() {
       all.addEventListener("click", () => { map.closePopup(); actionsRef.current.nav(`/browse?place=${pl.id}`); });
       popup.appendChild(all);
       marker.bindPopup(popup, { maxWidth: 330, minWidth: 250, className: "tb-map-popup" });
+      markerByPlace[pl.id] = marker;
       cluster.addLayer(marker);
     }
-    if (markers.length) {
+    const focusMarker = selectedPlaceId ? markerByPlace[selectedPlaceId] : null;
+    let focusTimer: number | undefined;
+    if (focusMarker) {
+      map.setView(focusMarker.getLatLng(), Math.max(map.getZoom(), 9), { animate: false });
+      focusTimer = window.setTimeout(() => {
+        const parent = (focusMarker as any).__parent;
+        if (parent && typeof (cluster as any).zoomToShowLayer === "function") {
+          (cluster as any).zoomToShowLayer(focusMarker, () => focusMarker.openPopup());
+        } else {
+          focusMarker.openPopup();
+        }
+      }, 180);
+    } else if (markers.length) {
       try {
         const bounds = cluster.getBounds();
         if (bounds.isValid()) map.fitBounds(bounds.pad(0.22), { maxZoom: 9, animate: true });
@@ -234,7 +261,10 @@ export function MapPage() {
         /* ignore */
       }
     }
-  }, [data, locale, l]);
+    return () => {
+      if (focusTimer) window.clearTimeout(focusTimer);
+    };
+  }, [data, locale, l, selectedPlaceId]);
 
   const activeFilterCount = Object.values(state.multi).reduce((n, arr) => n + arr.length, 0) + (state.q ? 1 : 0) + (state.min_rating ? 1 : 0) + (state.year_from ? 1 : 0) + (state.year_to ? 1 : 0) + (state.hadith_book ? 1 : 0) + (state.hadith_chapter ? 1 : 0) + (state.hadith_number ? 1 : 0);
   return (
@@ -257,6 +287,18 @@ export function MapPage() {
         <button type="button" onClick={() => setFiltersOpen(true)} className="btn-secondary btn-sm h-10 lg:hidden"><Filter size={15} /> {t("filters")}{activeFilterCount > 0 ? ` (${num(activeFilterCount, locale)})` : ""}</button>
         <span className="text-xs text-muted">{loading ? <Spinner size={14} /> : data ? l(`${countPhrase(data.total_tracks, "ar", "recording")} في ${countPhrase(data.markers.length, "ar", "place")}`, `${countPhrase(data.total_tracks, "en", "recording")} across ${countPhrase(data.markers.length, "en", "place")}`) : ""}</span>
       </div>
+
+      {selectedPlaceId && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-gold/30 bg-gold/[0.07] px-4 py-2.5 text-xs">
+          <span className="inline-flex items-center gap-2 font-semibold text-ink/85">
+            <MapPin size={14} className="text-gold" />
+            {l("المكان المحدد", "Selected place")}: {selectedPlaceLabel}
+          </span>
+          <button type="button" onClick={() => setParam("place", "")} className="rounded-full border border-line bg-surface px-3 py-1 font-semibold text-brand transition hover:border-gold/50 hover:text-gold">
+            {l("إظهار جميع الأماكن", "Show all places")}
+          </button>
+        </div>
+      )}
 
       <div className="flex items-start gap-6">
         <aside className="sticky top-[84px] hidden max-h-[calc(100vh-104px)] w-[292px] shrink-0 overflow-y-auto panel p-4 lg:block">
@@ -289,7 +331,7 @@ export function MapPage() {
           {data?.markers?.length > 0 && (
             <div className="mt-4 flex flex-wrap gap-2">
               {data.markers.slice(0, 10).map((m: any) => (
-                <button key={m.place.id} type="button" onClick={() => setParam("place", m.place.id)} className="chip py-1.5 text-start transition hover:border-gold/60 hover:text-gold" title={l("تصفية حسب هذا المكان", "Filter by this place")}>
+                <button key={m.place.id} type="button" onClick={() => setParam("place", m.place.id)} className={cn("chip py-1.5 text-start transition hover:border-gold/60 hover:text-gold", selectedPlaceId === m.place.id && "chip-active")} title={l("تصفية حسب هذا المكان", "Filter by this place")}>
                   <MapPin size={12} className="text-gold" />
                   {locale === "ar" ? m.place.name_ar : m.place.name_ar}
                   <span className="rounded-full bg-surface2 px-1.5 text-[10px] text-muted">{num(m.count, locale)}</span>
@@ -423,7 +465,7 @@ export function TimelinePage() {
     }
     const monthName = (y: number, m: number) => {
       try {
-        return new Intl.DateTimeFormat(locale === "ar" ? "ar-SA-u-ca-gregory-nu-arab" : "en-GB", { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 15)));
+        return new Intl.DateTimeFormat(locale === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 15)));
       } catch {
         return String(m);
       }
@@ -480,7 +522,7 @@ export function TimelinePage() {
         </aside>
         <div className="min-w-0 flex-1">
           <ActiveChips facets={data?.facets} state={state} onToggle={toggle} onSet={setParam} onClear={clearAll} onRemoveQuery={() => setParam("q", "")} />
-          {data?.truncated && <p className="mb-4 rounded-2xl border border-warn/30 bg-warn/10 px-4 py-2.5 text-xs text-warn">{l("يُعرض أول ٢٠٠٠ تسجيل مؤرخ. ضيّق البحث أو التصفية لرؤية نتائج أقدم.", "Showing the first 2,000 dated recordings. Narrow your search or filters to see older results.")}</p>}
+          {data?.truncated && <p className="mb-4 rounded-2xl border border-warn/30 bg-warn/10 px-4 py-2.5 text-xs text-warn">{l("يُعرض أول 2000 تسجيل مؤرخ. ضيّق البحث أو التصفية لرؤية نتائج أقدم.", "Showing the first 2,000 dated recordings. Narrow your search or filters to see older results.")}</p>}
           {error && !data ? (
             <EmptyState title={t("error_generic")} description={error} action={<button className="btn-secondary btn-sm" onClick={() => fetchData()}>{t("retry")}</button>} />
           ) : loading && !data ? (

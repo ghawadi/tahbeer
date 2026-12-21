@@ -254,7 +254,7 @@ export function RegisterPage() {
     e.preventDefault();
     setError(null);
     if (!email.trim() || !email.includes("@")) return setError(l("أدخل بريداً إلكترونياً صالحاً.", "Enter a valid email address."));
-    if (password.length < 8) return setError(l("كلمة المرور يجب أن تكون ٨ أحرف على الأقل.", "Password must be at least 8 characters."));
+    if (password.length < 8) return setError(l("كلمة المرور يجب أن تكون 8 أحرف على الأقل.", "Password must be at least 8 characters."));
     if (password !== confirm) return setError(l("كلمتا المرور غير متطابقتين.", "Passwords do not match."));
     setBusy(true);
     try {
@@ -297,7 +297,7 @@ export function RegisterPage() {
         <Field label={l("البريد الإلكتروني", "Email")} required>
           <input type="email" className="input ltr" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="email" required />
         </Field>
-        <Field label={l("كلمة المرور", "Password")} required hint={l("٨ أحرف على الأقل. تُخزَّن بتشفير أحادي الاتجاه قوي (Argon2id).", "At least 8 characters. Stored with a strong one-way memory-hard hash (Argon2id).")}>
+        <Field label={l("كلمة المرور", "Password")} required hint={l("8 أحرف على الأقل. تُخزَّن بتشفير أحادي الاتجاه قوي (Argon2id).", "At least 8 characters. Stored with a strong one-way memory-hard hash (Argon2id).")}>
           <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" placeholder="••••••••" />
         </Field>
         <Field label={l("تأكيد كلمة المرور", "Confirm password")} required>
@@ -336,7 +336,7 @@ export function ForgotPasswordPage() {
     }
   };
   return (
-    <AuthShell title={l("استعادة كلمة المرور", "Reset your password")} subtitle={l("أدخل بريدك الإلكتروني وسنرسل رابطاً لإعادة تعيين كلمة المرور صالحاً لمدة ٣٠ دقيقة.", "Enter your email and we will send a password reset link valid for 30 minutes.")} icon={<KeyRound size={25} />} footer={<Link to={to("/login")} className="font-bold text-brand hover:underline">{l("العودة لتسجيل الدخول", "Back to sign in")}</Link>}>
+    <AuthShell title={l("استعادة كلمة المرور", "Reset your password")} subtitle={l("أدخل بريدك الإلكتروني وسنرسل رابطاً لإعادة تعيين كلمة المرور صالحاً لمدة 30 دقيقة.", "Enter your email and we will send a password reset link valid for 30 minutes.")} icon={<KeyRound size={25} />} footer={<Link to={to("/login")} className="font-bold text-brand hover:underline">{l("العودة لتسجيل الدخول", "Back to sign in")}</Link>}>
       {sent ? (
         <div className="space-y-4 text-center">
           <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-success/15 text-success"><MailCheck size={24} /></div>
@@ -374,7 +374,7 @@ export function ResetPasswordPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (password.length < 8) return setError(l("كلمة المرور يجب أن تكون ٨ أحرف على الأقل.", "Password must be at least 8 characters."));
+    if (password.length < 8) return setError(l("كلمة المرور يجب أن تكون 8 أحرف على الأقل.", "Password must be at least 8 characters."));
     if (password !== confirm) return setError(l("كلمتا المرور غير متطابقتين.", "Passwords do not match."));
     setBusy(true);
     try {
@@ -388,7 +388,7 @@ export function ResetPasswordPage() {
     }
   };
   return (
-    <AuthShell title={l("تعيين كلمة مرور جديدة", "Set a new password")} subtitle={l("اختر كلمة مرور قوية لا تقل عن ٨ أحرف. بعد الحفظ تُلغى جميع الجلسات الأخرى تلقائياً.", "Choose a strong password of at least 8 characters. On save, all other sessions are revoked automatically.")} icon={<LockKeyhole size={25} />} footer={<Link to={to("/login")} className="font-bold text-brand hover:underline">{l("العودة لتسجيل الدخول", "Back to sign in")}</Link>}>
+    <AuthShell title={l("تعيين كلمة مرور جديدة", "Set a new password")} subtitle={l("اختر كلمة مرور قوية لا تقل عن 8 أحرف. بعد الحفظ تُلغى جميع الجلسات الأخرى تلقائياً.", "Choose a strong password of at least 8 characters. On save, all other sessions are revoked automatically.")} icon={<LockKeyhole size={25} />} footer={<Link to={to("/login")} className="font-bold text-brand hover:underline">{l("العودة لتسجيل الدخول", "Back to sign in")}</Link>}>
       {!token ? (
         <p className="rounded-2xl border border-warning/30 bg-warn/10 p-4 text-center text-sm text-warn">{l("رابط إعادة التعيين غير مكتمل.", "The reset link is missing its token.")}</p>
       ) : (

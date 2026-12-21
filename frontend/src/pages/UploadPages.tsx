@@ -99,7 +99,7 @@ export function UploadPage() {
       return;
     }
     if (f.size > (Number(config?.max_artwork_bytes) || 5 * 1024 * 1024)) {
-      toast(l("حجم الصورة يتجاوز ٥ م.ب.", "Artwork exceeds 5 MB."), "error");
+      toast(l("حجم الصورة يتجاوز 5 م.ب.", "Artwork exceeds 5 MB."), "error");
       return;
     }
     replaceArt(f);
@@ -168,7 +168,7 @@ export function UploadPage() {
         <div className="space-y-5">
           {/* Audio file */}
           <section className="panel p-5">
-            <h2 className="mb-1 font-display text-lg font-bold">{l("١. الملف الصوتي", "1. Audio file")}</h2>
+            <h2 className="mb-1 font-display text-lg font-bold">{l("1. الملف الصوتي", "1. Audio file")}</h2>
             <p className="mb-4 text-xs text-muted">{l(`الصيغ المدعومة: MP3، M4A، FLAC، WAV، OGG، AAC، MP4 — بحد أقصى ${num(maxMb, locale)} م.ب. يُتحقق من النوع الحقيقي للملف لا من امتداده.`, `Supported: MP3, M4A, FLAC, WAV, OGG, AAC, MP4 — up to ${maxMb} MB. Real file type is verified, not the extension.`)}</p>
             <div
               onDragOver={(e) => e.preventDefault()}
@@ -214,7 +214,7 @@ export function UploadPage() {
           {/* Metadata */}
           <section className="panel space-y-4 p-5">
             <div>
-              <h2 className="font-display text-lg font-bold">{l("٢. البيانات الأساسية", "2. Basic metadata")}</h2>
+              <h2 className="font-display text-lg font-bold">{l("2. البيانات الأساسية", "2. Basic metadata")}</h2>
               <p className="mt-1 text-xs leading-6 text-muted">{l("املأ ما تعرفه بدقة؛ سيراجع فريق التحرير البيانات المضمّنة ويضبط المراجع القرآنية أو الحديثية والتنسيق النهائي أثناء المراجعة.", "Fill in what you know accurately; our editors will review the embedded metadata and set Quran/Hadith references and final formatting during review.")}</p>
             </div>
             <Field label={l("العنوان", "Title")} required>
@@ -260,13 +260,13 @@ export function UploadPage() {
         {/* Aside */}
         <aside className="space-y-5">
           <section className="panel p-5">
-            <h2 className="mb-3 font-display text-lg font-bold">{l("٣. صورة الغلاف (اختيارية)", "3. Artwork (optional)")}</h2>
+            <h2 className="mb-3 font-display text-lg font-bold">{l("3. صورة الغلاف (اختيارية)", "3. Artwork (optional)")}</h2>
             <div className="flex items-center gap-4">
               <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl border border-line bg-surface2">
                 {artPreview ? <img src={artPreview} alt="" className="h-full w-full object-cover" /> : <div className="pattern-stars grid h-full w-full place-items-center text-gold"><ImagePlus size={26} /></div>}
               </div>
               <div className="min-w-0 flex-1 space-y-2">
-                <p className="text-xs leading-6 text-muted">{l("JPEG أو PNG حتى ٥ م.ب. تُضمَّن بايتات الصورة كما هي دون إعادة ترميز.", "JPEG or PNG up to 5 MB. Image bytes are embedded unchanged without re-encoding.")}</p>
+                <p className="text-xs leading-6 text-muted">{l("JPEG أو PNG حتى 5 م.ب. تُضمَّن بايتات الصورة كما هي دون إعادة ترميز.", "JPEG or PNG up to 5 MB. Image bytes are embedded unchanged without re-encoding.")}</p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className="btn-secondary btn-sm" onClick={() => artRef.current?.click()}><ImagePlus size={14} /> {artFile ? l("استبدال", "Replace") : l("اختيار صورة", "Choose image")}</button>
                   {artFile && <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => { replaceArt(null); if (artRef.current) artRef.current.value = ""; }}>{l("إزالة", "Remove")}</button>}

@@ -383,7 +383,7 @@ def main():
     check("admin create user", rr.status_code == 200 and rr.json().get("dev_links", {}).get("reset_password"), rr.text[:300])
     new_uid = rr.json()["user"]["id"] if rr.status_code == 200 else None
     # reviewer session: use login with initial password? We didn't set; create with password instead for testing
-    rr = a.post(BASE + "/api/staff/users", json={"email": "smoke.reviewer2@example.com", "name": "مراجع اختبار ٢", "role": "REVIEWER", "locale": "ar", "password": "ReviewPass!2026"})
+    rr = a.post(BASE + "/api/staff/users", json={"email": "smoke.reviewer2@example.com", "name": "مراجع اختبار 2", "role": "REVIEWER", "locale": "ar", "password": "ReviewPass!2026"})
     check("admin create reviewer with password", rr.status_code == 200, rr.text[:250])
     rv = requests.Session()
     rr = rv.post(BASE + "/api/staff/auth/login", json={"email": "smoke.reviewer2@example.com", "password": "ReviewPass!2026"})

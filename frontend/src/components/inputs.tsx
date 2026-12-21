@@ -63,7 +63,7 @@ export function RecordingDateInput({
   };
 
   const monthNames = useMemo(() => {
-    const fmt = new Intl.DateTimeFormat(locale === "ar" ? "ar" : "en", { month: "long", timeZone: "UTC" });
+    const fmt = new Intl.DateTimeFormat(locale === "ar" ? "ar-SA-u-nu-latn" : "en", { month: "long", timeZone: "UTC" });
     return Array.from({ length: 12 }, (_, i) => fmt.format(new Date(Date.UTC(2024, i, 1))));
   }, [locale]);
 
@@ -558,7 +558,7 @@ export function TagsInput({
           )}
         </SuggestionList>
       </div>
-      <p className="mt-1.5 text-[11px] leading-5 text-muted">{l("أضف الوسوم بالنقر أو بالضغط على Enter/الفاصلة، ويمكنك إزالة أي وسم بزر ×. حتى ٢٠ وسماً.", "Add tags by clicking or pressing Enter/comma, and remove any with ×. Up to 20 tags.")}</p>
+      <p className="mt-1.5 text-[11px] leading-5 text-muted">{l("أضف الوسوم بالنقر أو بالضغط على Enter/الفاصلة، ويمكنك إزالة أي وسم بزر ×. حتى 20 وسماً.", "Add tags by clicking or pressing Enter/comma, and remove any with ×. Up to 20 tags.")}</p>
     </div>
   );
 }

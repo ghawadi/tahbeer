@@ -160,7 +160,7 @@ function BulkEditModal({ open, onClose, selectedIds, onDone }: { open: boolean; 
   return (
     <Modal open={open} onClose={onClose} title={l(`تعديل جماعي: ${countPhrase(selectedIds.length, "ar", "recording")}`, `Bulk edit: ${countPhrase(selectedIds.length, "en", "recording")}`)} size="lg" footer={<><Button variant="secondary" onClick={onClose}>{t("cancel")}</Button><Button onClick={apply} loading={busy}>{t("apply")}</Button></>}>
       <div className="space-y-4">
-        <p className="rounded-2xl bg-surface2/70 p-3 text-xs leading-6 text-muted">{l("الحقول الفارغة لن تُغيَّر. أي تعديل يغيّر البيانات المضمّنة الموقّعة سيعيد توقيع الملف الرئيسي ويزيد إصداره بمقدار ١ لكل تسجيل.", "Empty fields are left unchanged. Any change to signed embedded metadata re-signs the master and increments each affected recording’s version by exactly 1.")}</p>
+        <p className="rounded-2xl bg-surface2/70 p-3 text-xs leading-6 text-muted">{l("الحقول الفارغة لن تُغيَّر. أي تعديل يغيّر البيانات المضمّنة الموقّعة سيعيد توقيع الملف الرئيسي ويزيد إصداره بمقدار 1 لكل تسجيل.", "Empty fields are left unchanged. Any change to signed embedded metadata re-signs the master and increments each affected recording’s version by exactly 1.")}</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={l("نوع الصوت / التصنيف", "Audio type / genre")}>
             <select className="input" value={genre} onChange={(e) => setGenre(e.target.value)}>
@@ -436,7 +436,7 @@ export default function BrowsePage() {
       const n = new Set(prev);
       if (n.has(id)) n.delete(id);
       else if (n.size < 100) n.add(id);
-      else toast(l("الحد الأقصى ١٠٠ تسجيل للتحديد الجماعي.", "Bulk selection is limited to 100 recordings."), "info");
+      else toast(l("الحد الأقصى 100 تسجيل للتحديد الجماعي.", "Bulk selection is limited to 100 recordings."), "info");
       return n;
     });
   };

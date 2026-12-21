@@ -280,7 +280,7 @@ export default function HomePage() {
           <SectionHeader
             icon={<TrendingUp size={22} />}
             title={t("trending")}
-            subtitle={l("أعلى الدرجات وفق استماع آخر ١٤ يوماً مع تلاشٍ تدريجي.", "Top scores from the last 14 days of listening, with gradual decay.")}
+            subtitle={l("أعلى الدرجات وفق استماع آخر 14 يوماً مع تلاشٍ تدريجي.", "Top scores from the last 14 days of listening, with gradual decay.")}
             action={
               <Link to={to("/browse?sort=play_count&order=desc")} className="btn-ghost btn-sm">
                 {t("see_all")} <ArrowLeft size={15} />

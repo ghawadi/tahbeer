@@ -494,7 +494,7 @@ export function StaffUploadDetail() {
     setBusy("approve");
     try {
       await post(`/api/staff/uploads/${uploadId}/approve`, payload);
-      toast(l(`اعتُمد الطلب وأُنشئ التسجيل بالإصدار ١. تجري المعالجة والتوقيع في الخلفية.`, `Request approved and track created at version 1. Processing and signing are running in the background.`), "success");
+      toast(l(`اعتُمد الطلب وأُنشئ التسجيل بالإصدار 1. تجري المعالجة والتوقيع في الخلفية.`, `Request approved and track created at version 1. Processing and signing are running in the background.`), "success");
       nav(to("/staff/tracks"));
     } catch (e) {
       setError(errText(e, locale));
@@ -504,7 +504,7 @@ export function StaffUploadDetail() {
   };
 
   const reject = async () => {
-    if (rejectReason.trim().length < 3) return setError(l("اكتب سبب الرفض (٣ أحرف على الأقل).", "Enter a rejection reason (at least 3 characters)."));
+    if (rejectReason.trim().length < 3) return setError(l("اكتب سبب الرفض (3 أحرف على الأقل).", "Enter a rejection reason (at least 3 characters)."));
     setBusy("reject");
     setError(null);
     try {
@@ -1217,7 +1217,7 @@ export function StaffLyricsEditor() {
         </div>
         {locked && (
           <div className="mt-3 rounded-2xl border border-success/30 bg-success/[0.07] px-3.5 py-2.5 text-xs leading-6 text-ink/80">
-            {l("الكلمات المعتمدة مقفلة ومضمّنة في الملف الرئيسي وموقّعة. لإجراء أي تعديل ألغِ نشرها إلى مسودة أولاً (سيُعاد توقيع الرئيسي ويزيد الإصدار بمقدار ١)، ثم عدّل واعتمد مجدداً.", "Approved lyrics are locked, embedded in the signed master. To edit, first unpublish to draft (the master is re-signed and the version increments by 1), then edit and approve again.")}
+            {l("الكلمات المعتمدة مقفلة ومضمّنة في الملف الرئيسي وموقّعة. لإجراء أي تعديل ألغِ نشرها إلى مسودة أولاً (سيُعاد توقيع الرئيسي ويزيد الإصدار بمقدار 1)، ثم عدّل واعتمد مجدداً.", "Approved lyrics are locked, embedded in the signed master. To edit, first unpublish to draft (the master is re-signed and the version increments by 1), then edit and approve again.")}
           </div>
         )}
         {!locked && dirty && <div className="mt-3 rounded-2xl border border-gold/35 bg-gold/[0.08] px-3.5 py-2.5 text-xs font-semibold text-gold">{l("لديك تغييرات غير محفوظة على المسودة.", "You have unsaved draft changes.")}</div>}
@@ -1304,8 +1304,8 @@ export function StaffLyricsEditor() {
                   <button type="button" className="btn-icon h-8 w-8" onClick={() => playFrom(seg.start_ms, seg.end_ms)} title={l("تشغيل من بداية المقطع", "Play from segment start")} aria-label={l("تشغيل من بداية المقطع", "Play from segment start")}><Play size={14} className="fill-current" /></button>
                   {!locked && (
                     <>
-                      <button type="button" className="btn-icon h-8 w-8 text-[10px] font-bold" onClick={() => nudge(idx, -250)} title={l("إزاحة للخلف ٢٥٠ مللي ثانية", "Nudge back 250 ms")} aria-label={l("إزاحة للخلف", "Nudge back")}>−250</button>
-                      <button type="button" className="btn-icon h-8 w-8 text-[10px] font-bold" onClick={() => nudge(idx, 250)} title={l("إزاحة للأمام ٢٥٠ مللي ثانية", "Nudge forward 250 ms")} aria-label={l("إزاحة للأمام", "Nudge forward")}>+250</button>
+                      <button type="button" className="btn-icon h-8 w-8 text-[10px] font-bold" onClick={() => nudge(idx, -250)} title={l("إزاحة للخلف 250 مللي ثانية", "Nudge back 250 ms")} aria-label={l("إزاحة للخلف", "Nudge back")}>−250</button>
+                      <button type="button" className="btn-icon h-8 w-8 text-[10px] font-bold" onClick={() => nudge(idx, 250)} title={l("إزاحة للأمام 250 مللي ثانية", "Nudge forward 250 ms")} aria-label={l("إزاحة للأمام", "Nudge forward")}>+250</button>
                       <button type="button" className="btn-icon h-8 w-8" onClick={() => splitSegment(idx)} title={l("تقسيم المقطع نصفين", "Split segment")} aria-label={l("تقسيم", "Split")}><Scissors size={14} /></button>
                       <button type="button" className="btn-icon h-8 w-8" onClick={() => mergeNext(idx)} disabled={idx >= segments.length - 1} title={l("دمج مع المقطع التالي", "Merge with next")} aria-label={l("دمج مع التالي", "Merge next")}><Merge size={14} /></button>
                       <button type="button" className="btn-icon h-8 w-8" onClick={() => reorder(idx, -1)} disabled={idx === 0} title={l("نقل النص إلى الخانة السابقة", "Move text to previous slot")} aria-label={l("تحريك لأعلى", "Move up")}><ArrowUp size={14} /></button>
@@ -1329,7 +1329,7 @@ export function StaffLyricsEditor() {
 
       {/* Delete confirm */}
       <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title={l("حذف الكلمات المتزامنة", "Delete synchronized lyrics")} size="sm" footer={<><Button variant="secondary" onClick={() => setConfirmDelete(false)}>{t("cancel")}</Button><Button variant="danger" onClick={removeLyrics} loading={busy === "delete"} icon={<Trash2 size={15} />}>{l("تأكيد الحذف", "Confirm delete")}</Button></>}>
-        <p className="text-sm leading-7 text-muted">{status === "APPROVED" ? l("الكلمات معتمدة ومضمّنة في الملف الرئيسي. حذفها سيزيلها من الرئيسي ويعيد توقيعه ويزيد الإصدار بمقدار ١، ثم يحذف المقاطع نهائياً.", "These lyrics are approved and embedded in the master. Deleting them removes them from the master, re-signs it, increments its version by 1, then permanently deletes the segments.") : l("ستُحذف مسودة الكلمات ومقاطعها نهائياً. لن يتأثر الملف الرئيسي أو الإصدار.", "The lyrics draft and its segments will be permanently deleted. The master and version are unaffected.")}</p>
+        <p className="text-sm leading-7 text-muted">{status === "APPROVED" ? l("الكلمات معتمدة ومضمّنة في الملف الرئيسي. حذفها سيزيلها من الرئيسي ويعيد توقيعه ويزيد الإصدار بمقدار 1، ثم يحذف المقاطع نهائياً.", "These lyrics are approved and embedded in the master. Deleting them removes them from the master, re-signs it, increments its version by 1, then permanently deletes the segments.") : l("ستُحذف مسودة الكلمات ومقاطعها نهائياً. لن يتأثر الملف الرئيسي أو الإصدار.", "The lyrics draft and its segments will be permanently deleted. The master and version are unaffected.")}</p>
       </Modal>
     </div>
   );
@@ -1393,7 +1393,7 @@ export function StaffCorrectionsQueue() {
     <div className="space-y-5">
       <div>
         <h1 className="font-display text-2xl font-bold">{l("طلبات تصحيح البيانات الوصفية", "Metadata correction requests")}</h1>
-        <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("راجع الحقول المقترحة مقابل البيانات الحالية والأدلة المرفقة. الاعتماد يطبّق الحقول على التسجيل، يعيد وسم الملف الرئيسي وتوقيعه ويزيد إصداره بمقدار ١ عند تغيّر البيانات الموقّعة، ويُشعر مقدّم الطلب. بيانات التواصل والأدلة مرئية لك فقط ولمقدّم الطلب.", "Review proposed fields against current data and evidence. Approval applies the fields to the track, re-tags and re-signs the master and increments its version by 1 when signed data changes, and notifies the submitter. Contact details and evidence are visible only to staff and the submitter.")}</p>
+        <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("راجع الحقول المقترحة مقابل البيانات الحالية والأدلة المرفقة. الاعتماد يطبّق الحقول على التسجيل، يعيد وسم الملف الرئيسي وتوقيعه ويزيد إصداره بمقدار 1 عند تغيّر البيانات الموقّعة، ويُشعر مقدّم الطلب. بيانات التواصل والأدلة مرئية لك فقط ولمقدّم الطلب.", "Review proposed fields against current data and evidence. Approval applies the fields to the track, re-tags and re-signs the master and increments its version by 1 when signed data changes, and notifies the submitter. Contact details and evidence are visible only to staff and the submitter.")}</p>
       </div>
       <Tabs tabs={tabs} value={status} onChange={(v) => { setStatus(v); setPage(1); setOpenId(null); }} />
       {loading && !data ? <PageLoader /> : !items.length ? (

@@ -120,7 +120,7 @@ function CorrectionModal({ open, onClose, track }: { open: boolean; onClose: () 
       return;
     }
     if (rationale.trim().length < 10) {
-      toast(l("اشرح سبب التصحيح في ١٠ أحرف على الأقل.", "Please explain the correction in at least 10 characters."), "info");
+      toast(l("اشرح سبب التصحيح في 10 أحرف على الأقل.", "Please explain the correction in at least 10 characters."), "info");
       return;
     }
     const form = new FormData();
@@ -202,7 +202,7 @@ function CorrectionModal({ open, onClose, track }: { open: boolean; onClose: () 
         <Field label={l("نص الأدلة (اختياري)", "Evidence text (optional)")}>
           <textarea className="input min-h-[70px]" value={evidenceText} onChange={(e) => setEvidenceText(e.target.value)} maxLength={3000} />
         </Field>
-        <Field label={l("ملف دليل (اختياري: صورة أو PDF أو نص حتى ٨ م.ب)", "Evidence file (optional: image, PDF or text up to 8 MB)")} hint={l("يراه فقط مقدّم الطلب وفريق التحرير.", "Visible only to the submitter and our editorial team.")}>
+        <Field label={l("ملف دليل (اختياري: صورة أو PDF أو نص حتى 8 م.ب)", "Evidence file (optional: image, PDF or text up to 8 MB)")} hint={l("يراه فقط مقدّم الطلب وفريق التحرير.", "Visible only to the submitter and our editorial team.")}>
           <input type="file" className="input py-2 text-xs" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain" onChange={(e) => setFile(e.target.files?.[0] || null)} />
         </Field>
         {!user && (
@@ -241,7 +241,7 @@ function PrivateNotePanel({ track, onRefresh }: { track: Track; onRefresh: () =>
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gold/15 text-gold"><Star size={19} /></div>
           <div>
             <h3 className="font-display text-lg font-bold">{l("تقييمك وملاحظتك الخاصة", "Your private rating and note")}</h3>
-            <p className="mt-1 max-w-xl text-xs leading-6 text-muted">{l("سجّل الدخول لتقييم التسجيل من ١ إلى ٥ نجوم وكتابة ملاحظة خاصة واحدة. لا يراها أحد غيرك ولا تُفهرس، وتُضاف فقط إلى نسخة تنزيلك.", "Sign in to rate this recording from 1–5 stars and keep one private note. Only you can see it, it is never indexed, and it is embedded only in your own download copy.")}</p>
+            <p className="mt-1 max-w-xl text-xs leading-6 text-muted">{l("سجّل الدخول لتقييم التسجيل من 1 إلى 5 نجوم وكتابة ملاحظة خاصة واحدة. لا يراها أحد غيرك ولا تُفهرس، وتُضاف فقط إلى نسخة تنزيلك.", "Sign in to rate this recording from 1–5 stars and keep one private note. Only you can see it, it is never indexed, and it is embedded only in your own download copy.")}</p>
           </div>
         </div>
         <Button onClick={() => nav(`${to("/login")}?next=${encodeURIComponent(location.pathname + location.search)}`)}>{t("login")}</Button>
@@ -281,7 +281,7 @@ function PrivateNotePanel({ track, onRefresh }: { track: Track; onRefresh: () =>
           <button type="button" className="text-[11px] text-muted underline-offset-4 hover:underline" onClick={() => setRating(null)}>{rating ? l("مسح التقييم", "Clear rating") : l("بدون تقييم", "No rating")}</button>
         </div>
         <div>
-          <textarea className="input min-h-[96px] resize-y" maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} placeholder={l("ملاحظة خاصة واحدة لهذا التسجيل (حتى ٤٠٠٠ حرف)…", "One private note for this recording (up to 4,000 characters)…")} />
+          <textarea className="input min-h-[96px] resize-y" maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} placeholder={l("ملاحظة خاصة واحدة لهذا التسجيل (حتى 4000 حرف)…", "One private note for this recording (up to 4,000 characters)…")} />
           <div className="mt-2 flex items-center justify-between gap-2">
             <span className="text-[11px] text-muted">{num(note.length, locale)} / {num(4000, locale)}</span>
             <Button size="sm" onClick={save} loading={saving} disabled={!dirty}>{t("save")}</Button>
@@ -393,6 +393,8 @@ export default function TrackPage() {
   const condLabel = isQuran ? l("الرواية", "Riwaya") : isHadith ? l("كتاب الحديث", "Hadith book") : l("المرجع", "Reference");
   const precision = PRECISION_LABEL[track.recording?.precision || ""] || PRECISION_LABEL[""];
   const genreName = track.genre ? (locale === "ar" ? track.genre.name_ar : track.genre.name_en || track.genre.name_ar) : "";
+  const placeName = track.place ? (locale === "ar" ? track.place.display_ar || track.place.name_ar : track.place.display_en || track.place.name_ar) : "";
+  const mapHref = track.place ? to(`/map?place=${encodeURIComponent(track.place.id)}`) : "";
   const approxDuration = dur > 60 ? countPhrase(Math.round(dur / 60), locale, "minute") : countPhrase(Math.round(dur), locale, "second");
 
   return (
@@ -464,7 +466,7 @@ export default function TrackPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               {track.genre && <Badge tone="brand">{genreName}</Badge>}
-              <Badge tone="gold">{l(`الإصدار ${num(track.version, locale)}`, `Version ${num(track.version, locale)}`)}</Badge>
+              {isStaffView && <Badge tone="gold">{l(`الإصدار ${num(track.version, locale)}`, `Version ${num(track.version, locale)}`)}</Badge>}
               <StatusBadge status={track.status} staff={isStaffView} />
               {isStaffView && <Badge tone="danger">{l("عرض الفريق", "Staff view")}</Badge>}
             </div>
@@ -488,7 +490,9 @@ export default function TrackPage() {
             <div className="mt-1.5 flex items-center gap-1.5 text-sm text-muted">
               <MapPin size={15} className="shrink-0 text-gold" />
               {track.place ? (
-                <span>{locale === "ar" ? track.place.display_ar || track.place.name_ar : track.place.display_en || track.place.name_ar}</span>
+                <Link to={mapHref} className="font-medium text-ink/85 underline decoration-dotted decoration-gold/70 underline-offset-4 transition hover:text-brand hover:decoration-brand" title={l("عرض المكان على الخريطة", "Show place on map")}>
+                  {placeName}
+                </Link>
               ) : (
                 <span>{l("مكان التسجيل غير محدد", "Recording place not specified")}</span>
               )}
@@ -543,9 +547,11 @@ export default function TrackPage() {
                 <InfoRow label={l("مكان التسجيل", "Recording place")}>
                   {track.place ? (
                     <span>
-                      {locale === "ar" ? track.place.display_ar : track.place.display_en}
+                      <Link to={mapHref} className="link inline-flex items-center gap-1 font-semibold" title={l("عرض المكان على الخريطة", "Show place on map")}>
+                        <MapPin size={13} /> {placeName}
+                      </Link>
                       {track.location_category && <span className="mt-1 block text-xs text-muted">{l("فئة المكان", "Location category")}: {locale === "ar" ? track.location_category.name_ar : track.location_category.name_en || track.location_category.name_ar}</span>}
-                      {track.location_link && <a href={track.location_link} target="_blank" rel="noreferrer noopener" className="link mt-1 inline-flex items-center gap-1 text-xs"><MapPin size={12} />{l("فتح الموقع على الخريطة", "Open location link")}</a>}
+                      {track.location_link && <a href={track.location_link} target="_blank" rel="noreferrer noopener" className="link mt-1 flex items-center gap-1 text-xs"><MapPin size={12} />{l("فتح رابط الموقع الخارجي", "Open external location link")}</a>}
                     </span>
                   ) : (
                     <span className="text-muted">{l("غير معروف", "Unknown")}</span>

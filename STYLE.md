@@ -56,14 +56,14 @@ Mushaf pages deliberately keep their own light parchment surface (`#fbf3df`) in 
 
 ## 3. Typography
 
-Fonts are **self-hosted** (Fontsource for UI families + bundled KFGQPC WOFF for Quran text; no external font CDN, CSP-friendly):
+Fonts are **self-hosted** via Fontsource (UI families and Amiri Quran; no external font CDN, CSP-friendly):
 
 | Role | Font | Weights | Notes |
 |---|---|---|---|
 | Display / headings | **Noto Kufi Arabic** (Arabic) + **Plus Jakarta Sans** (English) | 500–700 / 600–700 | `font-display` and all `h1–h3`; deliberately distinct from body text. English headings switch to Plus Jakarta Sans via `html[lang="en"]` |
 | UI body (Arabic) | **IBM Plex Sans Arabic** | 300–700 | `font-sans` default; designed for Arabic UI legibility |
 | UI body (English) | **Inter** | 400–700 | `font-latin` / applied to `html[lang="en"] body`; Latin numerals and English copy |
-| Quranic text / ayahs | **KFGQPC Uthmanic Script HAFS** | 400 | `.font-quran` for Uthmani ayah text, with tashkeel; King Fahd Complex Hafs font bundled at `frontend/public/fonts/kfgqpc-uthmanic-hafs.woff` |
+| Quranic text / ayahs | **Amiri Quran** | 400 | `.font-quran` for Uthmani ayah text, with tashkeel; bundled via `@fontsource/amiri-quran` |
 | Long-form reading (hadith, quotes) | **Amiri** | 400, 700 | `.font-amiri` for classical Arabic passages; fallback for Quran text |
 
 Type usage:
@@ -71,7 +71,7 @@ Type usage:
 - **Section titles**: `.section-title` (`text-2xl sm:text-3xl font-display font-bold`), usually paired with a `.kicker` above (small uppercase gold label with an icon) and a `.divider-gold` or ornament.
 - **Body**: `text-sm`–`text-base`, `leading-6/7`, `text-ink/85`; secondary text `.muted` (`text-muted`).
 - **Labels**: `.label` (`text-xs font-semibold text-muted`), left/start aligned above inputs.
-- **Numbers/time**: tabular figures; durations rendered with locale digits and an explicit `dir` on time badges (Arabic-Indic ٠١٢… for `ar`, Latin for `en`). Avoid embedding numbers in mixed bidi sentences without isolating elements (`dir="ltr"` on codes, versions, hashes; `dir="rtl"` on durations in Arabic).
+- **Numbers/time**: tabular figures; **Western digits `0 1 2 3 4 5 6 7 8 9` are used everywhere in both locales** via `num()`, `formatDuration()`, `compactNum()` and `Intl` `nu-latn`; never render Arabic-Indic digits in UI copy, dates, counts or static text. Use an explicit `dir="ltr"` on time badges/codes/versions/hashes to avoid bidi mixing.
 - **Hashes / keys / technical strings**: use a monospace stack (`font-mono`), `dir="ltr"`, `break-all`, `text-xs`, muted surface, copy button.
 
 ---
@@ -99,15 +99,15 @@ Type usage:
 
 1. **Logical properties only** in components: use `start-*`/`end-*`, `ms-*`/`me-*`, `ps-*`/`pe-*`, `text-start`/`text-end`, `border-s`/`border-e`, `rounded-s-*`/`rounded-e-*`. Avoid physical `left`/`right` except inside deliberately LTR-isolated elements (e.g. waveform timeline, code, time badges with `dir="ltr"`).
 2. **Direction is data-driven**: `<html lang="ar" dir="rtl">` by default; switching to English sets `lang="en" dir="ltr"`. Do not hardcode `dir="rtl"` on page wrappers; use logical spacing so both directions work.
-3. **Mixed-direction islands**: numbers, durations, version tags, URLs, hashes, file names and code get an explicit `dir` (`ltr` for technical tokens even in Arabic; `rtl` when duration is shown with Arabic-Indic digits inside a LTR-heavy context). Icons that imply direction (arrows, chevrons, "next/prev", page-turn origins) flip via logical classes or `rtl:rotate-180` / `rtl:-scale-x-100`.
+3. **Mixed-direction islands**: numbers, durations, version tags, URLs, hashes, file names and code get an explicit `dir` (`ltr` for technical tokens and Latin-digit durations even in Arabic). Icons that imply direction (arrows, chevrons, "next/prev", page-turn origins) flip via logical classes or `rtl:rotate-180` / `rtl:-scale-x-100`.
 4. **Mirroring**: navigation order flows with direction automatically; carousels/horizontal scrollers use logical flex order and scroll-snap; progress bars fill from the inline start (or are explicitly `dir="ltr"` when time is linear — audio scrubbers stay visually LTR-invariant? **Decision**: scrubbers follow the document direction via native `<input type="range">` behavior and labels are locale-formatted, keeping interaction expectations native on each side).
 5. **Locale switcher**: a single compact link/button labelled `EN` in Arabic and `العربية` in English (with globe icon and `aria-label`), preserving the current route and query string while swapping the `/ar|/en` prefix.
 6. **Copy in code**: `l(ar, en)` returns the string for the active locale. Both strings must be written — never ship English-only or Arabic-only keys. Use `dir="auto"` on user-generated content (comments, names, corrections) to prevent bidi breakage.
 7. **Punctuation/quotes**: Arabic copy uses `،` `؛` `؟` and «…» or none; English uses standard ASCII punctuation. Avoid mixing Latin punctuation inside Arabic sentences except for technical tokens.
 8. **Numerals & dates**:
-   - Arabic UI uses Arabic-Indic digits (`ar-SA-u-nu-arab`) via `num()`, `formatDuration()`, `compactNum()`; English uses Latin digits.
-   - Recording dates display **Gregorian + Umm al-Qura Hijri** (`formatDualDate`), respecting precision (`day` → full date; `month` → month/year; `year` → year + spanned Hijri years). Typical long form: `١٥ مارس ٢٠٢٤ م · ٥ رمضان ١٤٤٥ هـ` / `March 15, 2024 · Ramadan 5, 1445 AH`.
-   - Relative times ("منذ ٣ ساعات", "3 hours ago") are localized; absolute tooltips use the dual calendar.
+   - Both Arabic and English UI use Western digits `0-9` (`ar-SA-u-nu-latn` in Arabic, `en-US` in English) via `num()`, `formatDuration()`, `compactNum()`, `formatDate()`, `formatDateTime()` and `timeAgo()`; Arabic-Indic digits are never rendered.
+   - Recording dates display **Gregorian + Umm al-Qura Hijri** (`formatDualDate`), respecting precision (`day` → full date; `month` → month/year; `year` → year + spanned Hijri years). Typical long form: `15 مارس 2024 م · 5 رمضان 1445 هـ` / `March 15, 2024 · Ramadan 5, 1445 AH`.
+   - Relative times ("منذ 3 ساعات", "3 hours ago") are localized; absolute tooltips use the dual calendar.
 9. **Forms**: labels above fields, start-aligned; inputs inherit direction from document (`dir="auto"` for mixed content like URLs/emails); placeholders are examples, not labels; validation messages appear below the field with an icon, in the active locale.
 10. **Hijri vs Gregorian visual weight**: primary date is the locale's natural default (Hijri first in Arabic contexts where shown as a badge, Gregorian first in English), both always present on track/profile details.
 
@@ -147,7 +147,7 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 - **Staff layout**: left/start sidebar (desktop) with grouped nav and role-filtered items, top bar with page title, staff identity + role badge, link back to public site, logout; mobile uses a drawer. The visual language stays consistent (same tokens) but denser tables and forms.
 
 ### 6.5 Player
-- **Mini bar** (fixed bottom, `z-[100]`): gradient surface over blur with top gold hairline; thin progress bar across the top edge; start: artwork thumb + title/performer link; center: transport controls (prev, play/pause gold circular, next), time readout with locale digits and `dir` set on duration spans, expand chevron; end: volume/speed (1×→1.25×→1.5×→2×), queue/lyrics toggles, download/favorite; safe-area padding on mobile. On narrow screens, secondary controls collapse into an overflow sheet while transport and title remain.
+- **Mini bar** (fixed bottom, `z-[100]`): gradient surface over blur with top gold hairline; thin progress bar across the top edge; start: artwork thumb + title/performer link; center: transport controls (prev, play/pause gold circular, next), time readout with Western digits and `dir` set on duration spans, expand chevron; end: volume/speed (1×→1.25×→1.5×→2×), queue/lyrics toggles, download/favorite; safe-area padding on mobile. On narrow screens, secondary controls collapse into an overflow sheet while transport and title remain.
 - **Expanded player**: full-width bottom sheet/drawer with artwork, large timeline with waveform (`.waveform-bar` heights, gold played portion, brand/gold cursor), synced lyrics scroll area (`.lyrics-scroll` with top/bottom fade mask; active line `.lyric-line-active` gold, lifted 1px, neighbors muted/70%), queue/suggestions tabs, source/quality badge (HLS/Progressive), sleep timer. Clicking a lyric line seeks to its timestamp. Keyboard: Space toggles play, ←/→ seek 5 s (direction-aware), ↑/↓ volume, M mute, L lyrics.
 - **States**: loading spinner on play button; error toast + inline retry; autoplay blocked prompts gentle "tap play" hint; offline/unavailable disables controls with explanatory text.
 
@@ -160,10 +160,10 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 - **Tables** (staff): `.table-base` — sticky header on scroll where useful, muted uppercase/small headers start-aligned, row hover `surface2/60`, numeric columns aligned consistently, actions as icon buttons with tooltips; row click never conflicts with inner buttons. Pagination or "load more" with counts. Bulk-selection bars appear pinned above the table when items are selected.
 
 ### 6.7 Domain-specific
-- **Verification result card**: large verdict banner color-coded (success/danger/muted) with icon, bilingual reason, then structured sections: embedded metadata (bidi-safe), envelope/signature details with `key_id` and truncated signature, computed fingerprints (content + acoustic) with copy buttons, registry match (track link, version), public key fingerprint. Technical strings are `dir="ltr"` monospace chips.
-- **Mushaf page**: framed parchment sheet (`.mushaf-frame`) with gold hairline, hover ayah highlight (`.ayah-hotspot`), selected ayah (brand fill/stroke), ayahs with recitations (`.ayah-reciters`). Page-turn animation classes `.mushaf-turning-next` / `-prev` with RTL-aware transform origins; side panel shows page surahs, selected ayah text in KFGQPC Hafs, and recitations with "play from ayah" buttons. Ayah hotspots support both legacy point-list polygons (pages 1–2) and path-based polygons (pages 3–604). Swipe and arrow-key navigation respects RTL.
+- **Verification result card**: large verdict banner color-coded (success/danger/muted) with icon, bilingual reason, then structured sections: embedded metadata (bidi-safe), envelope/signature details with `key_id` and truncated signature, computed fingerprints (content + acoustic) with copy buttons, registry match (track link; version only for staff), public key fingerprint. Version numbers are shown only to staff sessions. Technical strings are `dir="ltr"` monospace chips.
+- **Mushaf page**: framed parchment sheet (`.mushaf-frame`) with gold hairline, hover ayah highlight (`.ayah-hotspot`), selected ayah (brand fill/stroke), ayahs with recitations (`.ayah-reciters`). Page-turn animation classes `.mushaf-turning-next` / `-prev` with RTL-aware transform origins; side panel shows page surahs, selected ayah text in Amiri Quran, and recitations with "play from ayah" buttons. Ayah hotspots support both legacy point-list polygons (pages 1–2) and path-based polygons (pages 3–604). Swipe and arrow-key navigation respects RTL.
 - **Timeline**: horizontal or vertical era rail with grouped cards, zoom controls, date badges (dual calendar), track mini-cards.
-- **Map**: rounded-2xl bordered container, Leaflet controls themed via CSS, custom teardrop markers, cluster circles in brand, popup cards with track/place summary and link.
+- **Map**: rounded-2xl bordered container, Leaflet controls themed via CSS, custom teardrop markers, cluster circles in brand, popup cards with track/place summary and link. `/map?place=<id>` deep-links filter to that place, highlight its marker (`.tb-marker-selected`), zoom/fit to it, open its popup and show a selected-place banner with a clear action.
 - **Staff review screen**: split view — audio player + waveform + snapshot/metadata on one side, editable form (free-text performers/place, friendly date, tags) and approve/reject decision (reason required for reject) on the other; sticky action bar. Approving an upload returns directly to the Tracks list; the staff upload review shows friendly tag names plus mapped track metadata by audio type, transcript (Whisper), pitch-based maqam suggestions and Quran passage suggestions; the staff lyrics editor highlights the active section during playback and auto-scrolls the list as playback advances.
 - **Analytics**: Recharts line/bar/pie cards in `.panel`s, consistent token colors (brand, gold, success, danger, muted series), legends localized, CSV export button; responsive grid.
 
@@ -231,12 +231,13 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 | القُرّاء / فريق التحرير | Curation team / editors | People who review submissions and edit metadata |
 
 - **Public taxonomy**: only the leaf (most specific) genre is shown publicly (e.g., «تراويح»); full hierarchy paths appear only in the staff taxonomy page. Metadata-form type selectors instead list every genre flat in one level, including base types.
-- **Reference & chip display**: Quran refs render via `QuranRefs` as localized chips (e.g. «سورة النمل • الآيات ٧٦–٩٣» or «سورة الإخلاص • كاملة»), never raw `name:from-to` strings anywhere in the UI. Maqam chips show the bare maqam name without a «مقام» prefix. Track pages show the recording place under the performer line.
-- **Counts & plurals**: use the Arabic count helpers in `lib/format.ts` (`arCount` / `countPhrase`) so agreement is correct (e.g., «٥ مقاطع», «٣ تسجيلات»); never hardcode singular-only count strings. Surahs are always named (e.g., «سورة الإخلاص»), never referenced by number alone. Use «البيانات المضمّنة» / «embedded metadata» for metadata wording in visible copy.
+- **Reference & chip display**: Quran refs render via `QuranRefs` as localized chips (e.g. «سورة النمل • الآيات 76–93» or «سورة الإخلاص • كاملة»), never raw `name:from-to` strings anywhere in the UI. Maqam chips show the bare maqam name without a «مقام» prefix. Track pages show the recording place under the performer line as a clickable link to the map filtered and selected for that place.
+- **Public version visibility**: recording/envelope version numbers are never shown to public users; they appear only when a staff session is active (track page staff view, staff console, and verification page for staff).
+- **Counts & plurals**: use the Arabic count helpers in `lib/format.ts` (`arCount` / `countPhrase`) so agreement is correct (e.g., «5 مقاطع», «3 تسجيلات»); never hardcode singular-only count strings. Surahs are always named (e.g., «سورة الإخلاص»), never referenced by number alone. Use «البيانات المضمّنة» / «embedded metadata» for metadata wording in visible copy.
 - **Buttons** are verb-first and concrete: "شغّل الكل" / "Play all", "احفظ التغييرات" / "Save changes", "اعتمد التسجيل" / "Approve upload", "أعد التوليد" / "Regenerate". Destructive verbs are explicit: "احذف نهائياً" / "Delete permanently".
 - **Errors**: say what happened, why (if known), and the next action; never expose stack traces or raw English server messages in Arabic UI — map API codes to bilingual copy where possible and show a retry path.
 - **Empty states**: friendly, one sentence of context + one primary action ("لا توجد نتائج بعد. جرّب توسيع نطاق البحث أو تصفّح التصنيفات." / "No results yet. Try widening your filters or browse by genre.").
-- **Formatting**: Use Arabic-Indic numerals in Arabic strings only via formatter functions, never hardcode digit strings. Use `l(ar, en)` tuples for all static UI copy; both must be present and reviewed. Dates use the dual Gregorian/Umm al-Qura formatter; durations use `formatDuration`; counts use `num`/`compactNum`.
+- **Formatting**: Use Western digits `0-9` everywhere via formatter functions (`num`, `compactNum`, `formatDuration`, `formatDate`, `formatDateTime`, `timeAgo`), never hardcode Arabic-Indic digit strings. Use `l(ar, en)` tuples for all static UI copy; both must be present and reviewed. Dates use the dual Gregorian/Umm al-Qura formatter; counts use `num`/`compactNum`.
 - **Length**: Arabic and English labels should occupy similar visual weight; avoid truncation in primary buttons; card titles clamp at 2 lines with full text in `title` tooltip. Staff tables may truncate long fields with tooltip/details view.
 - **No untranslated leftovers**: test both `ar` and `en` routes for every new screen; include `aria-label`/`title`/placeholder translations in the same change.
 

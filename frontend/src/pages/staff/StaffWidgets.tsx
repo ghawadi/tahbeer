@@ -45,7 +45,7 @@ export function QuranRefsEditor({ value, onChange, surahs, allowEmpty = false }:
         <Button type="button" size="sm" variant="secondary" className="h-9" onClick={add} icon={<Plus size={14} />}>{l("إضافة", "Add")}</Button>
       </div>
       {value.length === 0 ? (
-        <p className="rounded-xl bg-surface2/60 px-3 py-2 text-[11px] text-muted">{allowEmpty ? l("لا توجد مجموعات (اختياري لهذا النوع).", "No surah/ayah sets (optional for this type).") : l("أضف مجموعة سور وآيات واحدة على الأقل — إن كانت السورة كاملة فاختر من ١ إلى آخر آية.", "Add at least one surah/ayah set — for a whole surah pick 1 to its last ayah.")}</p>
+        <p className="rounded-xl bg-surface2/60 px-3 py-2 text-[11px] text-muted">{allowEmpty ? l("لا توجد مجموعات (اختياري لهذا النوع).", "No surah/ayah sets (optional for this type).") : l("أضف مجموعة سور وآيات واحدة على الأقل — إن كانت السورة كاملة فاختر من 1 إلى آخر آية.", "Add at least one surah/ayah set — for a whole surah pick 1 to its last ayah.")}</p>
       ) : (
         <ul className="flex flex-wrap gap-1.5">
           {value.map((ref, i) => (

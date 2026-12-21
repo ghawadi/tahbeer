@@ -355,7 +355,7 @@ export function StaffSectionsPage() {
   const kindLabels: Record<string, [string, string]> = { editors_picks: ["اختيارات المحررين", "Editors’ picks"], hijri_seasonal: ["موسم هجري", "Hijri seasonal"], collection: ["مجموعة", "Collection"] };
   return (
     <div className="space-y-5">
-      <AdminHeader title={l("الأقسام المنسّقة", "Curated sections")} desc={l("أدر اختيارات المحررين والأقسام الموسمية الهجرية بنوافذ تفعيل وعناصر مرتبة (حتى ١٢ عنصراً للقسم). تظهر الأقسام المفعّلة ضمن نافذتها الزمنية فقط في الصفحة الرئيسية.", "Manage editors’ picks and Hijri seasonal sections with activation windows and ordered items (up to 12 per section). Only active sections within their window appear on the public home page.")} actions={<Button onClick={() => setEditing("new")} icon={<Plus size={16} />}>{l("قسم جديد", "New section")}</Button>} />
+      <AdminHeader title={l("الأقسام المنسّقة", "Curated sections")} desc={l("أدر اختيارات المحررين والأقسام الموسمية الهجرية بنوافذ تفعيل وعناصر مرتبة (حتى 12 عنصراً للقسم). تظهر الأقسام المفعّلة ضمن نافذتها الزمنية فقط في الصفحة الرئيسية.", "Manage editors’ picks and Hijri seasonal sections with activation windows and ordered items (up to 12 per section). Only active sections within their window appear on the public home page.")} actions={<Button onClick={() => setEditing("new")} icon={<Plus size={16} />}>{l("قسم جديد", "New section")}</Button>} />
       {!sections.length ? <EmptyState icon={<FolderKanban size={28} />} title={l("لا توجد أقسام منسّقة", "No curated sections")} description={l("أنشئ أول قسم لجمع تسجيلات مختارة بعناية.", "Create your first section to group hand-picked recordings.")} action={<Button onClick={() => setEditing("new")} icon={<Plus size={16} />}>{l("قسم جديد", "New section")}</Button>} /> : (
         <div className="grid gap-4 lg:grid-cols-2">
           {sections.map((sec: any) => {
@@ -438,7 +438,7 @@ export function StaffTaxonomyPage() {
       const body = { name_ar: nameAr.trim(), name_en: nameEn.trim() || null, parent_id: parentId || null };
       if (modal?.mode === "edit") {
         const d = await patch(`/api/staff/taxonomy/genres/${modal.item.id}`, body);
-        toast(d.resigned_tracks ? l(`حُدّث التصنيف وأُعيد توقيع ${arCount(d.resigned_tracks, "recording")} بسبب تغيير الاسم (الإصدار +١ لكل منها).`, `Genre updated; re-signed ${countPhrase(d.resigned_tracks, "en", "recording")} due to rename (+1 version each).`) : l("حُدّث التصنيف وأُعيد تحديث مسارات الأبناء وفهرس البحث.", "Genre updated; descendant paths and search index refreshed."), "success");
+        toast(d.resigned_tracks ? l(`حُدّث التصنيف وأُعيد توقيع ${arCount(d.resigned_tracks, "recording")} بسبب تغيير الاسم (الإصدار +1 لكل منها).`, `Genre updated; re-signed ${countPhrase(d.resigned_tracks, "en", "recording")} due to rename (+1 version each).`) : l("حُدّث التصنيف وأُعيد تحديث مسارات الأبناء وفهرس البحث.", "Genre updated; descendant paths and search index refreshed."), "success");
       } else {
         await post("/api/staff/taxonomy/genres", body);
         toast(l("أُنشئ التصنيف.", "Genre created."), "success");
@@ -509,7 +509,7 @@ export function StaffTaxonomyPage() {
               {items.filter((g) => !modal || modal.mode !== "edit" || (g.id !== modal.item.id && g.root_id !== modal.item.id && g.id !== modal.item.root_id)).map((g) => <option key={g.id} value={g.id}>{g.path_ar}</option>)}
             </select>
           </Field>
-          {modal?.mode === "edit" && <p className="rounded-2xl bg-surface2/60 p-3 text-[11px] leading-6 text-muted">{l("تغيير الاسم يغيّر الوسم المضمّن للتسجيلات المصنفة مباشرة تحت هذا التصنيف، لذا يعيد النظام توقيعها ويزيد إصداراتها بمقدار ١. نقل التصنيف تحت فرع آخر يُحدّث مسارات الأبناء في البحث فقط دون إعادة توقيع.", "Changing the name changes the embedded genre of recordings directly classified here, so they are re-signed and their versions increment by 1. Moving the genre under another branch only refreshes descendant search paths without re-signing.")}</p>}
+          {modal?.mode === "edit" && <p className="rounded-2xl bg-surface2/60 p-3 text-[11px] leading-6 text-muted">{l("تغيير الاسم يغيّر الوسم المضمّن للتسجيلات المصنفة مباشرة تحت هذا التصنيف، لذا يعيد النظام توقيعها ويزيد إصداراتها بمقدار 1. نقل التصنيف تحت فرع آخر يُحدّث مسارات الأبناء في البحث فقط دون إعادة توقيع.", "Changing the name changes the embedded genre of recordings directly classified here, so they are re-signed and their versions increment by 1. Moving the genre under another branch only refreshes descendant search paths without re-signing.")}</p>}
         </div>
       </Modal>
       <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={l("حذف التصنيف", "Delete genre")} size="sm" footer={<><Button variant="secondary" onClick={() => setDeleteTarget(null)}>{t("cancel")}</Button><Button variant="danger" onClick={remove} loading={busy} icon={<Trash2 size={15} />}>{t("delete")}</Button></>}>
@@ -554,7 +554,7 @@ export function StaffPerformersAdminPage() {
       if (editing === "new") { await post("/api/staff/performers", form); toast(l("أُضيف المؤدي.", "Performer created."), "success"); }
       else {
         const d = await patch(`/api/staff/performers/${(editing as any).id}`, form);
-        toast(d.resigned_tracks ? l(`حُدّث المؤدي. تغيير الاسم أعاد توقيع ${arCount(d.resigned_tracks, "recording")} مع رفع الإصدار (+١).`, `Performer updated. Renaming re-signed ${countPhrase(d.resigned_tracks, "en", "recording")} and incremented the version (+1).`) : l("حُدّثت بيانات المؤدي.", "Performer updated."), "success");
+        toast(d.resigned_tracks ? l(`حُدّث المؤدي. تغيير الاسم أعاد توقيع ${arCount(d.resigned_tracks, "recording")} مع رفع الإصدار (+1).`, `Performer updated. Renaming re-signed ${countPhrase(d.resigned_tracks, "en", "recording")} and incremented the version (+1).`) : l("حُدّثت بيانات المؤدي.", "Performer updated."), "success");
       }
       setEditing(null); load();
     } catch (e) { setError(errText(e, locale)); } finally { setBusy(false); }
@@ -583,7 +583,7 @@ export function StaffPerformersAdminPage() {
   const items = data?.items || [];
   return (
     <div className="space-y-5">
-      <AdminHeader title={l("إدارة المؤدين", "Performers")} desc={l("أدر الأسماء المعتمدة بالعربية والإنجليزية والأدوار والنبذ والصور. تغيير الاسم العربي حقل موقّع في الملفات الرئيسية، لذا يعيد النظام وسم جميع تسجيلات المؤدي وتوقيعها ويرفع إصداراتها بمقدار ١.", "Manage Arabic/English names, roles, bios and photos. The Arabic name is signed in masters, so renaming re-tags/re-signs every recording by this performer and increments versions by 1.")} actions={<><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث عن مؤدٍ…", "Search performers…")} /></div><Button onClick={() => open("new")} icon={<UserPlus size={16} />}>{l("مؤدٍ جديد", "New performer")}</Button></>} />
+      <AdminHeader title={l("إدارة المؤدين", "Performers")} desc={l("أدر الأسماء المعتمدة بالعربية والإنجليزية والأدوار والنبذ والصور. تغيير الاسم العربي حقل موقّع في الملفات الرئيسية، لذا يعيد النظام وسم جميع تسجيلات المؤدي وتوقيعها ويرفع إصداراتها بمقدار 1.", "Manage Arabic/English names, roles, bios and photos. The Arabic name is signed in masters, so renaming re-tags/re-signs every recording by this performer and increments versions by 1.")} actions={<><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث عن مؤدٍ…", "Search performers…")} /></div><Button onClick={() => open("new")} icon={<UserPlus size={16} />}>{l("مؤدٍ جديد", "New performer")}</Button></>} />
       {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مؤدون", "No performers")} /> : (
         <div className="panel overflow-x-auto">
           <table className="table-base min-w-[820px]">
@@ -608,7 +608,7 @@ export function StaffPerformersAdminPage() {
           {editing !== "new" && editing && (
             <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line/70 bg-bg/35 p-3.5">
               <Avatar name={form.name_ar || editing.name_ar} photoUrl={(editing as any).photo_url} size={64} />
-              <div className="min-w-0 flex-1"><div className="text-xs font-bold text-muted">{l("الصورة الشخصية (JPEG/PNG حتى ٥ م.ب)", "Profile photo (JPEG/PNG up to 5 MB)")}</div><div className="mt-0.5 text-[11px] text-muted">{l("بيانات عرض فقط — لا تُضمَّن في الملفات الصوتية.", "Display-only platform data — never embedded in audio masters.")}</div></div>
+              <div className="min-w-0 flex-1"><div className="text-xs font-bold text-muted">{l("الصورة الشخصية (JPEG/PNG حتى 5 م.ب)", "Profile photo (JPEG/PNG up to 5 MB)")}</div><div className="mt-0.5 text-[11px] text-muted">{l("بيانات عرض فقط — لا تُضمَّن في الملفات الصوتية.", "Display-only platform data — never embedded in audio masters.")}</div></div>
               <input ref={photoRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPhoto(f); e.target.value = ""; }} />
               <Button size="sm" variant="secondary" onClick={() => photoRef.current?.click()} disabled={busy} icon={<Plus size={14} />}>{l("رفع صورة", "Upload photo")}</Button>
               {(editing as any).photo_url && <Button size="sm" variant="ghost" className="text-danger" onClick={removePhoto} disabled={busy} icon={<Trash2 size={14} />}>{l("إزالة", "Remove")}</Button>}
@@ -624,7 +624,7 @@ export function StaffPerformersAdminPage() {
             <Field label={l("نبذة بالعربية", "Bio (Arabic)")}><textarea className="input min-h-[120px]" value={form.bio_ar || ""} onChange={(e) => setForm({ ...form, bio_ar: e.target.value })} maxLength={3000} /></Field>
             <Field label={l("نبذة بالإنجليزية", "Bio (English)")}><textarea className="input min-h-[120px] ltr" dir="ltr" value={form.bio_en || ""} onChange={(e) => setForm({ ...form, bio_en: e.target.value })} maxLength={3000} /></Field>
           </div>
-          {editing && editing !== "new" && form.name_ar !== (editing as any).name_ar && <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("تنبيه: تغيير الاسم العربي سيُعيد وسم جميع تسجيلات هذا المؤدي وتوقيعها ويزيد إصدار كل منها بمقدار ١.", "Note: changing the Arabic name will re-tag and re-sign every recording by this performer and increment each version by 1.")}</p>}
+          {editing && editing !== "new" && form.name_ar !== (editing as any).name_ar && <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("تنبيه: تغيير الاسم العربي سيُعيد وسم جميع تسجيلات هذا المؤدي وتوقيعها ويزيد إصدار كل منها بمقدار 1.", "Note: changing the Arabic name will re-tag and re-sign every recording by this performer and increment each version by 1.")}</p>}
         </div>
       </Modal>
       <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={l("حذف المؤدي", "Delete performer")} size="sm" footer={<><Button variant="secondary" onClick={() => setDeleteTarget(null)}>{t("cancel")}</Button><Button variant="danger" onClick={remove} loading={busy} icon={<Trash2 size={15} />}>{t("delete")}</Button></>}>
@@ -668,14 +668,14 @@ export function StaffPlacesAdminPage() {
     const body: any = { ...form, latitude: form.latitude === "" ? null : Number(form.latitude), longitude: form.longitude === "" ? null : Number(form.longitude), category_id: form.category_id || null, district_ar: form.district_ar || null, city_en: form.city_en || null, country_en: form.country_en || null };
     try {
       if (editing === "new") { const d = await post("/api/staff/places", body); toast(l("أُضيف المكان.", "Place created."), "success"); }
-      else { const d = await patch(`/api/staff/places/${(editing as any).id}`, body); toast(d.resigned_tracks ? l(`حُدّث المكان وأُعيد توقيع ${arCount(d.resigned_tracks, "recording")} مرتبط به (الإصدار +١ لكل منها).`, `Place updated; re-signed ${countPhrase(d.resigned_tracks, "en", "recording")} linked to it (+1 version each).`) : l("حُدّث المكان.", "Place updated."), "success"); }
+      else { const d = await patch(`/api/staff/places/${(editing as any).id}`, body); toast(d.resigned_tracks ? l(`حُدّث المكان وأُعيد توقيع ${arCount(d.resigned_tracks, "recording")} مرتبط به (الإصدار +1 لكل منها).`, `Place updated; re-signed ${countPhrase(d.resigned_tracks, "en", "recording")} linked to it (+1 version each).`) : l("حُدّث المكان.", "Place updated."), "success"); }
       setEditing(null); load();
     } catch (e) { setError(errText(e, locale)); } finally { setBusy(null); }
   };
   const removePlace = async () => {
     if (!deletePlace) return;
     setBusy("delete");
-    try { const d = await del(`/api/staff/places/${deletePlace.id}`); toast(l(`حُذف المكان وفُصل ${arCount(d.detached_tracks, "recording")} عنه؛ أُعيد توقيع ${arCount(d.resigned_tracks, "recording")} (+١). يمكن للفريق الآن إسناد أماكن جديدة لتلك التسجيلات.`, `Place deleted and ${countPhrase(d.detached_tracks, "en", "recording")} detached; ${countPhrase(d.resigned_tracks, "en", "recording")} re-signed (+1). Staff can now attach new places to those tracks.`), "success"); setDeletePlace(null); load(); } catch (e) { toast(errText(e, locale), "error"); setDeletePlace(null); } finally { setBusy(null); }
+    try { const d = await del(`/api/staff/places/${deletePlace.id}`); toast(l(`حُذف المكان وفُصل ${arCount(d.detached_tracks, "recording")} عنه؛ أُعيد توقيع ${arCount(d.resigned_tracks, "recording")} (+1). يمكن للفريق الآن إسناد أماكن جديدة لتلك التسجيلات.`, `Place deleted and ${countPhrase(d.detached_tracks, "en", "recording")} detached; ${countPhrase(d.resigned_tracks, "en", "recording")} re-signed (+1). Staff can now attach new places to those tracks.`), "success"); setDeletePlace(null); load(); } catch (e) { toast(errText(e, locale), "error"); setDeletePlace(null); } finally { setBusy(null); }
   };
   const addCategory = async () => {
     if (!catName.trim()) return;
@@ -685,7 +685,7 @@ export function StaffPlacesAdminPage() {
   const saveCategory = async () => {
     if (!catEdit) return;
     setBusy("cat");
-    try { const d = await patch(`/api/staff/location-categories/${catEdit.id}`, { name_ar: catEdit.name_ar, name_en: catEdit.name_en || null }); toast(d.resigned_tracks ? l(`حُدّثت الفئة وأُعيد توقيع ${arCount(d.resigned_tracks, "recording")} (+١).`, `Category updated; ${countPhrase(d.resigned_tracks, "en", "recording")} re-signed (+1).`) : l("حُدّثت الفئة.", "Category updated."), "success"); setCatEdit(null); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+    try { const d = await patch(`/api/staff/location-categories/${catEdit.id}`, { name_ar: catEdit.name_ar, name_en: catEdit.name_en || null }); toast(d.resigned_tracks ? l(`حُدّثت الفئة وأُعيد توقيع ${arCount(d.resigned_tracks, "recording")} (+1).`, `Category updated; ${countPhrase(d.resigned_tracks, "en", "recording")} re-signed (+1).`) : l("حُدّثت الفئة.", "Category updated."), "success"); setCatEdit(null); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
   };
   const removeCategory = async (c: any) => {
     if (!window.confirm(l(`حذف فئة المكان «${c.name_ar}»؟ يُرفض الحذف إذا كانت مستخدمة.`, `Delete location category “${c.name_ar}”? Deletion is rejected if in use.`))) return;
@@ -699,7 +699,7 @@ export function StaffPlacesAdminPage() {
   const precLabel: Record<string, [string, string]> = { exact: ["دقيق", "Exact"], approximate: ["تقريبي", "Approximate"], city: ["على مستوى المدينة", "City-level"], region: ["على مستوى المنطقة", "Region-level"] };
   return (
     <div className="space-y-6">
-      <AdminHeader title={l("أماكن التسجيل وفئات المواقع", "Recording places & location categories")} desc={l("أدر الأماكن بإحداثياتها ودقتها وفئتها، وفئات المواقع. تعديل اسم المكان أو مدينته أو دولته أو إحداثياته أو فئته يعيد توقيع التسجيلات المرتبطة به ويزيد إصداراتها بمقدار ١. حذف مكان يفصل تسجيلاته (مكان غير معروف) ويعيد توقيعها، ويمكن إسناد أماكن جديدة لها لاحقاً.", "Manage places with coordinates, precision and category, plus location categories. Editing a place’s name, city, country, coordinates or category re-signs linked recordings (+1 version). Deleting a place detaches its recordings (unknown place) and re-signs them; new places can be attached later.")} actions={<Button onClick={() => open("new")} icon={<Plus size={16} />}>{l("مكان جديد", "New place")}</Button>} />
+      <AdminHeader title={l("أماكن التسجيل وفئات المواقع", "Recording places & location categories")} desc={l("أدر الأماكن بإحداثياتها ودقتها وفئتها، وفئات المواقع. تعديل اسم المكان أو مدينته أو دولته أو إحداثياته أو فئته يعيد توقيع التسجيلات المرتبطة به ويزيد إصداراتها بمقدار 1. حذف مكان يفصل تسجيلاته (مكان غير معروف) ويعيد توقيعها، ويمكن إسناد أماكن جديدة لها لاحقاً.", "Manage places with coordinates, precision and category, plus location categories. Editing a place’s name, city, country, coordinates or category re-signs linked recordings (+1 version). Deleting a place detaches its recordings (unknown place) and re-signs them; new places can be attached later.")} actions={<Button onClick={() => open("new")} icon={<Plus size={16} />}>{l("مكان جديد", "New place")}</Button>} />
       {!places.length ? <EmptyState icon={<MapPin size={28} />} title={l("لا توجد أماكن تسجيل", "No recording places")} /> : (
         <div className="panel overflow-x-auto">
           <table className="table-base min-w-[920px]">
@@ -764,11 +764,11 @@ export function StaffPlacesAdminPage() {
             <Field label={l("دقة الموقع", "Location precision")}><select className="input" value={form.precision || "approximate"} onChange={(e) => setForm({ ...form, precision: e.target.value })}>{(Object.keys(precLabel) as string[]).map((k) => <option key={k} value={k}>{l(...precLabel[k])}</option>)}</select></Field>
             <Field label={l("فئة المكان", "Location category")}><select className="input" value={form.category_id || ""} onChange={(e) => setForm({ ...form, category_id: e.target.value })}><option value="">{l("بدون فئة", "No category")}</option>{cats.map((c: any) => <option key={c.id} value={c.id}>{c.name_ar}</option>)}</select></Field>
           </div>
-          {editing && editing !== "new" && <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("أي تغيير في هذه الحقول يعيد وسم التسجيلات المرتبطة بهذا المكان وتوقيعها ويزيد إصداراتها بمقدار ١.", "Any change here re-tags and re-signs recordings linked to this place and increments their versions by 1.")}</p>}
+          {editing && editing !== "new" && <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("أي تغيير في هذه الحقول يعيد وسم التسجيلات المرتبطة بهذا المكان وتوقيعها ويزيد إصداراتها بمقدار 1.", "Any change here re-tags and re-signs recordings linked to this place and increments their versions by 1.")}</p>}
         </div>
       </Modal>
       <Modal open={!!deletePlace} onClose={() => setDeletePlace(null)} title={l("حذف مكان التسجيل", "Delete recording place")} size="md" footer={<><Button variant="secondary" onClick={() => setDeletePlace(null)}>{t("cancel")}</Button><Button variant="danger" onClick={removePlace} loading={busy === "delete"} icon={<Trash2 size={15} />}>{l("حذف المكان وفصل تسجيلاته", "Delete place & detach recordings")}</Button></>}>
-        <p className="text-sm leading-7 text-muted">{l(`سيُحذف «${deletePlace?.name_ar}». ستصبح تسجيلاته المرتبطة (${num(deletePlace?.track_count || 0, locale)}) بلا مكان معروف، وسيُعاد وسم الرئيسية منها وتوقيعها مع زيادة الإصدار بمقدار ١ (بما في ذلك إزالة رابط الموقع وفئة المكان). يمكن إسناد أماكن جديدة لتلك التسجيلات لاحقاً من إدارة التسجيلات.`, `“${deletePlace?.name_ar}” will be deleted. Its linked recordings (${deletePlace?.track_count || 0}) become unknown-place, and their masters are re-tagged and re-signed with +1 version (also clearing the location link and category). New places can be attached later from Track management.`)}</p>
+        <p className="text-sm leading-7 text-muted">{l(`سيُحذف «${deletePlace?.name_ar}». ستصبح تسجيلاته المرتبطة (${num(deletePlace?.track_count || 0, locale)}) بلا مكان معروف، وسيُعاد وسم الرئيسية منها وتوقيعها مع زيادة الإصدار بمقدار 1 (بما في ذلك إزالة رابط الموقع وفئة المكان). يمكن إسناد أماكن جديدة لتلك التسجيلات لاحقاً من إدارة التسجيلات.`, `“${deletePlace?.name_ar}” will be deleted. Its linked recordings (${deletePlace?.track_count || 0}) become unknown-place, and their masters are re-tagged and re-signed with +1 version (also clearing the location link and category). New places can be attached later from Track management.`)}</p>
       </Modal>
     </div>
   );
@@ -901,7 +901,7 @@ export function StaffUsersPage() {
               </select>
             </Field>
             <Field label={l("اللغة المفضلة", "Preferred locale")}><select className="input" value={form.locale || "ar"} onChange={(e) => setForm({ ...form, locale: e.target.value })}><option value="ar">العربية</option><option value="en">English</option></select></Field>
-            {modal?.mode === "create" && <Field label={l("كلمة مرور مبدئية (اختياري)", "Initial password (optional)")} hint={l("اتركها فارغة لإرسال رابط تعيين كلمة المرور مع الدعوة (٨ أحرف على الأقل إذا أُدخلت).", "Leave empty to send a password setup link with the invite (min 8 chars if provided).")}><input type="password" className="input ltr" dir="ltr" value={form.password || ""} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" /></Field>}
+            {modal?.mode === "create" && <Field label={l("كلمة مرور مبدئية (اختياري)", "Initial password (optional)")} hint={l("اتركها فارغة لإرسال رابط تعيين كلمة المرور مع الدعوة (8 أحرف على الأقل إذا أُدخلت).", "Leave empty to send a password setup link with the invite (min 8 chars if provided).")}><input type="password" className="input ltr" dir="ltr" value={form.password || ""} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" /></Field>}
             {modal?.mode === "edit" && <Field label={l("رقم الجوال (اختياري)", "Phone (optional)")}><input className="input ltr" dir="ltr" value={form.phone || ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={24} /></Field>}
           </div>
           {modal?.mode === "edit" && form.role !== modal.user.role && <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("تغيير الدور سيُلغي جميع جلسات المستخدم فوراً (بما فيها جلسة لوحة الفريق) ليعيد الدخول بالصلاحيات الجديدة.", "Changing the role immediately revokes all of the user's sessions (including staff console) so they re-authenticate with the new privileges.")}</p>}
@@ -938,7 +938,7 @@ export function StaffAnalyticsPage() {
     { label: l("إجمالي الأحداث", "Total events"), value: num(totals.events, locale), icon: Activity },
     { label: l("زوار فريدون (مجهولون)", "Unique visitors (pseudonymous)"), value: num(totals.unique_visitors, locale), icon: Users },
     { label: l("مستخدمون نشطون", "Active signed-in users"), value: num(totals.unique_users, locale), icon: UserCog },
-    { label: l("تشغيلات محسوبة (≥ ١٠ ثوانٍ)", "Counted plays (≥ 10s)"), value: num(totals.counted_plays, locale), icon: BarChart3 },
+    { label: l("تشغيلات محسوبة (≥ 10 ثوانٍ)", "Counted plays (≥ 10s)"), value: num(totals.counted_plays, locale), icon: BarChart3 },
     { label: l("ثواني استماع", "Listening seconds"), value: num(Math.round(totals.listening_seconds || 0), locale), icon: Activity },
     { label: l("تسجيلات جديدة", "New signups"), value: num(totals.signups, locale), icon: UserPlus },
     { label: l("طلبات رفع", "Upload requests"), value: num(totals.uploads, locale), icon: FileText },
@@ -946,7 +946,7 @@ export function StaffAnalyticsPage() {
   const eventLabels: Record<string, [string, string]> = { page_view: ["مشاهدة صفحة", "Page view"], play: ["تشغيل", "Play"], listen_complete: ["إكمال استماع", "Listen complete"], search: ["بحث", "Search"], favorite: ["إضافة للمفضلة", "Favorite"], playlist_add: ["إضافة لقائمة", "Playlist add"], download: ["طلب تنزيل", "Download"], verify: ["تحقق من ملف", "Verify"], upload_submit: ["إرسال رفع", "Upload submit"], feedback_submit: ["إرسال ملاحظة", "Feedback"], correction_submit: ["طلب تصحيح", "Correction"], share: ["مشاركة", "Share"], sign_in: ["دخول", "Sign in"], sign_up: ["تسجيل حساب", "Sign up"] };
   return (
     <div className="space-y-5">
-      <AdminHeader title={l("التحليلات والتصدير", "Analytics & export")} desc={l("تحليلات مجمّعة من الطرف الأول: أحداث محلية فقط، بلا PII وبلا نصوص بحث خام. تُخزَّن بمعرّفات مستعارة وتُحذف تلقائياً وفق مدة الاحتفاظ.", "Aggregated first-party analytics: local events only, no PII and no raw search text. Stored under pseudonymous identifiers and purged automatically per the retention window.")} actions={<><Tabs tabs={[{ id: "7", label: l("٧ أيام", "7 days") }, { id: "30", label: l("٣٠ يوماً", "30 days") }, { id: "90", label: l("٩٠ يوماً", "90 days") }]} value={String(days)} onChange={(v) => setDays(Number(v))} /><a href={`/api/staff/analytics/export?days=${days}`} className="btn-secondary btn-sm" download><Download size={15} /> {l("تصدير CSV", "Export CSV")}</a></>} />
+      <AdminHeader title={l("التحليلات والتصدير", "Analytics & export")} desc={l("تحليلات مجمّعة من الطرف الأول: أحداث محلية فقط، بلا PII وبلا نصوص بحث خام. تُخزَّن بمعرّفات مستعارة وتُحذف تلقائياً وفق مدة الاحتفاظ.", "Aggregated first-party analytics: local events only, no PII and no raw search text. Stored under pseudonymous identifiers and purged automatically per the retention window.")} actions={<><Tabs tabs={[{ id: "7", label: l("7 أيام", "7 days") }, { id: "30", label: l("30 يوماً", "30 days") }, { id: "90", label: l("90 يوماً", "90 days") }]} value={String(days)} onChange={(v) => setDays(Number(v))} /><a href={`/api/staff/analytics/export?days=${days}`} className="btn-secondary btn-sm" download><Download size={15} /> {l("تصدير CSV", "Export CSV")}</a></>} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         {kpis.map((k) => (
           <div key={k.label} className="panel p-4"><div className="flex items-center gap-2 text-gold"><k.icon size={16} /><span className="font-display text-2xl font-bold text-ink">{k.value}</span></div><div className="mt-1.5 text-[11px] leading-5 text-muted">{k.label}</div></div>
@@ -1047,7 +1047,7 @@ export function StaffErrorsPage() {
   const counts = data?.counts || {};
   return (
     <div className="space-y-5">
-      <AdminHeader title={l("تقارير الأخطاء", "Error reports")} desc={l("أخطاء الخادم (٥٠٠) وتقارير الواجهة مجمّعة ببصمة مشتركة ومُنقّاة من البيانات الشخصية. عالج المجموعات أو احذفها؛ تُحذف تلقائياً بعد مدة الاحتفاظ.", "Server errors (500) and frontend reports grouped by a shared fingerprint and scrubbed of PII. Resolve or delete groups; they are purged automatically after the retention window.")} actions={<select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={surface} onChange={(e) => { setSurface(e.target.value); setPage(1); }}><option value="">{l("كل الأسطح", "All surfaces")}</option><option value="public">{l("الموقع العام", "Public")}</option><option value="staff">{l("لوحة الفريق", "Staff")}</option></select>} />
+      <AdminHeader title={l("تقارير الأخطاء", "Error reports")} desc={l("أخطاء الخادم (500) وتقارير الواجهة مجمّعة ببصمة مشتركة ومُنقّاة من البيانات الشخصية. عالج المجموعات أو احذفها؛ تُحذف تلقائياً بعد مدة الاحتفاظ.", "Server errors (500) and frontend reports grouped by a shared fingerprint and scrubbed of PII. Resolve or delete groups; they are purged automatically after the retention window.")} actions={<select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={surface} onChange={(e) => { setSurface(e.target.value); setPage(1); }}><option value="">{l("كل الأسطح", "All surfaces")}</option><option value="public">{l("الموقع العام", "Public")}</option><option value="staff">{l("لوحة الفريق", "Staff")}</option></select>} />
       <Tabs tabs={[{ id: "open", label: l("مفتوحة", "Open"), count: counts.open || 0 }, { id: "resolved", label: l("محلولة", "Resolved"), count: counts.resolved || 0 }, { id: "all", label: t("all") }]} value={status} onChange={(v) => { setStatus(v); setPage(1); }} />
       {loading && !data ? <PageLoader /> : !(data?.items || []).length ? <EmptyState icon={<CheckCircle2 size={28} />} title={l("لا توجد أخطاء مطابقة", "No matching errors")} description={l("سجل الأخطاء نظيف ضمن عوامل التصفية الحالية.", "The error log is clean for the current filters.")} /> : (
         <div className="space-y-3">
@@ -1201,7 +1201,7 @@ export function StaffRecommendationsPage() {
             {[
               { key: "co_listening" as const, ar: "الاستماع المشترك", en: "Co-listening", dAr: "تسجيلات سمعها مستمعون شاركوا المستخدم تسجيلات أعجبه", dEn: "Tracks heard by listeners who share the user's played tracks" },
               { key: "content" as const, ar: "تشابه المحتوى", en: "Content similarity", dAr: "تشابه التصنيف والمقامات والمؤدين مع ذوق المستخدم", dEn: "Similarity of genre, maqamat and performers to the user's taste" },
-              { key: "trending" as const, ar: "الرواج (احتياطي)", en: "Trending (fallback)", dAr: "الأعلى في درجة الاستماع المتلاشية لآخر ١٤ يوماً", dEn: "Top decaying listening score over the last 14 days" },
+              { key: "trending" as const, ar: "الرواج (احتياطي)", en: "Trending (fallback)", dAr: "الأعلى في درجة الاستماع المتلاشية لآخر 14 يوماً", dEn: "Top decaying listening score over the last 14 days" },
             ].map((row) => (
               <div key={row.key} className="flex items-start justify-between gap-3 rounded-2xl border border-line/70 bg-bg/35 px-3.5 py-3">
                 <div><div className="text-sm font-bold">{l(row.ar, row.en)}</div><div className="mt-0.5 text-[11px] leading-5 text-muted">{l(row.dAr, row.dEn)}</div></div>
@@ -1460,7 +1460,7 @@ export function StaffSettingsPage() {
     { key: "download_copy_days", ar: "مدة الاحتفاظ بنسخ التنزيل (أيام)", en: "Download copy retention (days)", descAr: "حذف نسخ التنزيل الخاصة القديمة تلقائياً.", descEn: "Automatically remove old per-user download copies.", type: "int" },
     { key: "download_ttl_minutes", ar: "صلاحية روابط التنزيل (دقائق)", en: "Download link TTL (minutes)", descAr: "مدة صلاحية الرابط الموقّع المؤقت للتنزيل.", descEn: "Lifetime of the time-limited signed download URL.", type: "int" },
     { key: "recs_ttl_hours", ar: "مدة صلاحية التوصيات (ساعات)", en: "Recommendation TTL (hours)", descAr: "تنتهي التوصيات المخزنة بعدها وتُعاد بناؤها.", descEn: "Cached recommendations expire after this and are rebuilt.", type: "int" },
-    { key: "trending_window_days", ar: "نافذة الرواج المتلاشي (أيام)", en: "Decaying trending window (days)", descAr: "نصف عمر ٧ أيام داخل النافذة.", descEn: "Scores decay with a 7-day half-life inside this window.", type: "int" },
+    { key: "trending_window_days", ar: "نافذة الرواج المتلاشي (أيام)", en: "Decaying trending window (days)", descAr: "نصف عمر 7 أيام داخل النافذة.", descEn: "Scores decay with a 7-day half-life inside this window.", type: "int" },
     { key: "lyrics_auto_generate", ar: "توليد مسودة الكلمات تلقائياً بعد نجاح المعالجة", en: "Auto-generate lyrics draft after processing", descAr: "لا يُعتمد تلقائياً؛ يُنشئ مسودة فقط لمراجعة القُرّاء.", descEn: "Never auto-approved; creates a draft for reader review only.", type: "bool" },
     { key: "rec_source_co_listening", ar: "مصدر التوصيات: الاستماع المشترك", en: "Recommendation source: co-listening", descAr: "استخدم إشارات المستمعين المشتركين.", descEn: "Use co-listening signals.", type: "bool" },
     { key: "rec_source_content", ar: "مصدر التوصيات: تشابه المحتوى", en: "Recommendation source: content similarity", descAr: "استخدم التصنيف والمقامات والمؤدين.", descEn: "Use genre, maqamat and performer affinity.", type: "bool" },

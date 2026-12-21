@@ -205,13 +205,13 @@ export function PlayerBar() {
               <button type="button" onClick={player.prev} className="btn-icon h-9 w-9 border-transparent bg-transparent" title={l("السابق", "Previous")} aria-label={l("السابق", "Previous")}>
                 <SkipBack size={19} className="fill-current" />
               </button>
-              <button type="button" onClick={() => player.skip(-10)} className="btn-icon h-9 w-9 border-transparent bg-transparent" title={l("رجوع ١٠ ثوانٍ", "Back 10 seconds")} aria-label={l("رجوع ١٠ ثوانٍ", "Back 10 seconds")}>
+              <button type="button" onClick={() => player.skip(-10)} className="btn-icon h-9 w-9 border-transparent bg-transparent" title={l("رجوع 10 ثوانٍ", "Back 10 seconds")} aria-label={l("رجوع 10 ثوانٍ", "Back 10 seconds")}>
                 <RotateCcw size={17} />
               </button>
               <button type="button" onClick={player.togglePlay} className="grid h-11 w-11 place-items-center rounded-full bg-gold text-[#1b1407] shadow-soft transition hover:scale-105 active:scale-95" aria-label={isPlaying ? t("pause") : t("play")} title={isPlaying ? t("pause") : t("play")}>
                 {loading ? <Loader2 size={20} className="animate-spin" /> : isPlaying ? <Pause size={20} className="fill-current" /> : <Play size={20} className="fill-current ms-0.5" />}
               </button>
-              <button type="button" onClick={() => player.skip(10)} className="btn-icon h-9 w-9 border-transparent bg-transparent" title={l("تقدّم ١٠ ثوانٍ", "Forward 10 seconds")} aria-label={l("تقدّم ١٠ ثوانٍ", "Forward 10 seconds")}>
+              <button type="button" onClick={() => player.skip(10)} className="btn-icon h-9 w-9 border-transparent bg-transparent" title={l("تقدّم 10 ثوانٍ", "Forward 10 seconds")} aria-label={l("تقدّم 10 ثوانٍ", "Forward 10 seconds")}>
                 <RotateCw size={17} />
               </button>
               <button type="button" onClick={player.next} className="btn-icon h-9 w-9 border-transparent bg-transparent" title={l("التالي", "Next")} aria-label={l("التالي", "Next")}>
@@ -522,13 +522,13 @@ export function ExpandedPlayer() {
                     <button type="button" onClick={player.prev} className="btn-icon h-11 w-11" title={l("السابق", "Previous")} aria-label={l("السابق", "Previous")}>
                       <SkipBack size={21} className="fill-current" />
                     </button>
-                    <button type="button" onClick={() => player.skip(-10)} className="btn-icon h-11 w-11" title={l("رجوع ١٠ ثوانٍ", "Back 10 seconds")} aria-label={l("رجوع ١٠ ثوانٍ", "Back 10 seconds")}>
+                    <button type="button" onClick={() => player.skip(-10)} className="btn-icon h-11 w-11" title={l("رجوع 10 ثوانٍ", "Back 10 seconds")} aria-label={l("رجوع 10 ثوانٍ", "Back 10 seconds")}>
                       <RotateCcw size={19} />
                     </button>
                     <button type="button" onClick={player.togglePlay} className="grid h-16 w-16 place-items-center rounded-full bg-gold text-[#1b1407] shadow-lift transition hover:scale-105 active:scale-95" aria-label={isPlaying ? t("pause") : t("play")}>
                       {loading ? <Loader2 size={26} className="animate-spin" /> : isPlaying ? <Pause size={26} className="fill-current" /> : <Play size={26} className="fill-current ms-1" />}
                     </button>
-                    <button type="button" onClick={() => player.skip(10)} className="btn-icon h-11 w-11" title={l("تقدّم ١٠ ثوانٍ", "Forward 10 seconds")} aria-label={l("تقدّم ١٠ ثوانٍ", "Forward 10 seconds")}>
+                    <button type="button" onClick={() => player.skip(10)} className="btn-icon h-11 w-11" title={l("تقدّم 10 ثوانٍ", "Forward 10 seconds")} aria-label={l("تقدّم 10 ثوانٍ", "Forward 10 seconds")}>
                       <RotateCw size={19} />
                     </button>
                     <button type="button" onClick={player.next} className="btn-icon h-11 w-11" title={l("التالي", "Next")} aria-label={l("التالي", "Next")}>
