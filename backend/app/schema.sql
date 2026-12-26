@@ -348,7 +348,9 @@ CREATE INDEX IF NOT EXISTS idx_download_copies_user_track ON download_copies(use
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS upload_requests (
     id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    user_id TEXT REFERENCES users(id) ON DELETE RESTRICT,
+    contact_email TEXT,
+    access_token_hash TEXT,
     title TEXT NOT NULL,
     genre_id TEXT REFERENCES genres(id) ON DELETE SET NULL,
     performer_ids_json TEXT NOT NULL DEFAULT '[]',
@@ -379,6 +381,7 @@ CREATE TABLE IF NOT EXISTS upload_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_uploads_status ON upload_requests(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_uploads_user ON upload_requests(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_uploads_token ON upload_requests(access_token_hash);
 
 CREATE TABLE IF NOT EXISTS corrections (
     id TEXT PRIMARY KEY,

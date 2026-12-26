@@ -20,7 +20,7 @@ from ..jobs import enqueue_job, enqueue_job_best_effort
 from ..media import probe_audio, validate_artwork_bytes
 from ..pipeline import private_hash_for
 from ..queries import parse_filters
-from ..security import get_optional_public_user, hash_token, pseudo_user, require_public_user, sign_token, verify_token
+from ..security import get_optional_public_user, hash_token, pseudo_user, random_token, require_public_user, sign_token, verify_token
 from ..serializers import serialize_track
 from ..track_service import (
     ROOT_HADITH,
@@ -558,6 +558,7 @@ def _upload_view(r: dict) -> dict:
         "lyricists": pj(r.get("lyricists_json"), []), "hadith_book": r.get("hadith_book"), "status": r["status"], "rejection_reason": r.get("rejection_reason"),
         "track_id": r.get("track_id"), "submitted_notes": r.get("submitted_notes"), "created_at": r["created_at"], "reviewed_at": r.get("reviewed_at"), "updated_at": r["updated_at"],
         "original_filename": r.get("original_filename"), "file_size": r.get("file_size"),
+        "contact_email": r.get("contact_email"),
     }
 
 
@@ -588,12 +589,17 @@ async def submit_upload(
     lyricists: str = Form("[]"),
     hadith_book: str = Form(""),
     notes: str = Form(""),
+    contact_email: str = Form(""),
     artwork: UploadFile | None = File(None),
-    user: dict = Depends(require_public_user),
 ):
+    user = get_optional_public_user(request, response)
+    is_guest = user is None
     title_clean = clean_str(title, 400)
     if not title_clean or len(title_clean) > 300:
         raise HTTPException(400, {"code": "invalid_title", "message": "Title is required (max 300 characters)."})
+    email_clean = (contact_email or "").strip().lower() if is_guest else ""
+    if email_clean and not is_valid_email(email_clean):
+        raise HTTPException(400, {"code": "invalid_email", "message": "Invalid contact email."})
     notes_clean = clean_multiline(notes, 1000)
     parsed_performer_ids = [clean_str(x, 80) for x in _parse_json_list(performer_ids, "performer_ids", 20) if clean_str(x, 80)]
     parsed_performer_names = [re.sub(r"\s+", " ", clean_str(x, 160)).strip() for x in _parse_json_list(performer_names, "performer_names", 20)]
@@ -678,20 +684,23 @@ async def submit_upload(
             book_clean = clean_str(hadith_book, 200) or None if root == ROOT_HADITH else None
             final_lyricists = lyricists_raw if root in (ROOT_NASHEEDS, ROOT_HIDAA) else []
             now = now_iso()
+            guest_token = random_token(24) if is_guest else None
             conn.execute(
-                """INSERT INTO upload_requests(id, user_id, title, genre_id, performer_ids_json, place_id, recording_year, recording_month, recording_day,
-                       recording_precision, lyricists_json, hadith_book, artwork_path, artwork_mime, original_filename, file_path, file_size, real_format,
-                       status, analysis_status, submitted_notes, created_at, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO upload_requests(id, user_id, contact_email, access_token_hash, title, genre_id, performer_ids_json, place_id,
+                       recording_year, recording_month, recording_day, recording_precision, lyricists_json, hadith_book, artwork_path, artwork_mime,
+                       original_filename, file_path, file_size, real_format, status, analysis_status, submitted_notes, created_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
-                    upload_id, user["id"], title_clean, genre_id, j(perf_ids), place_clean, r_y, r_m, r_d, r_prec, j(final_lyricists), book_clean,
-                    art_rel, art_mime, clean_str(audio.filename or "upload", 200), audio_rel, total, probe["engine"], "PENDING", "QUEUED", notes_clean or None, now, now,
+                    upload_id, user["id"] if user else None, email_clean or None, hash_token(guest_token) if guest_token else None,
+                    title_clean, genre_id, j(perf_ids), place_clean, r_y, r_m, r_d, r_prec, j(final_lyricists), book_clean,
+                    art_rel, art_mime, clean_str(audio.filename or "upload", 200), audio_rel, total, probe["engine"], "PENDING", "QUEUED",
+                    notes_clean or None, now, now,
                 ),
             )
             enqueue_job(conn, "analyze_upload", {"upload_id": upload_id}, max_attempts=1)
-            record_event(conn, "upload_submit", surface="public", path="/upload", user_pseudo=pseudo_user(user["id"]), meta={"mode": root or ""})
+            record_event(conn, "upload_submit", surface="public", path="/upload", user_pseudo=pseudo_user(user["id"]) if user else None, meta={"mode": root or "", "guest": is_guest})
             r = one(conn, "SELECT * FROM upload_requests WHERE id = ?", (upload_id,))
-        return {"upload": _upload_view(r)}
+        return {"upload": _upload_view(r), "access_token": guest_token}
     except HTTPException:
         shutil.rmtree(q_dir, ignore_errors=True)
         raise
@@ -719,11 +728,15 @@ def my_uploads(request: Request, response: Response, user: dict = Depends(requir
 
 
 @router.get("/uploads/{upload_id}")
-def get_my_upload(upload_id: str, response: Response, user: dict = Depends(require_public_user)):
+def get_my_upload(upload_id: str, request: Request, response: Response, token: str | None = None):
+    user = get_optional_public_user(request, response)
     conn = connect()
     try:
-        r = one(conn, "SELECT * FROM upload_requests WHERE id = ? AND user_id = ?", (upload_id, user["id"]))
+        r = one(conn, "SELECT * FROM upload_requests WHERE id = ?", (upload_id,))
         if not r:
+            raise HTTPException(404, {"code": "upload_not_found", "message": "Upload request not found."})
+        owned = bool(user and r.get("user_id") == user["id"]) or bool(token and r.get("access_token_hash") and hash_token(token) == r["access_token_hash"])
+        if not owned:
             raise HTTPException(404, {"code": "upload_not_found", "message": "Upload request not found."})
         return {"upload": _upload_view(r)}
     finally:

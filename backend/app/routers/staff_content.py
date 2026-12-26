@@ -284,6 +284,7 @@ def _upload_detail(conn, up: dict, *, include_analysis: bool = True) -> dict:
         "status": up["status"], "analysis_status": up.get("analysis_status") or "QUEUED", "rejection_reason": up.get("rejection_reason"),
         "track_id": up.get("track_id"), "submitted_notes": up.get("submitted_notes"), "reviewed_by": up.get("reviewed_by"), "reviewed_at": up.get("reviewed_at"),
         "original_filename": up.get("original_filename"), "file_size": up.get("file_size"), "real_format": up.get("real_format"),
+        "contact_email": up.get("contact_email"),
         "created_at": up["created_at"], "updated_at": up["updated_at"],
         "has_audio": bool(up.get("file_path") and _abs(up["file_path"]) and _abs(up["file_path"]).exists()),
         "has_artwork": bool(up.get("artwork_path") and _abs(up["artwork_path"]) and _abs(up["artwork_path"]).exists()),
@@ -291,8 +292,9 @@ def _upload_detail(conn, up: dict, *, include_analysis: bool = True) -> dict:
         "waveform_url": f"/api/staff/uploads/{up['id']}/waveform" if up.get("file_path") else None,
         "artwork_url": f"/api/staff/uploads/{up['id']}/artwork" if up.get("artwork_path") else None,
     }
-    uploader = one(conn, "SELECT id, email, name FROM users WHERE id = ?", (up["user_id"],))
+    uploader = one(conn, "SELECT id, email, name FROM users WHERE id = ?", (up["user_id"],)) if up.get("user_id") else None
     base["uploader"] = uploader
+    base["is_guest"] = not bool(up.get("user_id"))
     if up.get("track_id"):
         tr = one(conn, "SELECT id, slug, title, status, version, failure_reason FROM tracks WHERE id = ?", (up["track_id"],))
         base["track"] = tr
@@ -333,8 +335,9 @@ def dashboard(request: Request, response: Response, staff: dict = Depends(requir
             "pending_corrections_preview": [],
             "recent_audit": rows(conn, "SELECT id, actor_label, actor_role, action, entity_type, entity_id, summary, created_at FROM audit_log ORDER BY id DESC LIMIT 10"),
         }
-        for up in rows(conn, "SELECT u.*, us.email AS uploader_email, us.name AS uploader_name FROM upload_requests u JOIN users us ON us.id = u.user_id WHERE u.status = 'PENDING' ORDER BY u.created_at LIMIT 5"):
-            data["pending_uploads_preview"].append({"id": up["id"], "title": up["title"], "uploader": {"email": up["uploader_email"], "name": up["uploader_name"]}, "created_at": up["created_at"], "analysis_status": up["analysis_status"]})
+        for up in rows(conn, "SELECT u.*, us.email AS uploader_email, us.name AS uploader_name FROM upload_requests u LEFT JOIN users us ON us.id = u.user_id WHERE u.status = 'PENDING' ORDER BY u.created_at LIMIT 5"):
+            uploader = {"email": up["uploader_email"], "name": up["uploader_name"]} if up.get("uploader_email") or up.get("uploader_name") else None
+            data["pending_uploads_preview"].append({"id": up["id"], "title": up["title"], "uploader": uploader, "contact_email": up.get("contact_email"), "is_guest": not bool(up.get("user_id")), "created_at": up["created_at"], "analysis_status": up["analysis_status"]})
         for c in rows(conn, "SELECT c.*, t.title AS track_title FROM corrections c JOIN tracks t ON t.id = c.track_id WHERE c.status = 'PENDING' ORDER BY c.created_at LIMIT 5"):
             data["pending_corrections_preview"].append({"id": c["id"], "track_id": c["track_id"], "track_title": c["track_title"], "created_at": c["created_at"], "contact_email": c.get("contact_email")})
         return data
@@ -391,12 +394,13 @@ def staff_list_uploads(request: Request, response: Response, staff: dict = Depen
             where += " AND u.status = ?"
             params.append(status_filter)
         if q:
-            where += " AND (u.title LIKE ? OR u.id LIKE ? OR us.email LIKE ? OR us.name LIKE ?)"
+            where += " AND (u.title LIKE ? OR u.id LIKE ? OR COALESCE(us.email,'') LIKE ? OR COALESCE(us.name,'') LIKE ? OR COALESCE(u.contact_email,'') LIKE ?)"
             pat = f"%{q}%"
-            params += [pat, pat, pat, pat]
-        total = one(conn, f"SELECT COUNT(*) AS c FROM upload_requests u JOIN users us ON us.id = u.user_id WHERE {where}", params)["c"]
+            params += [pat, pat, pat, pat, pat]
+        base = "FROM upload_requests u LEFT JOIN users us ON us.id = u.user_id"
+        total = one(conn, f"SELECT COUNT(*) AS c {base} WHERE {where}", params)["c"]
         order = "ASC" if status_filter == "PENDING" else "DESC"
-        ups = rows(conn, f"SELECT u.* FROM upload_requests u JOIN users us ON us.id = u.user_id WHERE {where} ORDER BY u.created_at {order}, u.id LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
+        ups = rows(conn, f"SELECT u.* {base} WHERE {where} ORDER BY u.created_at {order}, u.id LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
         counts = {r["status"]: int(r["c"]) for r in rows(conn, "SELECT status, COUNT(*) AS c FROM upload_requests GROUP BY status")}
         items = [_upload_detail(conn, u, include_analysis=False) for u in ups]
         return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "counts": counts, "status": status_filter}
@@ -481,17 +485,25 @@ def staff_upload_artwork(upload_id: str, request: Request, response: Response, s
     return FileResponse(str(path), media_type=up.get("artwork_mime") or "image/jpeg", headers={"Cache-Control": "private, no-store"})
 
 
-def _notify_upload_result(upload_row: dict, approved: bool, title: str, reason: str = "") -> None:
-    with db() as conn:
-        locale = scalar(conn, "SELECT locale FROM users WHERE id = ?", (upload_row["user_id"],), default="ar") or "ar"
-    link = f"/{locale}/my-uploads"
+def _notify_upload_decision(conn, upload_row: dict, approved: bool, title: str, reason: str = "") -> None:
     if approved:
         ar_t, en_t = "تمت الموافقة على تسجيلك", "Your upload was approved"
         ar_b, en_b = f"وافقت لجنة المراجعة على «{title}». ستكتمل معالجة الملف قريباً ليظهر في المكتبة.", f"The review team approved “{title}”. Processing will finish shortly and it will appear in the catalog."
+        subject = "Tahbeer — upload approved / تم اعتماد طلب الرفع"
     else:
         ar_t, en_t = "تم رفض طلب الرفع", "Your upload request was declined"
         ar_b, en_b = f"لم يُعتمد طلب رفع «{title}». السبب: {reason}", f"Your upload request for “{title}” was not approved. Reason: {reason}"
-    create_notification(conn, upload_row["user_id"], "upload_approved" if approved else "upload_rejected", ar_t, en_t, ar_b, en_b, link)
+        subject = "Tahbeer — upload update / تحديث طلب الرفع"
+    if upload_row.get("user_id"):
+        locale = scalar(conn, "SELECT locale FROM users WHERE id = ?", (upload_row["user_id"],), default="ar") or "ar"
+        create_notification(conn, upload_row["user_id"], "upload_approved" if approved else "upload_rejected", ar_t, en_t, ar_b, en_b, f"/{locale}/my-uploads")
+    elif upload_row.get("contact_email"):
+        queue_contact_message(conn, email=upload_row["contact_email"], phone=None, subject=subject, body=f"{ar_t}\n\n{ar_b}\n\n---\n{en_t}\n\n{en_b}")
+
+
+def _notify_upload_result(upload_row: dict, approved: bool, title: str, reason: str = "") -> None:
+    with db(write=True) as conn:
+        _notify_upload_decision(conn, upload_row, approved, title, reason)
     deliver_outbox_best_effort()
 
 
@@ -558,11 +570,7 @@ def staff_approve_upload(upload_id: str, request: Request, response: Response, p
         conn.execute("UPDATE upload_requests SET status = 'APPROVED', track_id = ?, reviewed_by = ?, reviewed_at = ?, rejection_reason = NULL, updated_at = ? WHERE id = ?", (track_id, staff["id"], now, now, upload_id))
         enqueue_job(conn, "process_track", {"track_id": track_id}, max_attempts=1)
         audit("upload.approve", staff, "upload", upload_id, f"Approved upload request → track {track_id} at version 1", before={"status": "PENDING"}, after={"status": "APPROVED", "track_id": track_id, "title": resolved["title"]}, conn=conn)
-        locale = scalar(conn, "SELECT locale FROM users WHERE id = ?", (up["user_id"],), default="ar") or "ar"
-        create_notification(conn, up["user_id"], "upload_approved", "تمت الموافقة على تسجيلك", "Your upload was approved",
-                            f"وافقت لجنة المراجعة على «{resolved['title']}». ستكتمل معالجة الملف قريباً ليظهر في المكتبة.",
-                            f"The review team approved “{resolved['title']}”. Processing will finish shortly and it will appear in the catalog.",
-                            f"/{locale}/my-uploads")
+        _notify_upload_decision(conn, up, True, resolved["title"])
         track_out = serialize_track(conn, one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,)), staff=True, detail=True)
     deliver_outbox_best_effort()
     return {"ok": True, "track_id": track_id, "version": 1, "track": track_out}
@@ -586,9 +594,7 @@ def staff_reject_upload(upload_id: str, payload: RejectIn, request: Request, res
         now = now_iso()
         conn.execute("UPDATE upload_requests SET status = 'REJECTED', rejection_reason = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?", (reason, staff["id"], now, now, upload_id))
         audit("upload.reject", staff, "upload", upload_id, f"Rejected upload request: {reason[:160]}", before={"status": "PENDING"}, after={"status": "REJECTED", "reason": reason}, conn=conn)
-        locale = scalar(conn, "SELECT locale FROM users WHERE id = ?", (up["user_id"],), default="ar") or "ar"
-        create_notification(conn, up["user_id"], "upload_rejected", "تم رفض طلب الرفع", "Your upload request was declined",
-                            f"لم يُعتمد طلب رفع «{up['title']}». السبب: {reason}", f"Your upload request for “{up['title']}” was not approved. Reason: {reason}", f"/{locale}/my-uploads")
+        _notify_upload_decision(conn, up, False, up["title"], reason)
     deliver_outbox_best_effort()
     return {"ok": True, "status": "REJECTED", "reason": reason}
 

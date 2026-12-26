@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { AlertCircle, ArrowLeft, CheckCircle2, Clock, FileAudio, FileText, ImagePlus, ListMusic, Loader2, Music2, Play, RotateCcw, ShieldCheck, UploadCloud, X, XCircle } from "lucide-react";
 import { useI18n } from "../lib/i18n";
@@ -14,10 +14,9 @@ const ACCEPT = ".mp3,.m4a,.flac,.wav,.ogg,.aac,.mp4,audio/mpeg,audio/mp4,audio/f
 
 export function UploadPage() {
   const { t, l, locale, to } = useI18n();
-  const { user, loading: authLoading } = useAuth();
+  const { user } = useAuth();
   const { toast } = useToast();
   const nav = useNavigate();
-  const location = useLocation();
   const [options, setOptions] = useState<any | null>(null);
   const [config, setConfig] = useState<any | null>(null);
   const [title, setTitle] = useState("");
@@ -28,6 +27,7 @@ export function UploadPage() {
   const [lyricists, setLyricists] = useState("");
   const [hadithBook, setHadithBook] = useState("");
   const [notes, setNotes] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fileDuration, setFileDuration] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -39,11 +39,6 @@ export function UploadPage() {
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const artRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (authLoading) return;
-    if (!user) nav(`${to("/login")}?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
-  }, [user, authLoading, nav, to, location.pathname, location.search]);
 
   useEffect(() => {
     get("/api/options").then(setOptions).catch(() => undefined);
@@ -142,10 +137,26 @@ export function UploadPage() {
     form.append("lyricists", JSON.stringify(isLyricistType ? lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : []));
     form.append("hadith_book", isHadith ? hadithBook.trim() : "");
     form.append("notes", notes.trim());
+    if (!user) form.append("contact_email", contactEmail.trim());
     if (artFile) form.append("artwork", artFile);
     try {
-      await uploadWithProgress("/api/uploads", form, (p) => setProgress(p));
-      toast(l("وصل طلب الرفع إلى فريق المراجعة. ستتابع حالته في «مرفوعاتي».", "Your upload request reached the review team. Track its status in My Uploads."), "success");
+      const d = await uploadWithProgress<{ upload: any; access_token?: string | null }>("/api/uploads", form, (p) => setProgress(p));
+      if (d?.access_token && d?.upload?.id) {
+        try {
+          const raw = localStorage.getItem("tb-my-uploads");
+          const saved = raw ? JSON.parse(raw) : [];
+          const next = [{ id: d.upload.id, token: d.access_token }, ...(Array.isArray(saved) ? saved : []).filter((x: any) => x?.id !== d.upload.id)].slice(0, 30);
+          localStorage.setItem("tb-my-uploads", JSON.stringify(next));
+        } catch {
+          /* ignore storage failures */
+        }
+      }
+      toast(
+        user
+          ? l("وصل طلب الرفع إلى فريق المراجعة. ستتابع حالته في «مرفوعاتي».", "Your upload request reached the review team. Track its status in My Uploads.")
+          : l("وصل طلب الرفع إلى فريق المراجعة. يمكنك متابعة حالته في «مرفوعاتي» من هذا المتصفح.", "Your upload request reached the review team. You can track its status in My Uploads on this browser."),
+        "success"
+      );
       nav(to("/my-uploads"));
     } catch (err) {
       setError(errText(err, locale));
@@ -153,7 +164,6 @@ export function UploadPage() {
     }
   };
 
-  if (authLoading || !user) return <PageLoader />;
   const maxMb = Number(config?.upload_max_mb) || 500;
 
   return (
@@ -161,7 +171,7 @@ export function UploadPage() {
       <div className="mb-6">
         <div className="kicker"><UploadCloud size={14} /> {l("المساهمة في المكتبة", "Contribute to the library")}</div>
         <h1 className="mt-1 font-display text-3xl font-bold sm:text-4xl">{l("ارفع تسجيلاً للمراجعة", "Submit a recording for review")}</h1>
-        <p className="mt-2 max-w-3xl text-sm leading-7 text-muted">{l("ارفع ملفاً صوتياً بصيغة مدعومة. يُحفظ في حجر خاص، ويحلله النظام تلقائياً، ثم يراجعه فريق التحرير قبل النشر. لا يُنشر أي شيء تلقائياً.", "Upload a supported audio file. It is stored in a private quarantine, analysed automatically, then reviewed by our editorial team before publishing. Nothing publishes automatically.")}</p>
+        <p className="mt-2 max-w-3xl text-sm leading-7 text-muted">{l("ارفع ملفاً صوتياً بصيغة مدعومة — بحسابك أو كضيف بدون تسجيل. يُحفظ الملف في حجر خاص، ويحلله النظام تلقائياً، ثم يراجعه فريق التحرير قبل النشر. لا يُنشر أي شيء تلقائياً.", "Upload a supported audio file — with your account or as a guest without signing up. The file is stored in a private quarantine, analysed automatically, then reviewed by our editorial team before publishing. Nothing publishes automatically.")}</p>
       </div>
 
       <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -283,7 +293,7 @@ export function UploadPage() {
                 l("يُحفظ الملف في حجر خاص ولا يظهر للعامة.", "The file is stored in private quarantine and never shown publicly."),
                 l("يفحصه النظام تلقائياً: الصيغة، المدة، الموجة، البصمات، ونسخ أولي للكلمات واقتراحات السور والمقام.", "Automation probes it: format, duration, waveform, fingerprints, draft transcription and surah/maqam suggestions."),
                 l("يراجع فريق التحرير البيانات والتصنيف والكلمات المتزامنة، ثم يوافق أو يرفض مع سبب.", "Our editorial team reviews metadata, classification and lyrics, then approves or rejects with a reason."),
-                l("عند الموافقة يُعالَج الملف الرئيسي ويُوقَّع ويظهر في المكتبة، وتصلك إشعاراتك.", "On approval the master is processed, signed and published, and you receive notifications."),
+                l("عند الموافقة يُعالَج الملف الرئيسي ويُوقَّع ويظهر في المكتبة، وتصلك إشعاراتك إن كان لديك حساب أو ترى النتيجة في «مرفوعاتي».", "On approval the master is processed, signed and published; account holders receive notifications, and guests can see the result in My Uploads."),
               ].map((txt, i) => (
                 <li key={i} className="flex gap-2.5"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-gold/15 text-[11px] font-bold text-gold">{num(i + 1, locale)}</span><span>{txt}</span></li>
               ))}
@@ -291,6 +301,16 @@ export function UploadPage() {
           </section>
 
           <section className="panel p-5">
+            {!user && (
+              <div className="mb-3">
+                <Field
+                  label={l("بريدك للتواصل (اختياري)", "Contact email (optional)")}
+                  hint={l("نستخدمه فقط لإبلاغك عند مراجعة الطلب، ويبقى خاصاً بالفريق.", "Used only to let you know when the request is reviewed, and visible only to staff.")}
+                >
+                  <input type="email" className="input ltr" dir="ltr" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} placeholder="name@example.com" maxLength={200} />
+                </Field>
+              </div>
+            )}
             {error && <p className="mb-3 flex items-start gap-2 rounded-2xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs leading-6 text-danger"><AlertCircle size={15} className="mt-1 shrink-0" /> {error}</p>}
             {busy && (
               <div className="mb-3">
@@ -299,7 +319,11 @@ export function UploadPage() {
               </div>
             )}
             <Button type="submit" className="h-12 w-full" loading={busy} icon={<UploadCloud size={18} />}>{busy ? l("جارٍ الإرسال…", "Submitting…") : l("إرسال طلب الرفع للمراجعة", "Submit upload for review")}</Button>
-            <p className="mt-2.5 text-center text-[11px] leading-5 text-muted">{l("يرسل الطلب باسم حسابك: ", "Submitted as: ")}<span className="font-semibold text-ink/80" dir="ltr">{user.email}</span></p>
+            {user ? (
+              <p className="mt-2.5 text-center text-[11px] leading-5 text-muted">{l("يرسل الطلب باسم حسابك: ", "Submitted as: ")}<span className="font-semibold text-ink/80" dir="ltr">{user.email}</span></p>
+            ) : (
+              <p className="mt-2.5 text-center text-[11px] leading-5 text-muted">{l("ترفع كضيف بدون حساب. تُحفظ حالتك في هذا المتصفح لمتابعتها من «مرفوعاتي».", "You are uploading as a guest without an account. Your status is kept in this browser for My Uploads.")}</p>
+            )}
           </section>
         </aside>
       </form>
@@ -311,33 +335,58 @@ export function MyUploadsPage() {
   const { t, l, locale, to } = useI18n();
   const { user, loading: authLoading } = useAuth();
   const { toast } = useToast();
-  const nav = useNavigate();
-  const location = useLocation();
   const [status, setStatus] = useState("ALL");
   const [data, setData] = useState<any | null>(null);
   const [options, setOptions] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (authLoading) return;
-    if (!user) nav(`${to("/login")}?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
-  }, [user, authLoading, nav, to, location.pathname, location.search]);
-
   const load = useCallback(async () => {
+    if (authLoading) return;
     setLoading(true);
     try {
-      const d = await get(`/api/uploads/mine?status=${status}`);
-      setData(d);
+      if (user) {
+        const d = await get(`/api/uploads/mine?status=${status}`);
+        setData(d);
+        return;
+      }
+      let saved: { id: string; token: string }[] = [];
+      try {
+        const raw = JSON.parse(localStorage.getItem("tb-my-uploads") || "[]");
+        saved = Array.isArray(raw) ? raw.filter((x: any) => x?.id && x?.token).slice(0, 30) : [];
+      } catch {
+        saved = [];
+      }
+      if (!saved.length) {
+        setData({ items: [], counts: {}, status });
+        return;
+      }
+      const results = await Promise.allSettled(saved.map((s) => get(`/api/uploads/${encodeURIComponent(s.id)}?token=${encodeURIComponent(s.token)}`)));
+      const all: any[] = [];
+      const stillValid: { id: string; token: string }[] = [];
+      results.forEach((r, i) => {
+        if (r.status === "fulfilled" && r.value?.upload) {
+          all.push(r.value.upload);
+          stillValid.push(saved[i]);
+        }
+      });
+      try {
+        localStorage.setItem("tb-my-uploads", JSON.stringify(stillValid));
+      } catch {
+        /* ignore storage failures */
+      }
+      const counts: Record<string, number> = {};
+      for (const it of all) counts[it.status] = (counts[it.status] || 0) + 1;
+      setData({ items: status === "ALL" ? all : all.filter((it) => it.status === status), counts, status });
     } catch (e) {
       toast(errText(e, locale), "error");
     } finally {
       setLoading(false);
     }
-  }, [status, toast, locale]);
+  }, [user, status, authLoading, toast, locale]);
 
   useEffect(() => {
-    if (user) load();
-  }, [user, load]);
+    load();
+  }, [load]);
   useEffect(() => {
     get("/api/options").then(setOptions).catch(() => undefined);
   }, []);
@@ -355,14 +404,19 @@ export function MyUploadsPage() {
     { id: "REJECTED", label: l("المرفوضة", "Rejected"), count: counts.REJECTED || 0 },
   ];
 
-  if (authLoading || !user) return <PageLoader />;
+  if (authLoading) return <PageLoader />;
   return (
     <div className="container-page py-7">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="kicker"><ListMusic size={14} /> {l("سجل مساهماتك", "Your contribution history")}</div>
           <h1 className="mt-1 font-display text-3xl font-bold sm:text-4xl">{t("my_uploads")}</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-7 text-muted">{l("تابع حالة طلبات الرفع: قيد الانتظار، معتمدة، أو مرفوضة مع سبب الرفض. عند الموافقة تُعالَج التسجيلات وتظهر في المكتبة.", "Track your upload requests: pending, approved, or rejected with the reason. Approved recordings are processed and published to the library.")}</p>
+          <p className="mt-2 max-w-2xl text-sm leading-7 text-muted">{user ? l("تابع حالة طلبات الرفع: قيد الانتظار، معتمدة، أو مرفوضة مع سبب الرفض. عند الموافقة تُعالَج التسجيلات وتظهر في المكتبة.", "Track your upload requests: pending, approved, or rejected with the reason. Approved recordings are processed and published to the library.") : l("تابع حالة طلبات الرفع المرسلة كضيف من هذا المتصفح. يمكنك أيضاً إنشاء حساب لربط الطلبات بحسابك وتصلك الإشعارات.", "Track guest upload requests sent from this browser. You can also create an account so requests are linked to it and notifications reach you.")}</p>
+          {!user && (
+            <p className="mt-2 rounded-2xl border border-gold/30 bg-gold/[0.07] px-3.5 py-2 text-xs leading-6 text-muted">
+              {l("تُحفظ طلبات الضيوف في هذا المتصفح فقط؛ ارفع من نفس المتصفح لمتابعة حالتها.", "Guest requests are kept in this browser only; upload from the same browser to track their status.")}
+            </p>
+          )}
         </div>
         <Link to={to("/upload")} className="btn-gold h-11"><UploadCloud size={17} /> {l("رفع تسجيل جديد", "Upload a new recording")}</Link>
       </div>

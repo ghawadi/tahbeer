@@ -176,6 +176,25 @@ def main():
     r = s.get(BASE + "/api/uploads/mine?status=PENDING")
     check("my uploads", r.status_code == 200 and any(i["id"] == up_id for i in r.json()["items"]), r.text[:200])
 
+    # guest upload (no account) with optional contact email + token tracking
+    guest_files = {"audio": ("guest_new.mp3", up_file.read_bytes(), "audio/mpeg")}
+    guest_data = {
+        "title": "طلب رفع ضيف اختباري", "genre_id": "nasheeds",
+        "performer_names": json.dumps(["مؤدٍ ضيف اختباري"], ensure_ascii=False),
+        "place_name": "", "recording_date": "", "lyricists": json.dumps([]), "notes": "رفع ضيف",
+        "contact_email": "guest.uploader@example.com",
+    }
+    gr = requests.post(BASE + "/api/uploads", files=guest_files, data=guest_data)
+    gj = gr.json() if gr.status_code == 200 else {}
+    guest_up_id = (gj.get("upload") or {}).get("id")
+    guest_token = gj.get("access_token")
+    check("guest upload submit", gr.status_code == 200 and (gj.get("upload") or {}).get("status") == "PENDING" and bool(guest_token), gr.text[:300])
+    if guest_up_id and guest_token:
+        gr2 = requests.get(BASE + f"/api/uploads/{guest_up_id}?token={guest_token}")
+        check("guest upload token access", gr2.status_code == 200 and gr2.json()["upload"]["id"] == guest_up_id, gr2.text[:200])
+        gr3 = requests.get(BASE + f"/api/uploads/{guest_up_id}")
+        check("guest upload hidden without token", gr3.status_code == 404, str(gr3.status_code))
+
     # download copy for listener (private rating/comment present)
     r = s.post(BASE + f"/api/downloads/{fatiha['id']}")
     j = r.json() if r.status_code == 200 else {}
@@ -266,6 +285,12 @@ def main():
     check("staff dashboard", r.status_code == 200 and dash.get("tracks", {}).get("READY", 0) >= 15 and dash.get("pending_uploads", 0) >= 1, r.text[:300])
     r = a.get(BASE + "/api/staff/uploads?status=PENDING")
     check("staff uploads queue", r.status_code == 200 and any(i["id"] == up_id for i in r.json()["items"]), r.text[:300])
+    if guest_up_id:
+        check(
+            "guest upload visible to staff as guest",
+            any(i["id"] == guest_up_id and i.get("is_guest") and i.get("uploader") is None and i.get("contact_email") == "guest.uploader@example.com" for i in r.json()["items"]),
+            r.text[:300],
+        )
     if up_id:
         r = a.get(BASE + f"/api/staff/uploads/{up_id}")
         ud = r.json().get("upload", {}) if r.status_code == 200 else {}
@@ -289,6 +314,11 @@ def main():
         check("staff reject upload", rr.status_code == 200 and rr.json()["status"] == "REJECTED", rr.text[:200])
         rr = s.get(BASE + f"/api/uploads/{rj}")
         check("uploader sees rejection reason", rr.status_code == 200 and rr.json()["upload"]["rejection_reason"] == "سبب رفض اختباري", rr.text[:200])
+        if guest_up_id and guest_token:
+            rr = a.post(BASE + f"/api/staff/uploads/{guest_up_id}/reject", json={"reason": "سبب رفض الضيف"})
+            check("staff reject guest upload", rr.status_code == 200 and rr.json()["status"] == "REJECTED", rr.text[:200])
+            rr = requests.get(BASE + f"/api/uploads/{guest_up_id}?token={guest_token}")
+            check("guest sees rejection reason", rr.status_code == 200 and rr.json()["upload"]["status"] == "REJECTED" and rr.json()["upload"]["rejection_reason"] == "سبب رفض الضيف", rr.text[:200])
         # approve the first upload with full embedded metadata? it's nasheed; provide fields
         payload = {"title": "أنشودة اختبار الرفع", "genre_id": "nasheeds", "performer_names": ["فرقة أناشيد المدينة"], "place_name": "استوديو المدينة للإنتاج", "maqamat": ["رست"], "lyricists": ["تراث شعبي"], "recording_date": "2025-07-01", "custom_tags": ["اختبار"], "generate_lyrics": False}
         rr = a.post(BASE + f"/api/staff/uploads/{up_id}/approve", json=payload)

@@ -144,7 +144,7 @@ export function StaffDashboard() {
                     <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gold/15 text-gold"><UploadCloud size={18} /></div>
                     <div className="min-w-0 flex-1">
                       <div className="line-clamp-1 text-sm font-bold">{u.title}</div>
-                      <div className="line-clamp-1 text-[11px] text-muted">{u.uploader?.name || u.uploader?.email} • {timeAgo(u.created_at, locale)} • {u.analysis_status === "READY" ? l("جاهز للمراجعة", "Ready") : u.analysis_status === "FAILED" ? l("فشل التحليل", "Analysis failed") : l("قيد التحليل", "Analysing")}</div>
+                      <div className="line-clamp-1 text-[11px] text-muted">{u.uploader?.name || u.uploader?.email || (u.contact_email ? `${l("ضيف", "Guest")} · ${u.contact_email}` : l("ضيف", "Guest"))} • {timeAgo(u.created_at, locale)} • {u.analysis_status === "READY" ? l("جاهز للمراجعة", "Ready") : u.analysis_status === "FAILED" ? l("فشل التحليل", "Analysis failed") : l("قيد التحليل", "Analysing")}</div>
                     </div>
                     <ArrowLeft size={16} className="text-muted rtl:inline hidden" /><ArrowLeft size={16} className="text-muted rtl:hidden" />
                   </Link>
@@ -341,8 +341,8 @@ export function StaffUploadsQueue() {
                     <div className="mt-0.5 text-[11px] text-muted ltr">{u.id}</div>
                   </td>
                   <td>
-                    <div className="text-sm font-semibold">{u.uploader?.name || "—"}</div>
-                    <div className="text-[11px] text-muted" dir="ltr">{u.uploader?.email}</div>
+                    <div className="text-sm font-semibold">{u.uploader?.name || l("ضيف", "Guest")}</div>
+                    <div className="text-[11px] text-muted" dir="ltr">{u.uploader?.email || u.contact_email || "—"}</div>
                   </td>
                   <td className="whitespace-nowrap text-xs">{formatDateTime(u.created_at, locale)}<div className="text-[10px] text-muted">{timeAgo(u.created_at, locale)}</div></td>
                   <td className="text-xs">{u.original_filename || "—"}<div className="text-[10px] text-muted">{formatBytes(u.file_size, locale)} • {u.real_format || "—"}</div></td>
@@ -545,9 +545,11 @@ export function StaffUploadDetail() {
       <button onClick={() => nav(-1)} className="btn-ghost btn-sm -ms-2"><ArrowLeft size={16} /> {l("العودة إلى قائمة المراجعة", "Back to review queue")}</button>
       <div className="panel flex flex-wrap items-start justify-between gap-4 p-5">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2"><StatusBadge status={upload.status} /><Badge tone="muted">{l("طلب رفع", "Upload request")} <span className="ltr">{upload.id}</span></Badge></div>
+          <div className="flex flex-wrap items-center gap-2"><StatusBadge status={upload.status} /><Badge tone="muted">{l("طلب رفع", "Upload request")} <span className="ltr">{upload.id}</span></Badge>{upload.is_guest && <Badge tone="gold">{l("ضيف", "Guest")}</Badge>}</div>
           <h1 className="mt-2 font-display text-2xl font-bold">{upload.title}</h1>
-          <div className="mt-1 text-xs text-muted">{l("مقدّم الطلب", "Uploader")}: {upload.uploader?.name} (<span className="ltr">{upload.uploader?.email}</span>) • {formatDateTime(upload.created_at, locale)} • {upload.original_filename || "—"} ({formatBytes(upload.file_size, locale)})</div>
+          <div className="mt-1 text-xs text-muted">{l("مقدّم الطلب", "Uploader")}: {upload.uploader?.name || l("ضيف", "Guest")}{" "}
+            {(upload.uploader?.email || upload.contact_email) && <>(<span className="ltr">{upload.uploader?.email || upload.contact_email}</span>) </>}
+            • {formatDateTime(upload.created_at, locale)} • {upload.original_filename || "—"} ({formatBytes(upload.file_size, locale)})</div>
         </div>
         {upload.track && (
           <Link to={to(`/staff/tracks?edit=${upload.track.id}`)} className="btn-secondary btn-sm"><AudioLines size={15} /> {l("فتح التسجيل", "Open track")}: {upload.track.title} (v{upload.track.version})</Link>

@@ -24,7 +24,7 @@ Everything in this repository runs on **free, self-hosted or open tooling**. No 
 - **Discovery** — performer profiles, map with clustered places (clickable recording place deep-links to `/map?place=…`, filtered to that place with its marker selected and popup opened), timeline with zoom and grouping.
 - **Track page** — Quran/Amiri Quran text, friendly Quran reference chips, clickable recording place to the map, and recording version numbers hidden from public users (visible only in staff view).
 - **Library** — favorites, playlists (create, rename, reorder, delete), bulk actions, personal ratings (1–5) and private comments.
-- **Uploads** — listeners can upload recitations; staff review each one; uploaders follow status and rejection reasons.
+- **Uploads** — anyone, including guests without an account, can upload recitations; staff review each one; uploaders follow status and rejection reasons (account holders from their account, guests via a browser-saved access token and optional contact email).
 - **Provenance verification** — upload any Tahbeer file to check its signature, embedded metadata, registry match, fingerprints and verdict.
 - **Community** — feedback, corrections with optional evidence, notifications (in-app + email/SMS outbox).
 - **Accounts** — register, login, email verification, password reset, profile/preferences, locale, theme, playback speed, data export-friendly settings, account self-delete, optional Google OAuth.
@@ -74,7 +74,7 @@ See [DESIGN.md](DESIGN.md#provenance-tagging--verification) for the byte-level s
 | Audio playback | hls.js + native `<audio>` | Free / OSS |
 | Maps | Leaflet + OpenStreetMap tiles + markercluster | Free |
 | Charts | Recharts | Free / OSS |
-| Fonts | Noto Kufi Arabic & Plus Jakarta Sans (headings), IBM Plex Sans Arabic & Inter (UI body), Amiri (long-form), Amiri Quran (Quran text), bundled IBM Plex Sans Arabic TTFs (cover art) | Free / OFL |
+| Fonts | Alexandria (display headings), IBM Plex Sans Arabic & Inter (UI body), Amiri (long-form), Amiri Quran (Quran text), bundled IBM Plex Sans Arabic TTFs (cover art) | Free / OFL |
 | Mushaf pages | quran.ws SVG pages (CDN, optional) | Free |
 | Optional email/SMS/Google | Any free SMTP tier, generic SMS webhook/email gateway, Google OAuth | Free tiers |
 
@@ -233,6 +233,7 @@ All API routes are under `/api`. Session auth uses HttpOnly, SameSite=Lax cookie
 - **Auth** `/api/auth/*` — register, login, logout, refresh, me, verify-email, resend-verification, forgot/reset password, Google OAuth, plus `/api/me` PATCH and `/api/me/delete`.
 - **Public** — `/api/config`, `/api/options`, `/api/taxonomy`, `/api/surahs`, `/api/mushaf/*`, `/api/home`, `/api/tracks`, `/api/tracks/{id_or_slug}`, `/api/tracks/{id}/lyrics`, `/api/performers`, `/api/performers/{id}`, `/api/map`, `/api/timeline`, `/api/hadith/browse`, `/api/recommendations`, `/api/recommendations/next`, `/api/verify`, `/api/verify/public-key`, `/api/health`, `/api/ready`, telemetry ingest (`/api/telemetry/listen`, `/api/analytics/events`, `/api/errors/report`).
 - **Library (listener)** — favorites, playlists, bulk library actions, ratings, comments, notifications, uploads, download copies (+ status and signed file route).
+- **Uploads** — `POST /api/uploads` accepts signed-in listeners and guests (multipart metadata + optional `contact_email`); guest submissions return a one-time `access_token` (stored hashed) used for `GET /api/uploads/{id}?token=…` status checks while `/api/uploads/mine` serves signed-in users.
 - **Media** — `/api/media/stream/{track_id}` (progressive/range fallback), `/api/media/hls/{track_id}/{filename}`, `/api/media/waveform/{track_id}`, `/api/media/artwork/{track_id}`, performer photos.
 - **Community** — feedback and corrections (create/list/detail; evidence is gated to the owner while pending and to staff).
 - **Staff** (`/api/staff/*`) — login/logout/me, dashboard, jobs, uploads, tracks, lyrics, corrections, feedback, sections, taxonomy, performers, places, location-categories, users, analytics (+ CSV export), errors, audit, recommendations, hadith, settings, direct-add, batch-add, retention maintenance, search rebuild, retag-all.
@@ -243,7 +244,7 @@ Route-level rate limits apply (login 25/15 min, register 10/h, uploads 24/h, ver
 
 ## Testing
 
-- `tools/smoke_test.py` is an end-to-end API test: public endpoints, auth lifecycle (register/verify/reset/self-delete), staff permissions and role safeguards, uploads → review → approve → publish → edit/retag/unpublish (including free-text performer/place resolution and generated default artwork), lyrics workflow, taxonomy (all 20 riwayat), corrections/evidence privacy (restricted fields), download copies, **provenance verification** (authentic, tampered tag, stripped provenance, not-Tahbeer, spoofed copyright), analytics/CSV, audit, settings and maintenance.
+- `tools/smoke_test.py` is an end-to-end API test: public endpoints, auth lifecycle (register/verify/reset/self-delete), staff permissions and role safeguards, uploads → review → approve → publish → edit/retag/unpublish (including guest uploads with access token and contact email, free-text performer/place resolution and generated default artwork), lyrics workflow, taxonomy (all 20 riwayat), corrections/evidence privacy (restricted fields), download copies, **provenance verification** (authentic, tampered tag, stripped provenance, not-Tahbeer, spoofed copyright), analytics/CSV, audit, settings and maintenance.
 - Run against a **fresh** data directory (the test mutates data):
 
 ```powershell
@@ -295,7 +296,7 @@ Indexing behavior: in production, public routes are indexable with a generated `
 - **Demo adhan clip**: [islamcan.com](https://www.islamcan.com) free audio.
 - **Synthetic demo clips** (nasheed/hidaa/duaa/hadith): generated locally with free Arabic neural text-to-speech and are not real recitations; they exist so every workflow can be demonstrated. Replace with real, licensed recordings for production content.
 - **Quran text**: Tanzil Uthmani text packaged in `seed_assets/quran-uthmani.json`; **Mushaf page SVGs**: quran.ws CDN.
-- **Fonts**: IBM Plex Sans Arabic, Inter, Noto Kufi Arabic, Plus Jakarta Sans, Amiri, Amiri Quran (SIL OFL / Google Fonts, all bundled via `@fontsource` for the UI); IBM Plex Sans Arabic TTFs used for generated cover art are bundled under `backend/app/assets/fonts/` with their OFL licence.
+- **Fonts**: Alexandria, IBM Plex Sans Arabic, Inter, Amiri, Amiri Quran (SIL OFL / Google Fonts, all bundled via `@fontsource` for the UI); IBM Plex Sans Arabic TTFs used for generated cover art are bundled under `backend/app/assets/fonts/` with their OFL licence.
 - **Map tiles**: OpenStreetMap contributors (ODbL); attribution is shown on the map.
 - **Speech recognition models**: `tarteel-ai/whisper-base-ar-quran` (Apache-2.0; CTranslate2 conversion by `hkhan0327`) and `Systran/faster-whisper-base` (OpenAI Whisper-base, MIT), downloaded at the pinned revisions in the Docker build.
 - **FFmpeg, Chromaprint, Leaflet, hls.js, React, FastAPI, etc.**: their respective open-source licences.

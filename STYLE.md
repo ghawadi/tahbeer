@@ -58,13 +58,13 @@ Mushaf pages deliberately keep their own light parchment surface (`#fbf3df`) in 
 
 Fonts are **self-hosted** via Fontsource (UI families and Amiri Quran; no external font CDN, CSP-friendly):
 
-| Role | Font | Weights | Notes |
-|---|---|---|---|
-| Display / headings | **Noto Kufi Arabic** (Arabic) + **Plus Jakarta Sans** (English) | 500–700 / 600–700 | `font-display` and all `h1–h3`; deliberately distinct from body text. English headings switch to Plus Jakarta Sans via `html[lang="en"]` |
-| UI body (Arabic) | **IBM Plex Sans Arabic** | 300–700 | `font-sans` default; designed for Arabic UI legibility |
-| UI body (English) | **Inter** | 400–700 | `font-latin` / applied to `html[lang="en"] body`; Latin numerals and English copy |
-| Quranic text / ayahs | **Amiri Quran** | 400 | `.font-quran` for Uthmani ayah text, with tashkeel; bundled via `@fontsource/amiri-quran` |
-| Long-form reading (hadith, quotes) | **Amiri** | 400, 700 | `.font-amiri` for classical Arabic passages; fallback for Quran text |
+| Role                               | Font                                                            | Weights           | Notes                                                                                                                                    |
+| ---------------------------------- | --------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Display / headings                 | **Alexandria**                                                  | 400–700           | `font-display` and all `h1–h3` in both Arabic and English; bundled via `@fontsource/alexandria` (Arabic + Latin subsets)                 |
+| UI body (Arabic)                   | **IBM Plex Sans Arabic**                                        | 300–700           | `font-sans` default; designed for Arabic UI legibility                                                                                   |
+| UI body (English)                  | **Inter**                                                       | 400–700           | `font-latin` / applied to `html[lang="en"] body`; Latin numerals and English copy                                                        |
+| Quranic text / ayahs               | **Amiri Quran**                                                 | 400               | `.font-quran` for Uthmani ayah text, with tashkeel; bundled via `@fontsource/amiri-quran`                                                |
+| Long-form reading (hadith, quotes) | **Amiri**                                                       | 400, 700          | `.font-amiri` for classical Arabic passages; fallback for Quran text                                                                     |
 
 Type usage:
 - **Headlines (h1)**: page-level statements, `text-3xl sm:text-5xl` display, bold, generous line-height (`leading-tight`–`leading-snug`). English headings get `-0.01em` tracking.
@@ -164,6 +164,7 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 - **Mushaf page**: framed parchment sheet (`.mushaf-frame`) with gold hairline, hover ayah highlight (`.ayah-hotspot`), selected ayah (brand fill/stroke), ayahs with recitations (`.ayah-reciters`). Page-turn animation classes `.mushaf-turning-next` / `-prev` with RTL-aware transform origins; side panel shows page surahs, selected ayah text in Amiri Quran, and recitations with "play from ayah" buttons. Ayah hotspots support both legacy point-list polygons (pages 1–2) and path-based polygons (pages 3–604). Swipe and arrow-key navigation respects RTL.
 - **Timeline**: horizontal or vertical era rail with grouped cards, zoom controls, date badges (dual calendar), track mini-cards.
 - **Map**: rounded-2xl bordered container, Leaflet controls themed via CSS, custom teardrop markers, cluster circles in brand, popup cards with track/place summary and link. `/map?place=<id>` deep-links filter to that place, highlight its marker (`.tb-marker-selected`), zoom/fit to it, open its popup and show a selected-place banner with a clear action.
+- **Upload & guest submissions**: `/upload` and `/my-uploads` are available to signed-in users and guests alike (no login redirect). Guests see an optional contact email field and a note that tracking is stored in this browser; the upload form explains that guest status is kept locally and the post-submit flow shows the request among My Uploads. Staff queues label guest submissions «ضيف / Guest» with the optional contact email visible only to staff.
 - **Staff review screen**: split view — audio player + waveform + snapshot/metadata on one side, editable form (free-text performers/place, friendly date, tags) and approve/reject decision (reason required for reject) on the other; sticky action bar. Approving an upload returns directly to the Tracks list; the staff upload review shows friendly tag names plus mapped track metadata by audio type, transcript (Whisper), pitch-based maqam suggestions and Quran passage suggestions; the staff lyrics editor highlights the active section during playback and auto-scrolls the list as playback advances.
 - **Analytics**: Recharts line/bar/pie cards in `.panel`s, consistent token colors (brand, gold, success, danger, muted series), legends localized, CSV export button; responsive grid.
 
@@ -224,7 +225,7 @@ All buttons: focus-visible gold outline (2px, offset 2px), active scale 0.97, di
 | أصلي | Authentic | Verification verdict |
 | معدَّل | Tampered | Verification verdict |
 | ليس من تحبير | Not Tahbeer | Verification verdict |
-| رفع / رفع تسجيلاً | Upload | Listener contribution |
+| رفع / رفع تسجيلاً | Upload | Listener or guest contribution |
 | تصحيح / تصحيحات | Correction / Corrections | Metadata/lyric issue report |
 | ملاحظات | Feedback | Platform feedback |
 | لوحة التحكم | Dashboard / Staff console | Staff area |

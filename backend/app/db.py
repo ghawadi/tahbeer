@@ -34,6 +34,83 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+def _migrate_upload_requests(conn: sqlite3.Connection) -> None:
+    """Make upload_requests accept guest submissions (nullable user_id plus
+    hashed guest access token and optional contact email)."""
+    cols = {r["name"]: {"notnull": int(r["notnull"] or 0)} for r in conn.execute("PRAGMA table_info(upload_requests)")}
+    if not cols:
+        return
+    user_notnull = bool(cols.get("user_id", {}).get("notnull"))
+    if "contact_email" in cols and "access_token_hash" in cols and not user_notnull:
+        return
+    fk = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            """
+            CREATE TABLE upload_requests_new (
+                id TEXT PRIMARY KEY,
+                user_id TEXT REFERENCES users(id) ON DELETE RESTRICT,
+                contact_email TEXT,
+                access_token_hash TEXT,
+                title TEXT NOT NULL,
+                genre_id TEXT REFERENCES genres(id) ON DELETE SET NULL,
+                performer_ids_json TEXT NOT NULL DEFAULT '[]',
+                place_id TEXT REFERENCES places(id) ON DELETE SET NULL,
+                recording_year INTEGER,
+                recording_month INTEGER,
+                recording_day INTEGER,
+                recording_precision TEXT NOT NULL DEFAULT '',
+                lyricists_json TEXT NOT NULL DEFAULT '[]',
+                hadith_book TEXT,
+                artwork_path TEXT,
+                artwork_mime TEXT,
+                original_filename TEXT,
+                file_path TEXT,
+                file_size INTEGER NOT NULL DEFAULT 0,
+                real_format TEXT,
+                status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED','CANCELLED')),
+                analysis_status TEXT NOT NULL DEFAULT 'QUEUED',
+                analysis_json TEXT,
+                suggestions_json TEXT,
+                rejection_reason TEXT,
+                track_id TEXT,
+                submitted_notes TEXT,
+                reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+                reviewed_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        targets = [
+            "id", "user_id", "contact_email", "access_token_hash", "title", "genre_id", "performer_ids_json",
+            "place_id", "recording_year", "recording_month", "recording_day", "recording_precision",
+            "lyricists_json", "hadith_book", "artwork_path", "artwork_mime", "original_filename", "file_path",
+            "file_size", "real_format", "status", "analysis_status", "analysis_json", "suggestions_json",
+            "rejection_reason", "track_id", "submitted_notes", "reviewed_by", "reviewed_at", "created_at", "updated_at",
+        ]
+        exprs = [c if c in cols else "NULL" for c in targets]
+        conn.execute(
+            f"INSERT INTO upload_requests_new ({', '.join(targets)}) SELECT {', '.join(exprs)} FROM upload_requests"
+        )
+        conn.execute("DROP TABLE upload_requests")
+        conn.execute("ALTER TABLE upload_requests_new RENAME TO upload_requests")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_uploads_status ON upload_requests(status, created_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_uploads_user ON upload_requests(user_id, created_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_uploads_token ON upload_requests(access_token_hash)")
+        conn.execute("COMMIT")
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if fk else 'OFF'}")
+
+
 def init_db(force: bool = False) -> None:
     global _initialised
     with _init_lock:
@@ -42,6 +119,7 @@ def init_db(force: bool = False) -> None:
         conn = connect()
         try:
             conn.execute("PRAGMA journal_mode = WAL")
+            _migrate_upload_requests(conn)
             conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
         finally:
             conn.close()

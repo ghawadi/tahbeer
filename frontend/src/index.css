@@ -85,15 +85,15 @@
     accent-color: rgb(var(--c-brand));
   }
   h1, h2, h3, .font-display {
-    font-family: "Noto Kufi Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
+    font-family: "Alexandria", system-ui, sans-serif;
     letter-spacing: 0;
   }
   html[lang="en"] h1,
   html[lang="en"] h2,
   html[lang="en"] h3,
   html[lang="en"] .font-display {
-    font-family: "Plus Jakarta Sans", "Noto Kufi Arabic", system-ui, sans-serif;
-    letter-spacing: -0.025em;
+    font-family: "Alexandria", system-ui, sans-serif;
+    letter-spacing: -0.02em;
   }
 }
 
