@@ -515,7 +515,12 @@ export function Footer() {
       <div className="relative border-t border-line/60">
         <div className="container-page flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4 text-xs text-muted">
           <span>© {new Date().getFullYear()} {l("تحبير — Tahbeer", "Tahbeer — تحبير")}</span>
-          <span>{l("صُنع موقع تحبير بواسطة Ghawadi (غوادي) org.", "This Tahbeer website was made by Ghawadi (غوادي) org.")}</span>
+          <span>
+            {l("صُنع موقع تحبير بواسطة ", "This Tahbeer website was made by ")}
+            <a href="https://ghawadi.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-ink/80 underline decoration-gold/50 underline-offset-4 transition hover:text-gold">
+              {l("غوادي", "Ghawadi")}
+            </a>
+          </span>
           <span className="inline-flex items-center gap-1.5"><Volume2 size={13} className="text-gold" /> {l("الصوت يرافقك حيث ذهبت", "Sound that travels with you")}</span>
         </div>
       </div>

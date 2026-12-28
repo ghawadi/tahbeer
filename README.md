@@ -15,7 +15,7 @@ Everything in this repository runs on **free, self-hosted or open tooling**. No 
 ## Highlights
 
 ### Public library (Arabic-first RTL, full English mirror)
-- **Locale-prefixed routes** (`/ar/...`, `/en/...`) with `<html lang dir>`, logical CSS properties and Western digits `0-9` everywhere (dates and Latin/count formatting use `nu-latn`; no Arabic-Indic digits). The footer credits the Tahbeer website as made by **Ghawadi (غوادي) org.**
+- **Locale-prefixed routes** (`/ar/...`, `/en/...`) with `<html lang dir>`, logical CSS properties and Western digits `0-9` everywhere (dates and Latin/count formatting use `nu-latn`; no Arabic-Indic digits). The footer links the Tahbeer website credit to **[غوادي / Ghawadi](https://ghawadi.com)**
 - **Home** with curated/seasonal sections, latest tracks, popular performers and discovery entry points.
 - **Browse & search** with SQLite FTS5, genre hierarchy, performers, maqamat, riwayat, surahs, places, duration, rating, sort/order and remembered/URL-synced filters; card and list views.
 - **Persistent audio player** with HLS (via hls.js, three renditions: 64k / 128k / 192k AAC) and progressive fallback, waveform display, speed control, queue, Media Session integration, auto-suggestions after a queue ends, and **synced lyrics** that follow playback.
