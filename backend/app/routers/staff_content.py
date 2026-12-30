@@ -1473,11 +1473,13 @@ async def staff_direct_add(
 
 
 # ---------------------------------------------------------------------------
-# Batch add (up to 50 files; tags must match taxonomy exactly; lyrics off)
+# Batch add (reviewer: up to 50 files; admin: unlimited; lyrics off)
 # ---------------------------------------------------------------------------
 def _derive_batch_payload(conn, fields: dict) -> tuple[dict | None, str | None]:
-    """Derive metadata payload from a tagged master, requiring exact taxonomy
-    matches for genre, performers, place, maqamat, riwaya/book and Hadith refs."""
+    """Derive metadata payload from a tagged master. Genre and maqamat must
+    match the taxonomy exactly; performers and places are resolved
+    find-or-create later in resolve_track_payload; riwaya defaults to Hafs
+    when omitted; quran_refs/subtitle is optional; Hadith refs stay required."""
     title = clean_str(fields.get("title") or "", 400)
     if not title:
         return None, "missing_title_tag"
@@ -1488,28 +1490,26 @@ def _derive_batch_payload(conn, fields: dict) -> tuple[dict | None, str | None]:
     root = genre_root_id(conn, genre["id"])
     payload: dict[str, Any] = {"title": title, "genre_id": genre["id"], "place_id": None, "maqamat": [], "lyricists": []}
 
+    performer_names: list[str] = []
+    seen_performers: set[str] = set()
     for name in fields.get("performers") or []:
-        nm = clean_str(name, 160)
+        nm = re.sub(r"\s+", " ", clean_str(name, 160)).strip()
         if not nm:
             continue
-        p = one(conn, "SELECT id FROM performers WHERE lower(name_ar) = lower(?)", (nm,))
-        if not p:
-            return None, f"performer_not_found:{nm}"
-        payload.setdefault("performer_ids", []).append(p["id"])
-    if len(payload.get("performer_ids", [])) > 20:
+        key = nm.casefold()
+        if key in seen_performers:
+            continue
+        seen_performers.add(key)
+        performer_names.append(nm)
+    if len(performer_names) > 20:
         return None, "too_many_performers"
+    if performer_names:
+        payload["performer_names"] = performer_names
 
-    place_text = clean_str(fields.get("place") or "", 400)
+    place_text = re.sub(r"\s+", " ", clean_str(fields.get("place") or "", 400)).strip()
     if place_text:
-        target = re.sub(r"\s+", " ", place_text)
-        matched_place = None
-        for pl in rows(conn, "SELECT * FROM places"):
-            if re.sub(r"\s+", " ", place_display(pl)) == target:
-                matched_place = pl
-                break
-        if not matched_place:
-            return None, "place_not_found"
-        payload["place_id"] = matched_place["id"]
+        # Free-text place names are resolved find-or-create on save.
+        payload["place_name"] = place_text
 
     for m in fields.get("maqamat") or []:
         mn = clean_str(m, 40)
@@ -1533,15 +1533,21 @@ def _derive_batch_payload(conn, fields: dict) -> tuple[dict | None, str | None]:
     conductor = clean_str(fields.get("riwaya_conductor") or "", 300)
     lyricists = [clean_str(x, 120) for x in (fields.get("lyricists") or []) if clean_str(x, 120)]
     if root == "recitations":
-        r = one(conn, "SELECT id, name_ar FROM riwayat WHERE lower(name_ar) = lower(?)", (conductor,)) if conductor else None
-        if not r:
-            return None, "riwaya_not_found"
-        surahs = rows(conn, "SELECT * FROM quran_surahs")
-        refs = parse_quran_subtitle(subtitle, surahs)
-        if not refs:
-            return None, "quran_subtitle_not_parseable"
-        payload["riwaya_id"] = r["id"]
-        payload["quran_refs"] = refs
+        if conductor:
+            r = one(conn, "SELECT id, name_ar FROM riwayat WHERE lower(name_ar) = lower(?) OR lower(id) = lower(?)", (conductor, conductor))
+            if not r:
+                return None, "riwaya_not_found"
+            payload["riwaya_id"] = r["id"]
+        else:
+            payload["riwaya_id"] = "hafs"
+        if subtitle:
+            surahs = rows(conn, "SELECT * FROM quran_surahs")
+            refs = parse_quran_subtitle(subtitle, surahs)
+            if not refs:
+                return None, "quran_subtitle_not_parseable"
+            payload["quran_refs"] = refs
+        else:
+            payload["quran_refs"] = []
     elif root == "hadith":
         if not conductor or not subtitle:
             return None, "hadith_book_or_refs_missing"
@@ -1576,7 +1582,8 @@ async def staff_batch_add(
 ):
     if not files:
         raise HTTPException(400, {"code": "no_files", "message": "Choose at least one audio file."})
-    if len(files) > settings.max_batch_files:
+    is_admin = staff.get("role") == "ADMIN"
+    if not is_admin and len(files) > settings.max_batch_files:
         raise HTTPException(400, {"code": "too_many_files", "message": f"Batch-add accepts up to {settings.max_batch_files} files at once."})
     results: list[dict] = []
     succeeded = 0

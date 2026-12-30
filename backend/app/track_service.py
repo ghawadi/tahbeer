@@ -340,12 +340,12 @@ def resolve_track_payload(conn, payload: dict, current: dict | None = None) -> d
     lyricists: list[str] = []
 
     if root == ROOT_RECITATIONS:
+        # Both quran_refs and riwaya are optional for recitations. Missing/empty
+        # surah sets stay empty, and an unspecified riwaya defaults to Hafs.
         if has("quran_refs"):
             quran_refs = normalize_quran_refs(payload.get("quran_refs"))
         elif current is not None:
             quran_refs = normalize_quran_refs(pj(current.get("quran_refs_json"), []))
-        if not quran_refs:
-            raise TrackValidationError("مراجع السور والآيات مطلوبة لتلاوات القرآن / Quran surah/ayah sets are required for recitations", "quran_refs_required")
         surahs = {int(s["number"]): s for s in rows(conn, "SELECT * FROM quran_surahs")}
         for ref in quran_refs:
             s = surahs.get(ref["surah"])
@@ -354,12 +354,21 @@ def resolve_track_payload(conn, payload: dict, current: dict | None = None) -> d
             if any(a < 1 or a > int(s["ayah_count"]) for a in ref["ayahs"]):
                 raise TrackValidationError(f"رقم آية خارج نطاق سورة {s['name_ar']} / Ayah out of range for surah {s['name_ar']}", "invalid_quran_ref")
         quran_refs = normalize_quran_refs(quran_refs)
-        riwaya_id = clean_str(payload.get("riwaya_id") if has("riwaya_id") else (current.get("riwaya_id") if current is not None else ""), 60) or None
-        riwaya = one(conn, "SELECT * FROM riwayat WHERE id = ?", (riwaya_id,)) if riwaya_id else None
+        requested_riwaya = clean_str(
+            payload.get("riwaya_id") if has("riwaya_id") else (current.get("riwaya_id") if current is not None else ""),
+            60,
+        )
+        riwaya_id = requested_riwaya or "hafs"
+        riwaya = one(conn, "SELECT * FROM riwayat WHERE id = ?", (riwaya_id,))
         if not riwaya:
-            raise TrackValidationError("الرواية مطلوبة لتلاوات القرآن / Riwaya is required for recitations", "riwaya_required")
+            if requested_riwaya and requested_riwaya.lower() != "hafs":
+                raise TrackValidationError("الرواية غير موجودة / Unknown riwaya", "invalid_riwaya")
+            riwaya = one(conn, "SELECT * FROM riwayat WHERE id = 'hafs'")
+            if not riwaya:
+                raise TrackValidationError("الرواية الافتراضية غير متاحة / Default riwaya is unavailable", "riwaya_required")
+            riwaya_id = riwaya["id"]
         riwaya_or_conductor = riwaya["name_ar"]
-        subtitle_ref = format_quran_subtitle(quran_refs, surahs)
+        subtitle_ref = format_quran_subtitle(quran_refs, surahs) if quran_refs else ""
     elif root == ROOT_HADITH:
         hadith_book = clean_str(payload.get("hadith_book") if has("hadith_book") else (current.get("hadith_book") if current is not None else ""), 200) or None
         if has("hadith_refs"):

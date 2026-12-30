@@ -367,9 +367,22 @@ ROUTE_LIMITS: list[tuple[str, int, int, str]] = [
 ]
 
 
+def is_admin_staff_request(request: Request) -> bool:
+    """Return True when the request carries a valid ADMIN staff session.
+    Used for admin-only batch-add exceptions (no file-count or rate cap)."""
+    token = request.cookies.get(STAFF_COOKIE)
+    if not token:
+        return False
+    user, _sess = resolve_session(token, "staff")
+    return bool(user and user.get("role") == "ADMIN")
+
+
 def check_rate_limit(request: Request) -> tuple[bool, int]:
     path = request.url.path
     if not path.startswith("/api/"):
+        return True, 0
+    # Admin batch-add is intentionally not capped by file count or time/rate limits.
+    if path == "/api/staff/batch-add" and request.method != "GET" and is_admin_staff_request(request):
         return True, 0
     ip = client_ip(request)
     ok, retry = limiter.check(f"global:{ip}", 1500, 60)

@@ -742,14 +742,14 @@ export function StaffUploadDetail() {
                 </Field>
                 {isQuran && (
                   <>
-                    <Field label={l("الرواية", "Riwaya")} required>
+                    <Field label={l("الرواية (اختيارية — افتراضياً حفص)", "Riwaya (optional — defaults to Hafs)")}>
                       <select className="input" value={riwayaId} onChange={(e) => setRiwayaId(e.target.value)}>
-                        <option value="">{l("اختر الرواية…", "Choose riwaya…")}</option>
-                        {riwayat.map((r: any) => <option key={r.id} value={r.id}>{r.name_ar}</option>)}
+                        <option value="hafs">{l("حفص عن عاصم", "Hafs")}</option>
+                        {riwayat.filter((r: any) => r.id !== "hafs").map((r: any) => <option key={r.id} value={r.id}>{r.name_ar}</option>)}
                       </select>
                     </Field>
-                    <Field label={l("مجموعات السور والآيات (مرتبة)", "Surah/ayah sets (ordered)")} required>
-                      <QuranRefsEditor value={quranRefs} onChange={setQuranRefs} surahs={surahs} />
+                    <Field label={l("مجموعات السور والآيات (اختيارية)", "Surah/ayah sets (optional)")}>
+                      <QuranRefsEditor value={quranRefs} onChange={setQuranRefs} surahs={surahs} allowEmpty />
                     </Field>
                     {quranRefs.length > 0 && <div className="rounded-xl bg-brand/[0.06] px-3 py-2.5"><QuranRefs refs={quranRefs} surahs={surahs} /></div>}
                   </>

@@ -1521,7 +1521,7 @@ export function StaffSettingsPage() {
                 [l("نموذج Whisper للقرآن", "Quran Whisper model"), sys.whisper_quran_configured ? l("متوفر", "Available") : l("غير متوفر", "Not available")],
                 [l("نموذج Whisper العام", "General Whisper model"), sys.whisper_general_configured ? l("متوفر", "Available") : l("غير متوفر", "Not available")],
                 [l("fpcalc (Chromaprint)", "fpcalc (Chromaprint)"), sys.fpcalc_installed ? l("مثبّت", "Installed") : l("غير مثبّت (بصمة طيفية بديلة)", "Not installed (spectral fallback)")],
-                [l("حدود الرفع", "Upload limits"), `${sys.upload_max_mb} ${l("م.ب", "MB")} • ${countPhrase(sys.max_batch_files, locale, "file")} ${l("لكل دفعة", "per batch")} • ${countPhrase(sys.max_playlist_items, locale, "item")} ${l("لكل قائمة", "per playlist")} • ${countPhrase(sys.max_section_items, locale, "item")} ${l("لكل قسم", "per section")}`],
+                [l("حدود الرفع", "Upload limits"), `${sys.upload_max_mb} ${l("م.ب", "MB")} • ${countPhrase(sys.max_batch_files, locale, "file")} ${l("لكل دفعة للمراجعين (غير محدود للمدير)", "per batch for reviewers (unlimited for admin)")} • ${countPhrase(sys.max_playlist_items, locale, "item")} ${l("لكل قائمة", "per playlist")} • ${countPhrase(sys.max_section_items, locale, "item")} ${l("لكل قسم", "per section")}`],
               ].map(([k, v]: any) => <div key={k} className="flex justify-between gap-3 border-b border-line/50 pb-2 last:border-0"><dt className="shrink-0 font-semibold text-muted">{k}</dt><dd className="text-end leading-6 text-ink/85">{v}</dd></div>)}
             </dl>
           </section>

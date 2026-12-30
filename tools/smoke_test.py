@@ -424,6 +424,9 @@ def main():
     check("reviewer can list tracks", rr.status_code == 200, rr.text[:150])
     rr = rv.delete(BASE + "/api/staff/tracks/" + tracks[0]["id"], json={"confirm_title": tracks[0]["title"]})
     check("reviewer forbidden from permanent delete", rr.status_code == 403, f"{rr.status_code} {rr.text[:150]}")
+    many_files = [("files", (f"review_cap_{i}.mp3", up_file.read_bytes(), "audio/mpeg")) for i in range(51)]
+    rr = rv.post(BASE + "/api/staff/batch-add", files=many_files)
+    check("reviewer batch-add remains capped at 50 files", rr.status_code == 400 and (rr.json().get("error") or {}).get("code") == "too_many_files", f"{rr.status_code} {rr.text[:200]}")
     # public listener cannot staff login
     rr = requests.post(BASE + "/api/staff/auth/login", json={"email": "listener@tahbeer.local", "password": "TahbeerList!2026"})
     check("listener staff login forbidden", rr.status_code == 403, f"{rr.status_code} {rr.text[:150]}")
@@ -433,6 +436,24 @@ def main():
     check("admin feedback respond", r.status_code == 200 and r.json()["feedback"]["status"] == "RESOLVED", r.text[:200])
     r = s.get(BASE + "/api/feedback/mine")
     check("listener sees feedback response", any(i["id"] == fb_id and i.get("admin_response") for i in r.json()["items"]), r.text[:200])
+
+    # direct-add recitation with optional riwaya/quran_refs omitted -> defaults to Hafs, empty refs
+    rec_file = Path(__file__).resolve().parents[1] / "seed_assets" / "audio" / "quran_alafasy_ikhlas.mp3"
+    rec_payload = {
+        "title": "تلاوة اختبار افتراضية", "genre_id": "studio",
+        "performer_names": ["مؤدٍ افتراضي جديد"], "place_name": "مكان افتراضي جديد", "maqamat": [],
+    }
+    rr = a.post(
+        BASE + "/api/staff/direct-add",
+        files={"audio": ("recitation_default.mp3", rec_file.read_bytes(), "audio/mpeg")},
+        data={"payload_json": json.dumps(rec_payload, ensure_ascii=False)},
+    )
+    direct_track = (rr.json() or {}).get("track") or {}
+    check(
+        "direct-add recitation optional riwaya/quran_refs defaults Hafs",
+        rr.status_code == 200 and (direct_track.get("riwaya") or {}).get("id") == "hafs" and direct_track.get("quran_refs") == [],
+        rr.text[:400],
+    )
 
     # admin reads
     for path, key in [("/api/staff/analytics?days=30", "totals"), ("/api/staff/errors?status=all", "items"), ("/api/staff/audit", "items"), ("/api/staff/recommendations", "stats"), ("/api/staff/hadith/corpora", "items"), ("/api/staff/settings", "values"), ("/api/staff/sections", "items"), ("/api/staff/performers", "items"), ("/api/staff/places", "items")]:

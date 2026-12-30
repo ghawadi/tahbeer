@@ -30,7 +30,7 @@ For visual design and UI conventions see [STYLE.md](STYLE.md). For setup and ope
 | Visitor | Public | Browse, search, play, view lyrics/Mushaf/hadith/map/timeline, verify files, submit feedback, **upload recordings as a guest** (with optional contact email and browser-saved tracking token), register/login, submit corrections (with contact email or signed-in account) |
 | `REGISTERED` (listener) | Public | Favorites, playlists, ratings (1–5), private comments, uploads, per-user signed download copies, notifications, corrections/feedback history, settings, account deletion |
 | `REVIEWER` | Staff | Dashboard, jobs view, upload queue review (approve/reject), tracks list/edit, lyrics queue/editor/generate/approve, corrections queue (evidence viewing, approve/reject) |
-| `ADMIN` | Staff | Everything reviewers have **plus** feedback responses, sections, full taxonomy/performers/places, users & roles, analytics + CSV, error management, audit log, recommendation tuning, hadith corpora, settings, direct/batch add, retag-all, retention maintenance |
+| `ADMIN` | Staff | Everything reviewers have **plus** feedback responses, sections, full taxonomy/performers/places, users & roles, analytics + CSV, error management, audit log, recommendation tuning, hadith corpora, settings, unlimited direct/batch add (no file-count or time/rate cap), retag-all, retention maintenance |
 
 Safeguards:
 - Staff console uses a **separate session cookie** from the public site; admin-only routes are enforced on the server per endpoint.
@@ -72,7 +72,7 @@ Safeguards:
 - Uploads queue (`/staff/uploads`) and detail (`/staff/uploads/:uploadId`)
 - Tracks (`/staff/tracks`) with edit modal, lyrics/retag/publish/unpublish/delete
 - Lyrics (`/staff/lyrics`, `/staff/lyrics/:trackId`) — ADMIN/REVIEWER
-- Add: direct & batch (`/staff/add`) — ADMIN/REVIEWER
+- Add: direct & batch (`/staff/add`) — ADMIN/REVIEWER; batch-add is unlimited in file count and time/rate for ADMIN only (reviewers remain capped at 50 files per request)
 - Corrections (`/staff/corrections`) — ADMIN/REVIEWER
 - Admin-only: Feedback, Sections, Taxonomy, Performers, Places, Users, Analytics, Errors, Audit, Recommendations, Hadith, Settings
 
@@ -258,30 +258,30 @@ joined by `\n` (no trailing newline). `payload_digest = SHA-256(payload)` (hex).
 
 ### 7.3 Exact tag mapping by container
 
-| Metadata field | ID3v2.4 (MP3, WAV ID3 chunk, raw AAC) | Vorbis comments (FLAC / OGG) | MP4/M4A atoms |
-|---|---|---|---|
-| title | `TIT2` | `TITLE` | `©nam` |
-| performers | `TPE1` (multi-value) | `ARTIST` | `©ART` |
-| place | `TALB` | `ALBUM` | `©alb` |
-| location_category | `TPE2` | `ALBUMARTIST` | `aART` |
-| maqamat | `TCOM` (multi-value) | `COMPOSER` | `©wrt` |
-| lyricists | `TEXT` (multi-value) | `LYRICIST` | `----:com.tahbeer.metadata:LYRICIST` |
-| subtitle | `TIT3` | `SUBTITLE` | `----:com.tahbeer.metadata:SUBTITLE` |
-| riwaya_conductor | `TPE3` | `CONDUCTOR` | `----:com.tahbeer.metadata:CONDUCTOR` |
-| genre | `TCON` | `GENRE` | `©gen` |
-| recording_date | `TDRC` | `DATE` | `©day` |
-| synced_lyrics | `SYLT` (lang `ara`, format 2 = ms, type 1 = lyrics) | `SYNCEDLYRICS` (`ms:text`, `\x1e` between entries; stored with newlines for tag friendliness and parsed back) | `----:com.tahbeer.metadata:SYNCEDLYRICS` |
-| track_number | `TRCK` | `TRACKNUMBER` | `trkn` |
-| disc_number | `TPOS` | `DISCNUMBER` | `disk` |
-| compilation | `TCMP` (`1` or empty) | `COMPILATION` (`1` or omitted) | `cpil` |
-| artwork | `APIC` (picture type 3 = front cover) | `METADATA_BLOCK_PICTURE` (OGG) / FLAC `PICTURE` block type 3 | `covr` (PNG/JPEG detected from bytes) |
-| publisher | `TPUB` | `PUBLISHER` | `----:com.tahbeer.metadata:PUBLISHER` |
-| private_rating | `POPM` (rating 1–5 in the byte field; 0 never written) | `RATING` | `rtng` |
-| private_comment | `COMM` (lang `ara`, empty description) | `COMMENT` | `©cmt` |
-| location_link | `TXXX:TAHBEER_LOCATION_LINK` | `TAHBEER_LOCATION_LINK` | `----:com.tahbeer.metadata:LOCATION_LINK` |
-| track_id | `TXXX:TAHBEER_TRACK_ID` | `TAHBEER_TRACK_ID` | `----:com.tahbeer.metadata:TRACK_ID` |
-| content_fingerprint | `TXXX:TAHBEER_CONTENT_FINGERPRINT` | `TAHBEER_CONTENT_FINGERPRINT` | `----:com.tahbeer.metadata:CONTENT_FINGERPRINT` |
-| copyright | `TCOP` = `Tahbeer` | `COPYRIGHT` = `Tahbeer` | `cprt` = `Tahbeer` |
+| Metadata field      | ID3v2.4 (MP3, WAV ID3 chunk, raw AAC)                  | Vorbis comments (FLAC / OGG)                                                                                  | MP4/M4A atoms                                   |
+| ------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| title               | `TIT2`                                                 | `TITLE`                                                                                                       | `©nam`                                          |
+| performers          | `TPE1` (multi-value)                                   | `ARTIST`                                                                                                      | `©ART`                                          |
+| place               | `TALB`                                                 | `ALBUM`                                                                                                       | `©alb`                                          |
+| location_category   | `TPE2`                                                 | `ALBUMARTIST`                                                                                                 | `aART`                                          |
+| maqamat             | `TCOM` (multi-value)                                   | `COMPOSER`                                                                                                    | `©wrt`                                          |
+| lyricists           | `TEXT` (multi-value)                                   | `LYRICIST`                                                                                                    | `----:com.tahbeer.metadata:LYRICIST`            |
+| subtitle            | `TIT3`                                                 | `SUBTITLE`                                                                                                    | `----:com.tahbeer.metadata:SUBTITLE`            |
+| riwaya_conductor    | `TPE3`                                                 | `CONDUCTOR`                                                                                                   | `----:com.tahbeer.metadata:CONDUCTOR`           |
+| genre               | `TCON`                                                 | `GENRE`                                                                                                       | `©gen`                                          |
+| recording_date      | `TDRC`                                                 | `DATE`                                                                                                        | `©day`                                          |
+| synced_lyrics       | `SYLT` (lang `ara`, format 2 = ms, type 1 = lyrics)    | `SYNCEDLYRICS` (`ms:text`, `\x1e` between entries; stored with newlines for tag friendliness and parsed back) | `----:com.tahbeer.metadata:SYNCEDLYRICS`        |
+| track_number        | `TRCK`                                                 | `TRACKNUMBER`                                                                                                 | `trkn`                                          |
+| disc_number         | `TPOS`                                                 | `DISCNUMBER`                                                                                                  | `disk`                                          |
+| compilation         | `TCMP` (`1` or empty)                                  | `COMPILATION` (`1` or omitted)                                                                                | `cpil`                                          |
+| artwork             | `APIC` (picture type 3 = front cover)                  | `METADATA_BLOCK_PICTURE` (OGG) / FLAC `PICTURE` block type 3                                                  | `covr` (PNG/JPEG detected from bytes)           |
+| publisher           | `TPUB`                                                 | `PUBLISHER`                                                                                                   | `----:com.tahbeer.metadata:PUBLISHER`           |
+| private_rating      | `POPM` (rating 1–5 in the byte field; 0 never written) | `RATING`                                                                                                      | `rtng`                                          |
+| private_comment     | `COMM` (lang `ara`, empty description)                 | `COMMENT`                                                                                                     | `©cmt`                                          |
+| location_link       | `TXXX:TAHBEER_LOCATION_LINK`                           | `TAHBEER_LOCATION_LINK`                                                                                       | `----:com.tahbeer.metadata:LOCATION_LINK`       |
+| track_id            | `TXXX:TAHBEER_TRACK_ID`                                | `TAHBEER_TRACK_ID`                                                                                            | `----:com.tahbeer.metadata:TRACK_ID`            |
+| content_fingerprint | `TXXX:TAHBEER_CONTENT_FINGERPRINT`                     | `TAHBEER_CONTENT_FINGERPRINT`                                                                                 | `----:com.tahbeer.metadata:CONTENT_FINGERPRINT` |
+| copyright           | `TCOP` = `Tahbeer`                                     | `COPYRIGHT` = `Tahbeer`                                                                                       | `cprt` = `Tahbeer`                              |
 
 Notes:
 - ID3v2.4 is mandatory for ID3-bearing containers. WAV uses a RIFF `ID3 ` chunk written through mutagen's WAVE tags (v2.4). Raw AAC/ADTS has a leading ID3v2.4 tag prepended before ADTS frames.
@@ -395,6 +395,7 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 ## 10. Community & review workflows
 
 - **Uploads**: anyone — signed-in listener or guest without an account — submits a file + optional metadata (performers and place accept free-text entries resolved find-or-create); upload analysis is asynchronous; statuses `PENDING → APPROVED | REJECTED`, with rejection reason visible to the uploader. Signed-in uploads belong to `user_id`; guest uploads store an optional `contact_email` and a hashed access token returned once to the browser, and are labeled as guest in staff queues (email is shown only to staff). Approval creates a track, runs the pipeline and returns staff directly to the Tracks list; account holders get in-app/outbox notifications while guests with a contact email receive an outbox email. Upload rate limits are per IP (24/h).
+- **Staff direct-add / batch-add**: direct-add and batch-add are available to reviewers and admins. Batch-add reads embedded tags; genre and maqamat must match approved values, while non-existing performers and places are auto-created (find-or-create). For recitations both `riwaya` and `quran_refs` are optional: an omitted/empty riwaya defaults to `hafs`, and missing surah/ayah sets (or an absent subtitle tag in batch-add) are stored empty (`quran_refs = []`) instead of rejecting the file; if a subtitle tag is present it must still parse. Lyrics stay disabled for batches. ADMIN accounts are exempt from batch-add file-count limits (no 50-file cap), route/global rate limits and total request-body limits, and the admin UI chunks large selections sequentially so there is no practical time cap; REVIEWER accounts keep the 50-file cap and standard rate limits.
 - **Corrections**: anyone (signed-in or with contact email) can propose metadata fixes on a track, limited to title, audio type, performer, recording place and recording date (performers/places accept free text), with a rationale and optional evidence/contact. Statuses `PENDING → APPROVED | REJECTED`. Evidence is private: only the owner (with their access token/session while pending) and staff can fetch it; others get 404. Every transition is recorded in `correction_events` and audited; approving may be used by staff as a signal when editing the track.
 - **Feedback**: general platform feedback with optional contact; admins respond, status changes (`OPEN → RESPONDED/CLOSED` or similar), response delivered to submitter notifications/outbox; the submitter sees responses in "my feedback".
 - **Ratings & comments**: signed-in listeners set 1–5 rating and one private comment per track; aggregates (count/average) feed browsing and recommendations; private values are copied into per-user download copies, not the master.

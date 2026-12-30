@@ -28,7 +28,7 @@ from .routers import library as library_router
 from .routers import media as media_router
 from .routers import public as public_router
 from .routers import staff_admin, staff_content
-from .security import check_rate_limit, client_ip
+from .security import check_rate_limit, client_ip, is_admin_staff_request
 
 logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("tahbeer.main")
@@ -116,15 +116,19 @@ async def security_and_limits(request: Request, call_next):
     path = request.url.path
     method = request.method.upper()
 
-    # Request body size guard (Content-Length) — batch-add is allowed a larger envelope.
+    # Request body size guard (Content-Length) — batch-add is allowed a larger envelope;
+    # admin batch-add has no total request-size limit.
     cl = request.headers.get("content-length")
     if cl and path.startswith("/api/"):
         try:
             size = int(cl)
         except ValueError:
             size = 0
-        limit_mb = 2600 if path == "/api/staff/batch-add" else settings.max_body_mb
-        if size > limit_mb * 1024 * 1024:
+        if path == "/api/staff/batch-add" and is_admin_staff_request(request):
+            limit_mb = 0
+        else:
+            limit_mb = 2600 if path == "/api/staff/batch-add" else settings.max_body_mb
+        if limit_mb and size > limit_mb * 1024 * 1024:
             return JSONResponse(_error_payload("payload_too_large", "Request body is too large."), status_code=413)
 
     # Explicit-origin enforcement for credentialed, state-changing requests.

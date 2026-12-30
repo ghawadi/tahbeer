@@ -37,7 +37,7 @@ Role-based access: `REGISTERED` (listener), `REVIEWER`, `ADMIN`.
 - Upload review queue with audio stream, waveform, artwork, analysis snapshot and structured approve/reject with reason.
 - Tracks management: edit metadata, artwork (upload or remote fetch with SSRF protection), publish/unpublish, retag, regenerate lyrics, permanent delete, bulk actions.
 - Lyrics workflow: queue, draft editor, generate-from-audio (local faster-whisper ASR + exact-text word-timestamp alignment to Quran/hadith/adhan units), approve, unpublish.
-- Direct add and batch add (up to 50 files per request) with full metadata; direct-add shows a local audio preview player as soon as a file is selected or dropped.
+- Direct add and batch add with full metadata; direct-add shows a local audio preview player as soon as a file is selected or dropped. Batch-add reads embedded tags, auto-creates missing performers and places, treats `riwaya` (default Hafs) and `quran_refs` as optional, and has no file-count or time/rate limit for admins while reviewers remain capped at 50 files per request.
 - Corrections review with evidence, feedback responses.
 - Taxonomy: genres (hierarchical), maqamat, riwayat, location categories, places, performers (with photos).
 - Curated sections, recommendations tuning, hadith corpora/entries.
@@ -238,7 +238,7 @@ All API routes are under `/api`. Session auth uses HttpOnly, SameSite=Lax cookie
 - **Community** — feedback and corrections (create/list/detail; evidence is gated to the owner while pending and to staff).
 - **Staff** (`/api/staff/*`) — login/logout/me, dashboard, jobs, uploads, tracks, lyrics, corrections, feedback, sections, taxonomy, performers, places, location-categories, users, analytics (+ CSV export), errors, audit, recommendations, hadith, settings, direct-add, batch-add, retention maintenance, search rebuild, retag-all.
 
-Route-level rate limits apply (login 25/15 min, register 10/h, uploads 24/h, verify 60/h, direct-add 120/h, batch-add 12/h, etc., plus a global per-IP cap).
+Route-level rate limits apply (login 25/15 min, register 10/h, uploads 24/h, verify 60/h, direct-add 120/h, batch-add 12/h, etc., plus a global per-IP cap); admin batch-add is exempt from file-count, time/rate and total request-size limits.
 
 ---
 

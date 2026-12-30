@@ -102,7 +102,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
     setLyricists((tr.lyricists || []).join("، "));
     const rec = tr.recording || {};
     setRecDate(rec.year ? `${String(rec.year).padStart(4, "0")}${rec.precision !== "year" && rec.month ? `-${String(rec.month).padStart(2, "0")}` : ""}${rec.precision === "day" && rec.day ? `-${String(rec.day).padStart(2, "0")}` : ""}` : "");
-    setRiwayaId(tr.riwaya?.id || "");
+    setRiwayaId(tr.riwaya?.id || "hafs");
     setQuranRefs(tr.quran_refs || []);
     setHadithBook(tr.hadith_book || "");
     setHadithRefs(tr.hadith_refs || []);
@@ -267,14 +267,14 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
             </div>
             {isQuran && (
               <>
-                <Field label={l("الرواية", "Riwaya")} required>
+                <Field label={l("الرواية (اختيارية — افتراضياً حفص)", "Riwaya (optional — defaults to Hafs)")}>
                   <select className="input" value={riwayaId} onChange={(e) => setRiwayaId(e.target.value)}>
-                    <option value="">{l("اختر الرواية…", "Choose riwaya…")}</option>
-                    {riwayat.map((r: any) => <option key={r.id} value={r.id}>{r.name_ar}</option>)}
+                    <option value="hafs">{l("حفص عن عاصم", "Hafs")}</option>
+                    {riwayat.filter((r: any) => r.id !== "hafs").map((r: any) => <option key={r.id} value={r.id}>{r.name_ar}</option>)}
                   </select>
                 </Field>
-                <Field label={l("مجموعات السور والآيات", "Surah/ayah sets")} required>
-                  <QuranRefsEditor value={quranRefs} onChange={setQuranRefs} surahs={surahs} />
+                <Field label={l("مجموعات السور والآيات (اختيارية)", "Surah/ayah sets (optional)")}>
+                  <QuranRefsEditor value={quranRefs} onChange={setQuranRefs} surahs={surahs} allowEmpty />
                 </Field>
                 {quranRefs.length > 0 && <div className="rounded-xl bg-brand/[0.06] px-3 py-2.5"><QuranRefs refs={quranRefs} surahs={surahs} /></div>}
               </>
@@ -609,6 +609,7 @@ export function StaffTracksPage() {
 // ---------------------------------------------------------------------------
 export function StaffAddPage() {
   const { t, l, locale, to } = useI18n();
+  const { staff } = useStaffAuth();
   const { toast } = useToast();
   const nav = useNavigate();
   const [tab, setTab] = useState<"direct" | "batch">("direct");
@@ -669,6 +670,7 @@ export function StaffAddPage() {
   const riwayat: any[] = options?.riwayat || [];
   const maxMb = Number(config?.upload_max_mb) || 500;
   const maxBatch = Number(config?.max_batch_files) || 50;
+  const isAdmin = staff?.role === "ADMIN";
 
   const submitDirect = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -696,7 +698,7 @@ export function StaffAddPage() {
       const d = await uploadWithProgress("/api/staff/direct-add", form, (p) => setProgress(p));
       setLastResult(d);
       toast(l(`أُضيف التسجيل «${d.track?.title}» بالإصدار 1 وجدولت معالجته. سيظهر منشوراً بعد نجاح المعالجة والتوقيع.`, `Track “${d.track?.title}” added at version 1 and queued for processing. It will publish once processing and signing succeed.`), "success");
-      replaceFile(null); setTitle(""); setGenreId(""); setPerformerNames([]); setPlaceName(""); setMaqamat([]); setLyricists(""); setRecDate(""); setQuranRefs([]); setHadithRefs([]); setHadithBook(""); setTags([]); setArtFile(null); setRemoteArt("");
+      replaceFile(null); setTitle(""); setGenreId(""); setPerformerNames([]); setPlaceName(""); setMaqamat([]); setLyricists(""); setRecDate(""); setRiwayaId("hafs"); setQuranRefs([]); setHadithRefs([]); setHadithBook(""); setTags([]); setArtFile(null); setRemoteArt("");
       if (fileRef.current) fileRef.current.value = "";
       if (artRef.current) artRef.current.value = "";
     } catch (err) {
@@ -720,7 +722,7 @@ export function StaffAddPage() {
       const existing = new Set(prev.map((f) => `${f.name}-${f.size}`));
       const merged = [...prev];
       for (const f of accepted) { if (!existing.has(`${f.name}-${f.size}`)) merged.push(f); }
-      if (merged.length > maxBatch) { toast(l(`الحد الأقصى ${countPhrase(maxBatch, "ar", "file")} في الدفعة الواحدة.`, `A batch accepts at most ${countPhrase(maxBatch, "en", "file")}.`), "info"); return merged.slice(0, maxBatch); }
+      if (!isAdmin && merged.length > maxBatch) { toast(l(`الحد الأقصى ${countPhrase(maxBatch, "ar", "file")} في الدفعة الواحدة.`, `A batch accepts at most ${countPhrase(maxBatch, "en", "file")}.`), "info"); return merged.slice(0, maxBatch); }
       return merged;
     });
     setBatchResult(null);
@@ -731,10 +733,35 @@ export function StaffAddPage() {
     setBatchBusy(true);
     setBatchProgress(0);
     setBatchResult(null);
-    const form = new FormData();
-    for (const f of batchFiles) form.append("files", f);
     try {
-      const d = await uploadWithProgress("/api/staff/batch-add", form, (p) => setBatchProgress(p));
+      let d: any;
+      if (isAdmin && batchFiles.length > 10) {
+        // Admins are not capped by file count or time; chunk the transfer so
+        // large batches stay within proxy/request limits while still finishing.
+        const chunkSize = 10;
+        const results: any[] = [];
+        let accepted = 0;
+        let rejected = 0;
+        let done = 0;
+        for (let i = 0; i < batchFiles.length; i += chunkSize) {
+          const chunk = batchFiles.slice(i, i + chunkSize);
+          const form = new FormData();
+          for (const f of chunk) form.append("files", f);
+          const part = await uploadWithProgress("/api/staff/batch-add", form, (p) => {
+            setBatchProgress(Math.round(((done + (chunk.length * p) / 100) / batchFiles.length) * 100));
+          });
+          accepted += Number(part?.accepted || 0);
+          rejected += Number(part?.rejected || 0);
+          results.push(...(part?.results || []));
+          done += chunk.length;
+          setBatchProgress(Math.round((done / batchFiles.length) * 100));
+        }
+        d = { ok: true, total: batchFiles.length, accepted, rejected, lyrics_enabled: false, results };
+      } else {
+        const form = new FormData();
+        for (const f of batchFiles) form.append("files", f);
+        d = await uploadWithProgress("/api/staff/batch-add", form, (p) => setBatchProgress(p));
+      }
       setBatchResult(d);
       toast(l(`اكتملت الدفعة: تم قبول ${num(d.accepted, locale)} ورفض ${num(d.rejected, locale)}. الكلمات معطّلة لهذه الدفعة.`, `Batch finished: ${d.accepted} accepted, ${d.rejected} rejected. Lyrics are disabled for this batch.`), d.accepted ? "success" : "info");
       if (d.accepted) setBatchFiles([]);
@@ -751,9 +778,13 @@ export function StaffAddPage() {
     <div className="space-y-5">
       <div>
         <h1 className="font-display text-2xl font-bold">{l("الإضافة المباشرة والدفعية", "Direct-add & batch-add")}</h1>
-        <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار 1، أو أضف حتى 50 ملفاً مشبعاً بوسوم تحبير المضمّنة. الإضافة الدفعية تتطلب مطابقة تامة للتصنيفات وتُعطّل الكلمات تلقائياً.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add up to 50 files carrying embedded Tahbeer tags. Batch-add requires exact taxonomy matches and disables lyrics by default.")}</p>
+        <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">
+          {isAdmin
+            ? l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار 1، أو أضف أي عدد من الملفات المشبعة بوسوم تحبير المضمّنة دون حدّ للعدد أو الوقت (للمدير). تُنشأ المؤدون والأماكن غير الموجودة تلقائياً، والرواية الافتراضية حفص إن لم تُحدَّد، ومراجع السور اختيارية. الكلمات معطّلة للدفعة.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add any number of files carrying embedded Tahbeer tags with no file-count or time limit (admin). Missing performers and places are created automatically, riwaya defaults to Hafs when unspecified, and surah references are optional. Lyrics are disabled for batches.")
+            : l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار 1، أو أضف حتى 50 ملفاً مشبعاً بوسوم تحبير المضمّنة. تُنشأ المؤدون والأماكن غير الموجودة تلقائياً، والرواية الافتراضية حفص إن لم تُحدَّد، ومراجع السور اختيارية. الإضافة الدفعية تتطلب مطابقة تامة للتصنيفات وتُعطّل الكلمات تلقائياً.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add up to 50 files carrying embedded Tahbeer tags. Missing performers and places are created automatically, riwaya defaults to Hafs when unspecified, and surah references are optional. Batch-add requires exact taxonomy matches and disables lyrics by default.")}
+        </p>
       </div>
-      <Tabs value={tab} onChange={(v) => setTab(v as any)} className="w-fit" tabs={[{ id: "direct", label: l("إضافة مباشرة (ملف واحد)", "Direct-add (one file)") }, { id: "batch", label: l("إضافة دفعية (حتى 50 ملفاً)", "Batch-add (up to 50 files)") }]} />
+      <Tabs value={tab} onChange={(v) => setTab(v as any)} className="w-fit" tabs={[{ id: "direct", label: l("إضافة مباشرة (ملف واحد)", "Direct-add (one file)") }, { id: "batch", label: isAdmin ? l("إضافة دفعية (عدد غير محدود)", "Batch-add (unlimited files)") : l(`إضافة دفعية (حتى ${num(maxBatch, locale)} ملفاً)`, `Batch-add (up to ${maxBatch} files)`) }]} />
 
       {tab === "direct" && (
         <form onSubmit={submitDirect} className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
@@ -814,8 +845,15 @@ export function StaffAddPage() {
               </div>
               {isQuran && (
                 <>
-                  <Field label={l("الرواية", "Riwaya")} required><select className="input" value={riwayaId} onChange={(e) => setRiwayaId(e.target.value)}><option value="">{l("اختر الرواية…", "Choose riwaya…")}</option>{riwayat.map((r: any) => <option key={r.id} value={r.id}>{r.name_ar}</option>)}</select></Field>
-                  <Field label={l("مجموعات السور والآيات", "Surah/ayah sets")} required><QuranRefsEditor value={quranRefs} onChange={setQuranRefs} surahs={surahs} /></Field>
+                  <Field label={l("الرواية (اختيارية — افتراضياً حفص)", "Riwaya (optional — defaults to Hafs)")}>
+                    <select className="input" value={riwayaId} onChange={(e) => setRiwayaId(e.target.value)}>
+                      <option value="hafs">{l("حفص عن عاصم", "Hafs")}</option>
+                      {riwayat.filter((r: any) => r.id !== "hafs").map((r: any) => <option key={r.id} value={r.id}>{r.name_ar}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={l("مجموعات السور والآيات (اختيارية)", "Surah/ayah sets (optional)")}>
+                    <QuranRefsEditor value={quranRefs} onChange={setQuranRefs} surahs={surahs} allowEmpty />
+                  </Field>
                 </>
               )}
               {isHadith && (
@@ -868,11 +906,15 @@ export function StaffAddPage() {
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           <section className="panel p-5">
             <h2 className="mb-2 font-display text-lg font-bold">{l("ملفات الدفعة", "Batch files")}</h2>
-            <p className="mb-3 text-xs leading-6 text-muted">{l("تُقرأ البيانات المضمّنة من وسوم الملفات نفسها (العنوان، المؤدون، المكان، المقامات، التصنيف، التاريخ، الرواية/الكتاب، العنوان الفرعي/الفصول). يجب أن تطابق أسماء التصنيفات والمؤدين والأماكن والمقامات والروايات/كتب الحديث القيم المعتمدة حرفياً، وإلا يُرفض الملف مع بيان السبب. الكلمات معطّلة لهذه الدفعة.", "Embedded metadata fields are read from each file’s own tags (title, performers, place, maqamat, genre, date, riwaya/book, subtitle/chapters). Genre, performer, place, maqam and riwaya/Hadith names must match approved values exactly, otherwise that file is rejected with a reason. Lyrics are disabled for the batch.")}</p>
+            <p className="mb-3 text-xs leading-6 text-muted">{l("تُقرأ البيانات المضمّنة من وسوم الملفات نفسها (العنوان، المؤدون، المكان، المقامات، التصنيف، التاريخ، الرواية/الكتاب، العنوان الفرعي/الفصول). يجب أن يطابق التصنيف والمقامات القيم المعتمدة، بينما تُنشأ المؤدون والأماكن غير الموجودة تلقائياً. الرواية اختيارية وافتراضياً حفص، ومراجع السور والآيات اختيارية، أما كتب ومراجع الحديث فتبقى مطلوبة. الكلمات معطّلة لهذه الدفعة.", "Embedded metadata fields are read from each file’s own tags (title, performers, place, maqamat, genre, date, riwaya/book, subtitle/chapters). Genre and maqamat must match approved values exactly, while missing performers and places are created automatically. Riwaya is optional and defaults to Hafs, surah/ayah references are optional, and Hadith books/references remain required. Lyrics are disabled for the batch.")}</p>
             <div onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={(e) => { e.preventDefault(); setDragOver(false); addBatchFiles(e.dataTransfer.files); }} className={cn("flex flex-col items-center justify-center gap-2.5 rounded-3xl border-2 border-dashed p-7 text-center transition", dragOver ? "border-gold bg-gold/[0.06]" : "border-line bg-bg/40 hover:border-gold/50")}>
               <div className="grid h-14 w-14 place-items-center rounded-2xl bg-gold/15 text-gold"><UploadCloud size={26} /></div>
               <div className="font-bold">{l("اسحب عدة ملفات صوتية هنا أو اخترها", "Drop multiple audio files here or choose them")}</div>
-              <div className="text-xs text-muted">{l(`حتى ${countPhrase(maxBatch, "ar", "file")} في الدفعة • كل ملف حتى ${num(maxMb, locale)} م.ب • لا تُفعَّل الكلمات`, `Up to ${countPhrase(maxBatch, "en", "file")} per batch • ${maxMb} MB per file • lyrics disabled`)}</div>
+              <div className="text-xs text-muted">
+                {isAdmin
+                  ? l(`عدد غير محدود من الملفات • كل ملف حتى ${num(maxMb, locale)} م.ب • لا تُفعَّل الكلمات`, `Unlimited files per batch • ${maxMb} MB per file • lyrics disabled`)
+                  : l(`حتى ${countPhrase(maxBatch, "ar", "file")} في الدفعة • كل ملف حتى ${num(maxMb, locale)} م.ب • لا تُفعَّل الكلمات`, `Up to ${countPhrase(maxBatch, "en", "file")} per batch • ${maxMb} MB per file • lyrics disabled`)}
+              </div>
               <button type="button" className="btn-secondary btn-sm" onClick={() => batchRef.current?.click()}><Plus size={14} /> {l("اختيار ملفات", "Choose files")}</button>
               <input ref={batchRef} type="file" multiple accept=".mp3,.m4a,.flac,.wav,.ogg,.aac,.mp4,audio/*,video/mp4" className="hidden" onChange={(e) => { if (e.target.files) addBatchFiles(e.target.files); e.currentTarget.value = ""; }} />
             </div>
@@ -902,7 +944,7 @@ export function StaffAddPage() {
           <section className="panel p-5">
             <h2 className="mb-3 font-display text-lg font-bold">{l("نتائج الدفعة (لكل ملف)", "Batch results (per file)")}</h2>
             {!batchResult ? (
-              <p className="rounded-2xl bg-surface2/60 p-4 text-xs leading-7 text-muted">{l("ستظهر هنا نتيجة كل ملف: مقبول مع معرّف التسجيل والإصدار 1، أو مرفوض مع سبب واضح (وسم مفقود، تصنيف غير مطابق، مؤدٍ غير موجود، مرجع حديث غير موجود، …).", "Per-file results appear here: accepted with track ID and version 1, or rejected with a clear reason (missing tag, taxonomy mismatch, unknown performer, missing Hadith reference, …).")}</p>
+              <p className="rounded-2xl bg-surface2/60 p-4 text-xs leading-7 text-muted">{l("ستظهر هنا نتيجة كل ملف: مقبول مع معرّف التسجيل والإصدار 1، أو مرفوض مع سبب واضح (وسم مفقود، تصنيف غير مطابق، عنوان سور غير قابل للتحليل، مرجع حديث غير موجود، …).", "Per-file results appear here: accepted with track ID and version 1, or rejected with a clear reason (missing tag, taxonomy mismatch, unparseable Quran subtitle, missing Hadith reference, …).")}</p>
             ) : (
               <>
                 <div className="mb-3 flex flex-wrap gap-2">
