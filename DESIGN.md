@@ -95,7 +95,7 @@ Safeguards:
   Leaflet, Recharts │  ├─ Routers: auth · public · library · media · staff_content · staff_admin│
                     │  ├─ Services: tagging/signing · media · pipeline · lyrics · search ·     │
                     │  │  discovery · track_service · analytics · notify · security             │
-                    │  ├─ In-process worker (asyncio loop, durable SQLite jobs, heartbeat)     │
+                    │  ├─ In-process worker pool (concurrent durable SQLite jobs, heartbeat)  │
                     │  ├─ Static SPA + /assets + /robots.txt + /sitemap.xml + /manifest        │
                     │  └─ SQLite (WAL) + local filesystem under /data                          │
                     └─────────────────────────────────────────────────────────────────────────┘
@@ -124,7 +124,8 @@ Safeguards:
 | `discovery.py` | Explainable recommendations, cold-start niches, trending score |
 | `analytics.py`, `telemetry.py` | Event ingestion, rollups, error grouping/dedup, audit log, retention cleanup |
 | `notify.py` | In-app notifications + outbox (`PENDING/SENT/SKIPPED/FAILED`), SMTP/log delivery, SMS gateway, bilingual templates |
-| `jobs.py` | Durable job table, enqueue (dedupe, delay, max attempts), worker loop with heartbeat, restart recovery (RUNNING → QUEUED), periodic schedulers |
+| `jobs.py` | Durable job table, enqueue (dedupe, delay, max attempts), concurrent worker pool (atomic `BEGIN IMMEDIATE` claims, heartbeat, graceful shutdown), restart recovery (RUNNING → QUEUED), periodic schedulers |
+| `locks.py` | Keyed reentrant resource locks serialising work on the same track/upload plus semaphores bounding concurrent FFmpeg and Whisper work |
 | `seed.py` | Idempotent reference data (taxonomy incl. 20 riwayat, content updates), accounts, hadith, sections, demo catalog |
 | `routers/*` | Pydantic-validated HTTP endpoints, serializers, moderation and permission checks |
 
@@ -159,7 +160,7 @@ Conventions:
 - Arabic search uses normalized forms in application code plus FTS5; slugs are Unicode Arabic-safe and unique.
 - Free-text performer and place inputs (`performer_names`, `place_name`) on uploads, corrections and staff add/edit resolve by normalised name (find-or-create) into catalog rows before validation and signing.
 - Public serializers expose only the leaf (most specific) genre name to non-staff clients; full `path_ar`/`path_en` is reserved for staff views. Tracks without uploaded artwork receive generated, info-rich JPEG default cover art before the master is signed.
-- Upload analysis stores `analysis_version: 2` with local Whisper transcript, conservative Quran/maqam suggestions and `mapped_tags` derived by audio-type root; startup migration `refresh_upload_analysis` recomputes older records (from quarantine or the processed master) without altering upload status/metadata.
+- Upload analysis stores `analysis_version: 2` with local Whisper transcript, conservative Quran/maqam suggestions and `mapped_tags` derived by audio-type root; startup migration `refresh_upload_analysis` recomputes older records (from quarantine or the processed master) without altering upload status/metadata. Analysis runs tag snapshot, waveform, content/acoustic fingerprints, Whisper text transcription (no word-timestamp alignment, since suggestions only need text) and maqam analysis concurrently; lyrics generation still requests full word timestamps. Track processing normalizes the master, then runs fingerprints, waveform, generated artwork and the three HLS renditions concurrently (the HLS variants are encoded in parallel), and only then signs the master and verifies its fingerprint.
 - Auto-generated draft lyrics carry explicit sources (`quran_transcript_alignment`, `hadith_transcript_alignment`, `adhan_transcript_alignment`, `raw_transcription`); startup migration `refresh_auto_lyrics` regenerates old auto-generated DRAFT sources while leaving manual drafts and approved lyrics untouched.
 
 ---
@@ -406,7 +407,7 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 
 ## 11. Jobs, reliability & retention
 
-- **Durable queue**: `jobs(id, type, payload_json, status QUEUED|RUNNING|DONE|FAILED, attempts, max_attempts, run_at, locked_at, error, timestamps)`. The worker runs in the app's lifespan as an asyncio loop (single process), claims one job at a time with an atomic `UPDATE … WHERE status='QUEUED'`, updates a `worker_heartbeat` row, and recovers orphaned `RUNNING` jobs on startup (requeue or fail based on attempts).
+- **Durable queue**: `jobs(id, type, payload_json, status QUEUED|RUNNING|DONE|FAILED, attempts, max_attempts, run_at, locked_at, error, timestamps)`. The worker pool runs in the app's lifespan as `TAHBEER_WORKER_CONCURRENCY` threads (single process, default 3). Each claim runs inside `BEGIN IMMEDIATE`, selects the next due `QUEUED` job and atomically updates it to `RUNNING` with a `WHERE status='QUEUED'` guard so a job is only handed to one thread. Heartbeats report all active jobs; shutdown stops claiming and waits for active jobs to finish. Orphaned `RUNNING` jobs are recovered on startup. Jobs targeting the same upload or track share keyed resource locks (so e.g. upload analysis and processing never race on quarantine files), while independent items run concurrently. Whisper and FFmpeg concurrency are separately bounded by `TAHBEER_WHISPER_WORKERS` and `TAHBEER_FFMPEG_CONCURRENCY` semaphores to avoid CPU/RAM oversubscription.
 - **Job types**: `analyze_upload` (with downloads of remote artwork), `process_track`, `generate_lyrics`, `build_download`, `deliver_outbox`, `rebuild_recommendations`, `rebuild_trending`, `retention_cleanup`, `reconcile_media`, `rebuild_search`, `retag_all`, `refresh_default_artwork` (one-off corrected JPEG cover regeneration and re-signing while skipping custom artwork), `refresh_upload_analysis` (v2 reanalysis of older uploads), `refresh_auto_lyrics` (v2 regeneration of old auto-generated DRAFT lyrics). Periodic schedulers enqueue deduped maintenance jobs at startup and on intervals.
 - **Retries**: each job has `max_attempts`; failures store a sanitized error and set `FAILED`; staff dashboard/jobs endpoint exposes status. Track-level pipeline failures mark the track `FAILED` with error info instead of leaving partial `READY`.
 - **Startup**: DB schema init (idempotent), settings init, key load, seeding (reference data, accounts, demo optional), job recovery, worker start, periodic enqueue. Graceful shutdown stops the worker and closes DB connections.
@@ -462,7 +463,7 @@ States: `DRAFT` → `APPROVED` (public) ↔ `DRAFT` (unpublished); deleted when 
 
 ## 16. Known boundaries & trade-offs
 
-- SQLite + single in-process worker is deliberate for a free, single-node deployment; scaling out requires moving jobs to an external queue and replacing the process-local rate limiter.
+- SQLite + a single in-process worker pool is deliberate for a free, single-node deployment; scaling out across processes requires moving jobs to an external queue and replacing the process-local rate limiter and resource locks.
 - Mushaf page SVGs depend on the free quran.ws CDN at read time; if unavailable, the UI shows a bilingual fallback while ayah text/recitations from the local database remain usable.
 - **Speech analysis**: the Tarteel Quran Whisper model is tuned for Quran recitation and is used for recitation tracks; multilingual Whisper-base handles other content (nasheeds, dua, adhan) approximately. Maqam suggestions are advisory from estimated vocal F0 contours over quarter-tone templates and can be ambiguous on short or heavily echoed clips, so editorial review is required. Generated lyrics are **drafts** until approved. The ADTS/AAC/MP4/FLAC/OGG/WAV tag paths are covered by engine-level tests and the writer/reader symmetry; the demo catalog masters are MP3 (the dominant distribution format) while the tagging engine supports all listed containers.
 - Acoustic fingerprinting falls back to a spectral heuristic when `fpcalc` is not installed in the runtime image; content fingerprints (SHA-256 of decoded PCM) are always exact.

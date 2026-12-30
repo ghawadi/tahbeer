@@ -55,7 +55,10 @@ class Settings:
         self.whisper_quran_model = os.getenv("TAHBEER_WHISPER_QURAN_MODEL", "")
         self.whisper_general_model = os.getenv("TAHBEER_WHISPER_GENERAL_MODEL", "")
         self.whisper_threads = max(1, _env_int("TAHBEER_WHISPER_THREADS", 4))
-        self.whisper_beam_size = max(1, _env_int("TAHBEER_WHISPER_BEAM", 5))
+        self.whisper_workers = max(1, min(8, _env_int("TAHBEER_WHISPER_WORKERS", 2)))
+        self.whisper_beam_size = max(1, _env_int("TAHBEER_WHISPER_BEAM", 3))
+        self.worker_concurrency = max(1, min(16, _env_int("TAHBEER_WORKER_CONCURRENCY", 3)))
+        self.ffmpeg_concurrency = max(1, min(16, _env_int("TAHBEER_FFMPEG_CONCURRENCY", max(2, min(6, os.cpu_count() or 2)))))
         self.mushaf_cdn = os.getenv("TAHBEER_MUSHAF_CDN", "https://cdn.quran.ws/svg/pages/v1.1.1")
         self.mushaf_editions = ["hafs-kfqc", "warsh-kfqc", "qalon-kfqc", "douri-kfqc", "shubah-kfqc"]
 

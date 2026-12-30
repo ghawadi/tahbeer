@@ -78,7 +78,7 @@ See [DESIGN.md](DESIGN.md#provenance-tagging--verification) for the byte-level s
 | Mushaf pages | quran.ws SVG pages (CDN, optional) | Free |
 | Optional email/SMS/Google | Any free SMTP tier, generic SMS webhook/email gateway, Google OAuth | Free tiers |
 
-The whole application ships as **one container**: FastAPI serves the API, the SPA and static assets, and runs an in-process durable SQLite job worker.
+The whole application ships as **one container**: FastAPI serves the API, the SPA and static assets, and runs an in-process durable SQLite job worker pool (independent uploads and tracks are processed concurrently, with bounded Whisper and FFmpeg slots).
 
 ---
 
@@ -96,7 +96,7 @@ docker run -d --name tahbeer \
 
 Open <http://localhost:8000/ar> (or `/en`). In `development` mode the app is `noindex`, and auth links (verification / password reset) are returned to the UI because no SMTP server is configured by default.
 
-The image includes FFmpeg, optional Chromaprint tools, and the offline faster-whisper models at `/opt/whisper/quran` (Tarteel Quran-tuned) and `/opt/whisper/general` (multilingual Whisper-base). The first start seeds reference data (Quran, hadith, taxonomy, demo accounts) and, unless disabled, an 18-track demo catalog whose masters are processed asynchronously by the worker — wait until tracks appear as READY (usually under a minute on a modest server; the first `/api/ready` after start is a good check).
+The image includes FFmpeg, optional Chromaprint tools, and the offline faster-whisper models at `/opt/whisper/quran` (Tarteel Quran-tuned) and `/opt/whisper/general` (multilingual Whisper-base). The first start seeds reference data (Quran, hadith, taxonomy, demo accounts) and, unless disabled, an 18-track demo catalog whose masters are processed asynchronously by the concurrent worker pool (HLS renditions, fingerprints and waveform run in parallel per track; upload analysis runs Whisper without word timestamps since suggestions only need text). Wait until tracks appear as READY (usually well under a minute on a modest server; the first `/api/ready` after start is a good check).
 
 ### Local development
 
@@ -169,7 +169,9 @@ All configuration is environment variables. See [.env.example](.env.example) for
 | `TAHBEER_FFMPEG` / `TAHBEER_FFPROBE` / `TAHBEER_FPCALC` | `ffmpeg` / `ffprobe` / `fpcalc` | Media tool binaries |
 | `TAHBEER_WHISPER_QURAN_MODEL` | empty | Directory of the Tarteel Quran faster-whisper model (Docker: `/opt/whisper/quran`) |
 | `TAHBEER_WHISPER_GENERAL_MODEL` | empty | Directory of the multilingual Whisper-base model (Docker: `/opt/whisper/general`) |
-| `TAHBEER_WHISPER_THREADS` / `TAHBEER_WHISPER_BEAM` | `4` / `5` | CPU threads and beam width for local transcription |
+| `TAHBEER_WHISPER_THREADS` / `TAHBEER_WHISPER_WORKERS` / `TAHBEER_WHISPER_BEAM` | `4` / `2` / `3` | CPU threads, concurrent transcription slots and beam width for local transcription |
+| `TAHBEER_WORKER_CONCURRENCY` | `3` | Background worker threads processing independent jobs (uploads, tracks, lyrics) in parallel |
+| `TAHBEER_FFMPEG_CONCURRENCY` | CPU count, clamped `2`–`6` | Cap on simultaneous FFmpeg processes across the worker pool and per-track pipelines |
 | `TAHBEER_MUSHAF_CDN` | `https://cdn.quran.ws/svg/pages/v1.1.1` | Base URL for Mushaf page SVGs |
 | `TAHBEER_EXPOSE_AUTH_LINKS` | `0` | Dev/demo only: return verification/reset links in API responses when no SMTP is configured; never takes effect when `TAHBEER_SMTP_HOST` is set |
 | `TAHBEER_SIGNING_KEY_PEM` | auto-generated in `<data>/keys/signing_key.pem` | Ed25519 private key PEM (PKCS#8). Back it up — it defines your `key_id` and verifies all masters |

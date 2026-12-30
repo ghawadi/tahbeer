@@ -7,12 +7,14 @@ import logging
 import os
 import re
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import tagging
 from .analytics import record_event
 from .config import settings
 from .db import audit, connect, db, get_setting, j, new_id, now_iso, one, pj, rows
+from .locks import resource_locks
 from .lyrics_engine import generate_draft_for_track
 from .media import (
     compute_waveform,
@@ -123,31 +125,51 @@ def _root_for_upload(conn, up: dict) -> str | None:
         return None
 
 
-def _analyze_audio_content(conn, src: Path, root: str | None, title_hint: str, tag_fields: dict) -> tuple[dict, dict, list, list]:
-    """Run local ASR + Quran/maqam suggestions for an upload or track master."""
-    mode = "quran" if root == ROOT_RECITATIONS else "general"
-    transcript = transcribe_audio(src, mode=mode)
+def _transcript_hint(transcript: dict, tag_fields: dict, title_hint: str) -> str:
     transcript_text = str(transcript.get("text") or "").strip()
     if transcript.get("available") and len(transcript_text) >= 12:
-        hint = transcript_text
-    else:
-        parts = [str(tag_fields.get("title") or ""), str(title_hint or ""), str(tag_fields.get("subtitle") or "")]
-        hint = " ".join(p for p in parts if p).strip()
-    quran_rows = _quran_ayah_rows(conn)
-    quran_suggestions = suggest_quran_refs(hint, quran_rows) if hint else []
-    maqam_suggestions = suggest_maqamat(src)
-    transcript_out = {
+        return transcript_text
+    parts = [str(tag_fields.get("title") or ""), str(title_hint or ""), str(tag_fields.get("subtitle") or "")]
+    return " ".join(p for p in parts if p).strip()
+
+
+def _transcript_out(transcript: dict) -> dict:
+    return {
         "available": bool(transcript.get("available")),
         "engine": transcript.get("engine") or "",
         "reason": transcript.get("reason"),
-        "text": transcript_text[:8000],
+        "text": str(transcript.get("text") or "").strip()[:8000],
         "segment_count": len(transcript.get("segments") or []),
         "word_count": len(transcript.get("words") or []),
     }
+
+
+def _waveform_and_save(src: Path, duration: float | None, wave_path: Path) -> dict:
+    waveform = compute_waveform(src, duration)
+    save_waveform(waveform, wave_path)
+    return waveform
+
+
+def _analyze_audio_content(src: Path, root: str | None, title_hint: str, tag_fields: dict, quran_rows: list[dict]) -> tuple[dict, dict, list, list]:
+    """Run local ASR + Quran/maqam suggestions for an upload or track master."""
+    mode = "quran" if root == ROOT_RECITATIONS else "general"
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="tb-analyze") as pool:
+        f_transcript = pool.submit(transcribe_audio, src, mode=mode, word_timestamps=False)
+        f_maqam = pool.submit(suggest_maqamat, src)
+        transcript = f_transcript.result()
+        maqam_suggestions = f_maqam.result()
+    transcript_out = _transcript_out(transcript)
+    hint = _transcript_hint(transcript, tag_fields, title_hint)
+    quran_suggestions = suggest_quran_refs(hint, quran_rows) if hint else []
     return transcript, transcript_out, quran_suggestions, maqam_suggestions
 
 
 def analyze_upload(upload_id: str) -> dict:
+    with resource_locks(f"upload:{upload_id}"):
+        return _analyze_upload_locked(upload_id)
+
+
+def _analyze_upload_locked(upload_id: str) -> dict:
     with db() as conn:
         up = one(conn, "SELECT * FROM upload_requests WHERE id = ?", (upload_id,))
     if not up:
@@ -162,25 +184,38 @@ def analyze_upload(upload_id: str) -> dict:
         return {"ok": False}
     try:
         probe = probe_audio(src, up.get("original_filename") or "")
-        original_tags = snapshot_original_tags(src, probe["engine"])
-        waveform = compute_waveform(src, probe["duration_sec"])
-        wave_dir = settings.storage_dir / "quarantine" / upload_id
-        wave_dir.mkdir(parents=True, exist_ok=True)
-        wave_path = save_waveform(waveform, wave_dir / "waveform.json")
-        cfp = content_fingerprint(src)
-        afp = acoustic_fingerprint(src)
+        engine = probe["engine"]
         with db() as conn:
             root_guess = _root_for_upload(conn, up)
-            mapped = map_upload_tags(conn, root_guess, probe, original_tags, up.get("title") or "")
+        mode = "quran" if root_guess == ROOT_RECITATIONS else "general"
+        wave_dir = settings.storage_dir / "quarantine" / upload_id
+        wave_dir.mkdir(parents=True, exist_ok=True)
+        wave_path = wave_dir / "waveform.json"
+        with ThreadPoolExecutor(max_workers=6, thread_name_prefix="tb-upload") as pool:
+            f_tags = pool.submit(snapshot_original_tags, src, engine)
+            f_wave = pool.submit(_waveform_and_save, src, probe["duration_sec"], wave_path)
+            f_cfp = pool.submit(content_fingerprint, src)
+            f_afp = pool.submit(acoustic_fingerprint, src)
+            f_trans = pool.submit(transcribe_audio, src, mode=mode, word_timestamps=False)
+            f_maqam = pool.submit(suggest_maqamat, src)
+            original_tags = f_tags.result()
+            with db() as conn:
+                mapped = map_upload_tags(conn, root_guess, probe, original_tags, up.get("title") or "")
+                quran_rows = _quran_ayah_rows(conn)
             tag_fields = mapped["fields"]
-            transcript, transcript_out, quran_suggestions, maqam_suggestions = _analyze_audio_content(
-                conn, src, root_guess, up.get("title") or "", tag_fields
-            )
+            transcript = f_trans.result()
+            maqam_suggestions = f_maqam.result()
+            transcript_out = _transcript_out(transcript)
+            hint = _transcript_hint(transcript, tag_fields, up.get("title") or "")
+            quran_suggestions = suggest_quran_refs(hint, quran_rows) if hint else []
+            waveform = f_wave.result()
+            cfp = f_cfp.result()
+            afp = f_afp.result()
         analysis = {
             "analysis_version": 2,
             "probe": probe,
             "original_tags": original_tags,
-            "waveform_path": _rel(Path(wave_path)),
+            "waveform_path": _rel(wave_path),
             "waveform": waveform,
             "content_fingerprint": cfp,
             "acoustic_fingerprint": afp,
@@ -222,6 +257,11 @@ def reanalyze_upload(upload_id: str) -> dict:
     """Refresh stored automated analysis/suggestions for an existing upload
     (including approved/rejected requests whose original is gone) from its
     track master. Preserves upload status, metadata and original tags."""
+    with resource_locks(f"upload:{upload_id}"):
+        return _reanalyze_upload_locked(upload_id)
+
+
+def _reanalyze_upload_locked(upload_id: str) -> dict:
     with db() as conn:
         up = one(conn, "SELECT * FROM upload_requests WHERE id = ?", (upload_id,))
         if not up:
@@ -236,21 +276,24 @@ def reanalyze_upload(upload_id: str) -> dict:
             return {"skipped": True, "reason": "source_missing"}
         root = _root_for_upload(conn, up) or existing.get("genre_root_hint") or existing.get("genre_root")
         probe = existing.get("probe") or {}
+        if not isinstance(probe, dict) or not probe:
+            try:
+                probe = probe_audio(src, up.get("original_filename") or "")
+            except Exception:
+                probe = {}
         original_tags = existing.get("original_tags")
         if not isinstance(original_tags, dict):
             original_tags = snapshot_original_tags(src, probe.get("engine") if isinstance(probe, dict) else None)
         else:
             original_tags = clean_original_tags_snapshot(original_tags)
         mapped = map_upload_tags(conn, root, probe, original_tags, up.get("title") or "")
-        transcript, transcript_out, quran_suggestions, maqam_suggestions = _analyze_audio_content(
-            conn, src, root, up.get("title") or "", mapped["fields"]
-        )
+        quran_rows = _quran_ayah_rows(conn)
+    transcript, transcript_out, quran_suggestions, maqam_suggestions = _analyze_audio_content(
+        src, root, up.get("title") or "", mapped["fields"], quran_rows
+    )
     analysis = dict(existing)
-    if not isinstance(analysis.get("probe"), dict) or not analysis.get("probe"):
-        try:
-            analysis["probe"] = probe_audio(src, up.get("original_filename") or "")
-        except Exception:
-            pass
+    if probe:
+        analysis["probe"] = probe
     analysis.update({
         "analysis_version": 2,
         "original_tags": original_tags,
@@ -319,7 +362,27 @@ def refresh_upload_analysis(payload: dict | None = None) -> dict:
 # ---------------------------------------------------------------------------
 # Track processing pipeline (after approval / direct-add / batch-add)
 # ---------------------------------------------------------------------------
+def _render_default_artwork_for_track(track_id: str) -> bytes:
+    with db() as conn:
+        track = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
+        if not track:
+            raise RuntimeError("track_not_found")
+        return default_artwork_png(conn, track)
+
+
 def process_track(track_id: str) -> dict:
+    with db() as conn:
+        row = one(conn, "SELECT id, upload_id FROM tracks WHERE id = ?", (track_id,))
+    if not row:
+        raise RuntimeError("track_not_found")
+    keys = [f"track:{track_id}"]
+    if row.get("upload_id"):
+        keys.append(f"upload:{row['upload_id']}")
+    with resource_locks(*keys):
+        return _process_track_locked(track_id)
+
+
+def _process_track_locked(track_id: str) -> dict:
     with db() as conn:
         track = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
         if not track:
@@ -340,14 +403,25 @@ def process_track(track_id: str) -> dict:
         master_path, ext = normalize_master(src, track_dir, engine)
         mprobe = probe_audio(master_path, f"master.{ext}")
         duration = float(mprobe["duration_sec"])
-        cfp = content_fingerprint(master_path)
-        afp = acoustic_fingerprint(master_path)
-        waveform = compute_waveform(master_path, duration)
         wave_rel = f"storage/public/waveforms/{track_id}.json"
-        save_waveform(waveform, settings.data_dir / wave_rel)
+        wave_abs = settings.data_dir / wave_rel
         hls_rel_dir = f"storage/public/hls/{track_id}"
         hls_dir = settings.data_dir / hls_rel_dir
-        generate_hls(master_path, hls_dir, duration)
+        art_path = _abs(track.get("artwork_path"))
+        need_art = not art_path or not art_path.exists()
+        # Fingerprints, waveform, HLS renditions and the generated cover are
+        # independent once the normalized master exists; run them together.
+        with ThreadPoolExecutor(max_workers=5, thread_name_prefix="tb-track") as pool:
+            f_cfp = pool.submit(content_fingerprint, master_path)
+            f_afp = pool.submit(acoustic_fingerprint, master_path)
+            f_wave = pool.submit(_waveform_and_save, Path(master_path), duration, wave_abs)
+            f_hls = pool.submit(generate_hls, master_path, hls_dir, duration)
+            f_art = pool.submit(_render_default_artwork_for_track, track_id) if need_art else None
+            cfp = f_cfp.result()
+            afp = f_afp.result()
+            f_wave.result()
+            f_hls.result()
+            generated_art = f_art.result() if f_art else None
         # Persist measured facts before signing tags.
         with db(write=True) as conn:
             conn.execute(
@@ -366,7 +440,7 @@ def process_track(track_id: str) -> dict:
             # the file itself as well as served by the media endpoint.
             art_path = _abs(track.get("artwork_path"))
             if not art_path or not art_path.exists():
-                png = default_artwork_png(conn, track)
+                png = generated_art or default_artwork_png(conn, track)
                 persist_artwork_only(conn, track, png)
                 track = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
         # Write embedded metadata, provenance envelope and trailing record to the master.
@@ -435,8 +509,9 @@ def run_generate_lyrics(payload: dict) -> dict:
     track_id = payload.get("track_id")
     if not track_id:
         return {"skipped": True}
-    with db() as conn:
-        res = generate_draft_for_track(conn, track_id)
+    with resource_locks(f"track:{track_id}"):
+        with db() as conn:
+            res = generate_draft_for_track(conn, track_id)
     if not res.get("skipped"):
         with db() as conn:
             t = one(conn, "SELECT status FROM tracks WHERE id = ?", (track_id,))
@@ -595,24 +670,25 @@ def refresh_default_artwork(payload: dict | None = None) -> dict:
         ids = [r["id"] for r in rows(conn, "SELECT id FROM tracks WHERE status IN ('READY','DRAFT') AND master_path IS NOT NULL ORDER BY id")]
     for tid in ids:
         try:
-            with db(write=True) as conn:
-                track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
-                if not track:
-                    continue
-                if not _is_generated_default_artwork(conn, track):
-                    skipped += 1
-                    continue
-                cover = default_artwork_png(conn, track)
-                res = store_track_artwork(
-                    conn, track, cover, actor=actor, change_kind="default_artwork",
-                    summary="Default artwork refreshed (corrected Arabic text, optimized JPEG) — re-signed",
-                )
-                audit(
-                    "track.default_artwork", actor, "track", tid,
-                    "Refreshed default artwork with corrected Arabic text (re-signed)",
-                    after={"version": res.get("version"), "bumped": bool(res.get("bumped"))}, conn=conn,
-                )
-                ok += 1
+            with resource_locks(f"track:{tid}"):
+                with db(write=True) as conn:
+                    track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
+                    if not track:
+                        continue
+                    if not _is_generated_default_artwork(conn, track):
+                        skipped += 1
+                        continue
+                    cover = default_artwork_png(conn, track)
+                    res = store_track_artwork(
+                        conn, track, cover, actor=actor, change_kind="default_artwork",
+                        summary="Default artwork refreshed (corrected Arabic text, optimized JPEG) — re-signed",
+                    )
+                    audit(
+                        "track.default_artwork", actor, "track", tid,
+                        "Refreshed default artwork with corrected Arabic text (re-signed)",
+                        after={"version": res.get("version"), "bumped": bool(res.get("bumped"))}, conn=conn,
+                    )
+                    ok += 1
         except Exception as exc:
             log.warning("refresh_default_artwork failed for %s: %s", tid, exc)
             errors.append({"track_id": tid, "error": str(exc)[:160]})
@@ -638,8 +714,9 @@ def refresh_auto_lyrics(payload: dict | None = None) -> dict:
     for row in targets:
         tid = row["track_id"]
         try:
-            with db() as conn:
-                res = generate_draft_for_track(conn, tid)
+            with resource_locks(f"track:{tid}"):
+                with db() as conn:
+                    res = generate_draft_for_track(conn, tid)
             if res.get("skipped"):
                 skipped += 1
             else:
@@ -665,9 +742,10 @@ def retag_all_tracks(payload: dict | None = None) -> dict:
     errors: list[dict] = []
     for tid in ids:
         try:
-            with db(write=True) as conn:
-                res = retag_track(conn, tid, actor)
-                audit("track.retag", actor, "track", tid, "Retagged and refreshed signature (no version bump)", after={"version": res.get("version"), "retagged": res.get("retagged"), "bumped": False, "task": "retag_all"}, conn=conn)
+            with resource_locks(f"track:{tid}"):
+                with db(write=True) as conn:
+                    res = retag_track(conn, tid, actor)
+                    audit("track.retag", actor, "track", tid, "Retagged and refreshed signature (no version bump)", after={"version": res.get("version"), "retagged": res.get("retagged"), "bumped": False, "task": "retag_all"}, conn=conn)
             ok += 1
         except Exception as exc:
             log.warning("retag_all failed for %s: %s", tid, exc)

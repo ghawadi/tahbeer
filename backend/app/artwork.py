@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import math
-from functools import lru_cache
+import threading
 from pathlib import Path
 
 import arabic_reshaper
@@ -60,13 +60,25 @@ def _shape(text: str) -> str:
         return text
 
 
-@lru_cache(maxsize=48)
+_font_local = threading.local()
+
+
 def _font(weight: str, size: int) -> ImageFont.FreeTypeFont:
+    cache = getattr(_font_local, "cache", None)
+    if cache is None:
+        cache = {}
+        _font_local.cache = cache
+    key = (weight, size)
+    font = cache.get(key)
+    if font is not None:
+        return font
     path = {"bold": FONT_BOLD, "semi": FONT_SEMI, "regular": FONT_REGULAR}.get(weight, FONT_REGULAR)
     try:
-        return ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.BASIC)
+        font = ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.BASIC)
     except Exception:
-        return ImageFont.truetype(str(path), size)
+        font = ImageFont.truetype(str(path), size)
+    cache[key] = font
+    return font
 
 
 def _hex_rgb(value: str) -> tuple[int, int, int]:

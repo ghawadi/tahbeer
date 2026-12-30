@@ -19,6 +19,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import threading
 import unicodedata
 import uuid
 from dataclasses import dataclass, field
@@ -60,6 +61,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from .config import settings
+from .locks import ffmpeg_slot
 from .utils import half_up_ms, is_valid_email
 
 # ---------------------------------------------------------------------------
@@ -125,19 +127,24 @@ def _load_or_create_private_key() -> Ed25519PrivateKey:
 _signing_key_cache: Ed25519PrivateKey | None = None
 _public_key_cache: Ed25519PublicKey | None = None
 _key_id_cache: str | None = None
+_key_cache_lock = threading.RLock()
 
 
 def signing_key() -> Ed25519PrivateKey:
     global _signing_key_cache
     if _signing_key_cache is None:
-        _signing_key_cache = _load_or_create_private_key()
+        with _key_cache_lock:
+            if _signing_key_cache is None:
+                _signing_key_cache = _load_or_create_private_key()
     return _signing_key_cache
 
 
 def public_key() -> Ed25519PublicKey:
     global _public_key_cache
     if _public_key_cache is None:
-        _public_key_cache = signing_key().public_key()
+        with _key_cache_lock:
+            if _public_key_cache is None:
+                _public_key_cache = signing_key().public_key()
     return _public_key_cache
 
 
@@ -148,7 +155,9 @@ def public_key_bytes() -> bytes:
 def key_id() -> str:
     global _key_id_cache
     if _key_id_cache is None:
-        _key_id_cache = "ed25519-" + hashlib.sha256(public_key_bytes()).hexdigest()[:16]
+        with _key_cache_lock:
+            if _key_id_cache is None:
+                _key_id_cache = "ed25519-" + hashlib.sha256(public_key_bytes()).hexdigest()[:16]
     return _key_id_cache
 
 
@@ -1434,19 +1443,20 @@ def content_fingerprint(path: str | Path) -> str:
         "-map", "0:a:0", "-vn", "-sn", "-dn", "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1",
     ]
     h = hashlib.sha256()
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    assert proc.stdout is not None
-    total = 0
-    try:
-        while True:
-            chunk = proc.stdout.read(1024 * 256)
-            if not chunk:
-                break
-            total += len(chunk)
-            h.update(chunk)
-    finally:
-        stderr = proc.stderr.read() if proc.stderr else b""
-        rc = proc.wait()
+    with ffmpeg_slot():
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert proc.stdout is not None
+        total = 0
+        try:
+            while True:
+                chunk = proc.stdout.read(1024 * 256)
+                if not chunk:
+                    break
+                total += len(chunk)
+                h.update(chunk)
+        finally:
+            stderr = proc.stderr.read() if proc.stderr else b""
+            rc = proc.wait()
     if rc != 0 or total == 0:
         raise RuntimeError("Unable to decode audio payload: " + stderr.decode("utf-8", "replace")[:200])
     return "sha256:" + h.hexdigest()
@@ -1457,7 +1467,8 @@ def decode_pcm(path: str | Path, sample_rate: int = 8000, mono_channels: int = 1
         settings.ffmpeg_bin, "-v", "error", "-nostdin", "-i", str(path),
         "-map", "0:a:0", "-vn", "-f", "s16le", "-ac", str(mono_channels), "-ar", str(sample_rate), "pipe:1",
     ]
-    proc = subprocess.run(cmd, capture_output=True)
+    with ffmpeg_slot():
+        proc = subprocess.run(cmd, capture_output=True)
     if proc.returncode != 0:
         raise RuntimeError("ffmpeg decode failed: " + proc.stderr.decode("utf-8", "replace")[:200])
     return proc.stdout

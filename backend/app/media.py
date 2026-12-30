@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 import threading
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -27,6 +28,7 @@ import numpy as np
 from PIL import Image, UnidentifiedImageError
 
 from .config import settings
+from .locks import ffmpeg_slot, whisper_slot
 from .tagging import engine_from_format_name, extension_for_engine, mime_for_engine, resolve_engine
 
 log = logging.getLogger("tahbeer.media")
@@ -36,6 +38,10 @@ MAX_AUDIO_SECONDS = 6 * 3600.0
 
 
 def run(cmd: list[str], timeout: int = 180, cwd: str | None = None) -> subprocess.CompletedProcess:
+    exe = Path(str(cmd[0])).name.lower()
+    if "ffmpeg" in exe and "ffprobe" not in exe:
+        with ffmpeg_slot():
+            return subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=cwd)
     return subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=cwd)
 
 
@@ -243,7 +249,8 @@ def generate_hls(master_path: str | Path, out_dir: str | Path, duration: float) 
     out_dir.mkdir(parents=True, exist_ok=True)
     segment_time = 6 if duration > 30 else 4
     variants = [("low", "64k", 64000), ("medium", "128k", 128000), ("high", "192k", 192000)]
-    for name, bitrate, _bandwidth in variants:
+
+    def _encode_variant(name: str, bitrate: str) -> None:
         playlist = out_dir / f"{name}.m3u8"
         cmd = [
             settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(master_path),
@@ -257,6 +264,11 @@ def generate_hls(master_path: str | Path, out_dir: str | Path, duration: float) 
         proc = run(cmd, timeout=1200)
         if proc.returncode != 0 or not playlist.exists():
             raise RuntimeError(f"HLS rendition {name} failed: " + proc.stderr.decode("utf-8", "replace")[:300])
+
+    with ThreadPoolExecutor(max_workers=len(variants), thread_name_prefix="tb-hls") as pool:
+        futures = [pool.submit(_encode_variant, name, bitrate) for name, bitrate, _bandwidth in variants]
+        for future in futures:
+            future.result()
     master = out_dir / "master.m3u8"
     lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-INDEPENDENT-SEGMENTS"]
     for name, _bitrate, bandwidth in variants:
@@ -606,7 +618,7 @@ def suggest_maqamat(path: str | Path, top_k: int = 2) -> list[dict]:
 # Local speech recognition (faster-whisper models, fully offline)
 # ---------------------------------------------------------------------------
 _whisper_lock = threading.Lock()
-_whisper_models: dict[tuple[str, int], Any] = {}
+_whisper_models: dict[tuple[str, int, int], Any] = {}
 _whisper_failed: set[str] = set()
 
 
@@ -632,7 +644,9 @@ def _get_whisper_model(mode: str):
     path, engine = _whisper_model_for_mode(mode)
     if not path:
         return None, engine
-    key = (path, int(getattr(settings, "whisper_threads", 4) or 4))
+    threads = int(getattr(settings, "whisper_threads", 4) or 4)
+    workers = max(1, int(getattr(settings, "whisper_workers", 1) or 1))
+    key = (path, threads, workers)
     with _whisper_lock:
         if key in _whisper_models:
             return _whisper_models[key], engine
@@ -641,7 +655,13 @@ def _get_whisper_model(mode: str):
         try:
             from faster_whisper import WhisperModel
 
-            model = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=key[1])
+            model = WhisperModel(
+                path,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=threads,
+                num_workers=workers,
+            )
             _whisper_models[key] = model
             return model, engine
         except Exception as exc:
@@ -712,7 +732,7 @@ def _split_speech_chunks(samples: "np.ndarray", sr: int = 16000, max_seconds: fl
     return [(a, b) for a, b in out if b - a > int(0.25 * sr)]
 
 
-def _transcribe_whisper(path: str | Path, timeout: int, mode: str) -> dict | None:
+def _transcribe_whisper(path: str | Path, timeout: int, mode: str, word_timestamps: bool = True) -> dict | None:
     model, engine = _get_whisper_model(mode)
     if model is None:
         return None
@@ -730,59 +750,61 @@ def _transcribe_whisper(path: str | Path, timeout: int, mode: str) -> dict | Non
         words: list[dict] = []
         segments: list[dict] = []
         text_parts: list[str] = []
-        beam = int(getattr(settings, "whisper_beam_size", 5) or 5)
-        for a, b in chunks:
-            clip = samples[a:b]
-            off_ms = int(round(a * 1000.0 / 16000.0))
-            seg_iter, _info = model.transcribe(
-                clip,
-                language="ar",
-                beam_size=beam,
-                word_timestamps=True,
-                vad_filter=False,
-                condition_on_previous_text=False,
-            )
-            for seg in seg_iter:
-                text = str(getattr(seg, "text", "") or "").strip()
-                if not text:
-                    continue
-                st = off_ms + max(0, int(round(float(getattr(seg, "start", 0.0)) * 1000.0)))
-                en = off_ms + max(0, int(round(float(getattr(seg, "end", 0.0)) * 1000.0)))
-                if en <= st:
-                    en = st + 200
-                try:
-                    logprob = float(getattr(seg, "avg_logprob", -1.0))
-                except (TypeError, ValueError):
-                    logprob = -1.0
-                try:
-                    nsp = float(getattr(seg, "no_speech_prob", 0.0))
-                except (TypeError, ValueError):
-                    nsp = 0.0
-                if logprob < -1.6 and nsp > 0.8:
-                    continue
-                seg_words: list[dict] = []
-                for w in getattr(seg, "words", None) or []:
-                    wt = str(getattr(w, "word", "") or "").strip()
-                    if not wt:
+        beam = int(getattr(settings, "whisper_beam_size", 3) or 3)
+        with whisper_slot():
+            for a, b in chunks:
+                clip = samples[a:b]
+                off_ms = int(round(a * 1000.0 / 16000.0))
+                seg_iter, _info = model.transcribe(
+                    clip,
+                    language="ar",
+                    beam_size=beam,
+                    word_timestamps=word_timestamps,
+                    vad_filter=False,
+                    condition_on_previous_text=False,
+                )
+                for seg in seg_iter:
+                    text = str(getattr(seg, "text", "") or "").strip()
+                    if not text:
                         continue
-                    ws = off_ms + max(0, int(round(float(getattr(w, "start", 0.0)) * 1000.0)))
-                    we = off_ms + max(0, int(round(float(getattr(w, "end", 0.0)) * 1000.0)))
-                    if we <= ws:
-                        we = ws + 120
+                    st = off_ms + max(0, int(round(float(getattr(seg, "start", 0.0)) * 1000.0)))
+                    en = off_ms + max(0, int(round(float(getattr(seg, "end", 0.0)) * 1000.0)))
+                    if en <= st:
+                        en = st + 200
                     try:
-                        prob = float(getattr(w, "probability", 0.0) or 0.0)
+                        logprob = float(getattr(seg, "avg_logprob", -1.0))
                     except (TypeError, ValueError):
-                        prob = 0.0
-                    if we - ws < 35 and prob < 0.45:
+                        logprob = -1.0
+                    try:
+                        nsp = float(getattr(seg, "no_speech_prob", 0.0))
+                    except (TypeError, ValueError):
+                        nsp = 0.0
+                    if logprob < -1.6 and nsp > 0.8:
                         continue
-                    item = {"word": wt, "start_ms": int(ws), "end_ms": int(we), "conf": round(max(0.0, min(1.0, prob)), 3)}
-                    seg_words.append(item)
-                    words.append(item)
-                if not seg_words:
-                    continue
-                conf = round(max(0.05, min(0.99, math.exp(max(-3.0, logprob)))), 3)
-                segments.append({"start_ms": int(st), "end_ms": int(en), "text": text, "confidence": conf, "words": seg_words})
-                text_parts.append(text)
+                    seg_words: list[dict] = []
+                    if word_timestamps:
+                        for w in getattr(seg, "words", None) or []:
+                            wt = str(getattr(w, "word", "") or "").strip()
+                            if not wt:
+                                continue
+                            ws = off_ms + max(0, int(round(float(getattr(w, "start", 0.0)) * 1000.0)))
+                            we = off_ms + max(0, int(round(float(getattr(w, "end", 0.0)) * 1000.0)))
+                            if we <= ws:
+                                we = ws + 120
+                            try:
+                                prob = float(getattr(w, "probability", 0.0) or 0.0)
+                            except (TypeError, ValueError):
+                                prob = 0.0
+                            if we - ws < 35 and prob < 0.45:
+                                continue
+                            item = {"word": wt, "start_ms": int(ws), "end_ms": int(we), "conf": round(max(0.0, min(1.0, prob)), 3)}
+                            seg_words.append(item)
+                            words.append(item)
+                        if not seg_words:
+                            continue
+                    conf = round(max(0.05, min(0.99, math.exp(max(-3.0, logprob)))), 3)
+                    segments.append({"start_ms": int(st), "end_ms": int(en), "text": text, "confidence": conf, "words": seg_words})
+                    text_parts.append(text)
         words.sort(key=lambda w: w["start_ms"])
         return {
             "available": True,
@@ -894,13 +916,13 @@ def _transcribe_vosk(path: str | Path, timeout: int = 300) -> dict:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-def transcribe_audio(path: str | Path, timeout: int = 300, mode: str = "general") -> dict:
-    """Offline Arabic transcription with word timings.
+def transcribe_audio(path: str | Path, timeout: int = 300, mode: str = "general", *, word_timestamps: bool = True) -> dict:
+    """Offline Arabic transcription with optional word timings.
 
     Uses faster-whisper (Tarteel Quran fine-tuned model for Quran recitations,
     multilingual base model for other content) and falls back to Vosk only if
     configured. Returns empty lists with available=False when no model works."""
-    res = _transcribe_whisper(path, timeout, mode)
+    res = _transcribe_whisper(path, timeout, mode, word_timestamps=word_timestamps)
     if res is not None:
         return res
     return _transcribe_vosk(path, timeout)

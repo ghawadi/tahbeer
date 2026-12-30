@@ -1,9 +1,9 @@
-"""Durable SQLite job queue and in-process background worker.
+"""Durable SQLite job queue and in-process background worker pool.
 
 Jobs survive restarts (RUNNING jobs are returned to QUEUED on startup), heavy
-work runs sequentially off the request path, shutdown is graceful, and
-scheduled maintenance covers trending, recommendations, retention and media
-reconciliation."""
+work runs off the request path across a configurable pool of worker threads,
+shutdown waits for active jobs, and scheduled maintenance covers trending,
+recommendations, retention and media reconciliation."""
 from __future__ import annotations
 
 import json
@@ -91,12 +91,14 @@ HANDLERS = {
 class Worker:
     def __init__(self) -> None:
         self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-        self._current: int | None = None
+        self._threads: list[threading.Thread] = []
+        self._active: dict[int, str] = {}
+        self._state_lock = threading.Lock()
+        self._sched_lock = threading.Lock()
         self._last_sched: dict[str, float] = {}
 
     def start(self) -> None:
-        if self._thread and self._thread.is_alive():
+        if self.is_alive():
             return
         self._stop.clear()
         try:
@@ -105,28 +107,54 @@ class Worker:
                 conn.execute("UPDATE jobs SET status = 'QUEUED', locked_at = NULL, updated_at = ? WHERE status = 'RUNNING'", (now_iso(),))
         except Exception as exc:
             log.warning("worker recovery failed: %s", exc)
-        self._thread = threading.Thread(target=self._run, name="tahbeer-worker", daemon=True)
-        self._thread.start()
-        log.info("background worker started")
+        concurrency = max(1, int(getattr(settings, "worker_concurrency", 1) or 1))
+        self._threads = []
+        for index in range(concurrency):
+            thread = threading.Thread(
+                target=self._run,
+                args=(index,),
+                name=f"tahbeer-worker-{index + 1}",
+                daemon=True,
+            )
+            self._threads.append(thread)
+            thread.start()
+        log.info("background worker pool started (%d workers)", concurrency)
 
     def stop(self, timeout: float = 20.0) -> None:
         self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=timeout)
-            if self._thread.is_alive():
-                log.warning("worker did not stop within %.0fs; active job will be recovered on next start", timeout)
-        log.info("background worker stopped")
+        deadline = time.monotonic() + max(0.0, timeout)
+        for thread in self._threads:
+            remaining = max(0.0, deadline - time.monotonic())
+            thread.join(timeout=remaining)
+        if any(thread.is_alive() for thread in self._threads):
+            log.warning("worker did not stop within %.0fs; active jobs will be recovered on next start", timeout)
+        self._threads = []
+        self.heartbeat("stopped")
+        log.info("background worker pool stopped")
 
     def is_alive(self) -> bool:
-        return bool(self._thread and self._thread.is_alive())
+        return any(thread.is_alive() for thread in self._threads)
 
-    def heartbeat(self, detail: str = "") -> None:
+    def _set_active(self, worker_id: int, detail: str | None) -> None:
+        with self._state_lock:
+            if detail is None:
+                self._active.pop(worker_id, None)
+            else:
+                self._active[worker_id] = detail
+
+    def _active_detail(self) -> str:
+        with self._state_lock:
+            active = sorted(self._active.values())
+        return "; ".join(active) if active else "idle"
+
+    def heartbeat(self, detail: str | None = None) -> None:
+        text = detail if detail is not None else self._active_detail()
         try:
             with db(write=True) as conn:
                 conn.execute(
                     "INSERT INTO worker_heartbeat(name, last_seen, detail) VALUES ('worker', ?, ?) "
                     "ON CONFLICT(name) DO UPDATE SET last_seen = excluded.last_seen, detail = excluded.detail",
-                    (now_iso(), detail[:200]),
+                    (now_iso(), text[:200]),
                 )
         except Exception:
             pass
@@ -134,14 +162,18 @@ class Worker:
     def _claim(self) -> dict | None:
         try:
             with db(write=True) as conn:
+                # BEGIN IMMEDIATE serialises claims across worker threads so a
+                # job is only ever handed to one thread.
                 now = now_iso()
                 row = one(conn, "SELECT * FROM jobs WHERE status = 'QUEUED' AND run_at <= ? ORDER BY id LIMIT 1", (now,))
                 if not row:
                     return None
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE jobs SET status = 'RUNNING', attempts = attempts + 1, locked_at = ?, updated_at = ? WHERE id = ? AND status = 'QUEUED'",
                     (now, now, row["id"]),
                 )
+                if cur.rowcount != 1:
+                    return None
                 row["attempts"] = int(row["attempts"]) + 1
                 return row
         except Exception as exc:
@@ -152,15 +184,15 @@ class Worker:
         with db(write=True) as conn:
             conn.execute("UPDATE jobs SET status = ?, error = ?, locked_at = NULL, updated_at = ? WHERE id = ?", (status, error, now_iso(), job["id"]))
 
-    def _run_job(self, job: dict) -> None:
+    def _run_job(self, job: dict, worker_id: int) -> None:
         jtype = job["type"]
         handler = HANDLERS.get(jtype)
         payload = pj(job.get("payload_json"), {}) or {}
         if not handler:
             self._finish(job, "FAILED", f"unknown job type: {jtype}")
             return
-        self._current = job["id"]
-        self.heartbeat(f"{jtype} #{job['id']}")
+        self._set_active(worker_id, f"{jtype} #{job['id']}")
+        self.heartbeat()
         try:
             result = handler(payload)
             if isinstance(result, dict) and result.get("ok") is False:
@@ -180,7 +212,8 @@ class Worker:
             else:
                 self._finish(job, "FAILED", err)
         finally:
-            self._current = None
+            self._set_active(worker_id, None)
+            self.heartbeat()
 
     def _schedule_due(self) -> None:
         schedule = [
@@ -200,22 +233,25 @@ class Worker:
             if enqueue_job_best_effort(jtype, payload, max_attempts=max_attempts, dedupe=True) is not None:
                 self._last_sched[jtype] = now
 
-    def _run(self) -> None:
+    def _run(self, worker_id: int) -> None:
         self.heartbeat("starting")
         while not self._stop.is_set():
             try:
-                self._schedule_due()
+                if self._sched_lock.acquire(blocking=False):
+                    try:
+                        self._schedule_due()
+                    finally:
+                        self._sched_lock.release()
                 job = self._claim()
                 if job:
-                    self._run_job(job)
-                    self.heartbeat("idle")
+                    self._run_job(job, worker_id)
                 else:
-                    self.heartbeat("idle")
+                    if worker_id == 0:
+                        self.heartbeat()
                     self._stop.wait(0.8)
             except Exception as exc:  # pragma: no cover - keep worker alive
                 log.exception("worker loop error: %s", exc)
                 self._stop.wait(2.0)
-        self.heartbeat("stopped")
 
 
 _worker: Worker | None = None
