@@ -1418,7 +1418,9 @@ def admin_audit(request: Request, response: Response, admin: dict = Depends(requ
             it["before"] = pj(it.pop("before_json", None), None)
             it["after"] = pj(it.pop("after_json", None), None)
         action_prefixes = [r["prefix"] for r in rows(conn, "SELECT DISTINCT substr(action, 1, instr(action || '.', '.') - 1) AS prefix FROM audit_log ORDER BY prefix")]
-        data = {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "action_prefixes": action_prefixes, "sort": sort, "order": order}
+        actions = [r["action"] for r in rows(conn, "SELECT DISTINCT action FROM audit_log ORDER BY action LIMIT 500")]
+        actors = [r["actor_label"] for r in rows(conn, "SELECT DISTINCT actor_label FROM audit_log WHERE actor_label != '' ORDER BY actor_label LIMIT 300")]
+        data = {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "action_prefixes": action_prefixes, "actions": actions, "actors": actors, "sort": sort, "order": order}
         if fetch_all:
             data["page"] = 1
             data["pages"] = 1

@@ -429,6 +429,10 @@ def staff_list_uploads(request: Request, response: Response, staff: dict = Depen
         if pred:
             where += f" AND {pred}"
             params += extra
+        format_filter = (qp.get("format") or "").strip().lower()[:16]
+        if format_filter:
+            where += " AND lower(COALESCE(u.real_format, '')) = ?"
+            params.append(format_filter)
         sql, extra = number_sql("u.file_size", qp.get("file_size"))
         where += sql
         params += extra
@@ -447,6 +451,15 @@ def staff_list_uploads(request: Request, response: Response, staff: dict = Depen
         counts = {r["status"]: int(r["c"]) for r in rows(conn, "SELECT status, COUNT(*) AS c FROM upload_requests GROUP BY status")}
         items = [_upload_detail(conn, u, include_analysis=False) for u in ups]
         data = {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "counts": counts, "status": status_filter, "sort": sort, "order": order}
+        data["uploaders"] = [
+            r["v"]
+            for r in rows(
+                conn,
+                "SELECT DISTINCT COALESCE(us.email, u.contact_email, '') AS v "
+                "FROM upload_requests u LEFT JOIN users us ON us.id = u.user_id "
+                "WHERE COALESCE(us.email, u.contact_email, '') != '' ORDER BY v LIMIT 300",
+            )
+        ]
         if wants_ids(qp):
             data["ids"] = [r["id"] for r in rows(conn, f"SELECT u.id {base} WHERE {where} ORDER BY {order_by}", params)]
         return data
@@ -780,10 +793,18 @@ def staff_list_tracks(request: Request, response: Response, staff: dict = Depend
         if genre_pred:
             where += f" AND {genre_pred}"
             params += extra
+        genre_id_filter = (qp.get("genre_id") or "").strip()[:80]
+        if genre_id_filter:
+            where += " AND t.genre_id = ?"
+            params.append(genre_id_filter)
         performer_pred, extra = text_match_sql(["p.name_ar", "p.name_en"], qp.get("performer"))
         if performer_pred:
             where += f" AND EXISTS (SELECT 1 FROM track_performers tp JOIN performers p ON p.id = tp.performer_id WHERE tp.track_id = t.id AND {performer_pred})"
             params += extra
+        performer_id_filter = (qp.get("performer_id") or "").strip()[:80]
+        if performer_id_filter:
+            where += " AND EXISTS (SELECT 1 FROM track_performers tp WHERE tp.track_id = t.id AND tp.performer_id = ?)"
+            params.append(performer_id_filter)
         for column_sql, key in (("t.version", "version"), ("t.duration_sec", "duration"), ("t.play_count", "plays")):
             sql, extra = number_sql(column_sql, qp.get(key))
             where += sql

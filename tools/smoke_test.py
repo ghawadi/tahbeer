@@ -532,6 +532,12 @@ def main():
     rr = a.get(BASE + "/api/staff/uploads", params={"status": "ALL", "uploader": "guest.uploader", "include_ids": 1})
     j = rr.json() if rr.status_code == 200 else {}
     check("column filter: uploads uploader + ids", rr.status_code == 200 and (not guest_up_id or guest_up_id in (j.get("ids") or [])) and len(j.get("ids") or []) == j.get("total", -1), rr.text[:300])
+    rr = a.get(BASE + "/api/staff/uploads", params={"status": "ALL", "format": "mp3", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: uploads format select + uploader options", rr.status_code == 200 and j.get("total", 0) >= 1 and isinstance(j.get("uploaders"), list) and len(j.get("uploaders") or []) >= 1, rr.text[:300])
+    rr = a.get(BASE + "/api/staff/tracks", params={"genre_id": (fatiha.get("genre") or {}).get("id") or "", "performer_id": ((fatiha.get("performers") or [{}])[0]).get("id") or "", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: tracks genre_id + performer_id selects", rr.status_code == 200 and fatiha["id"] in (j.get("ids") or []), rr.text[:300])
     rr = a.get(BASE + "/api/staff/users", params={"role": "ADMIN", "include_ids": 1})
     j = rr.json() if rr.status_code == 200 else {}
     check("column filter: users role + ids", rr.status_code == 200 and me["id"] in (j.get("ids") or []) and len(j.get("ids") or []) == j.get("total", -1), rr.text[:300])
@@ -539,7 +545,7 @@ def main():
     check("column filter: users name (deleted user absent)", rr.status_code == 200 and rr.json().get("total") == 0, rr.text[:200])
     rr = a.get(BASE + "/api/staff/audit", params={"created_from": "2000-01-01", "entity_type": "track", "include_ids": 1})
     j = rr.json() if rr.status_code == 200 else {}
-    check("column filter: audit date + entity type + ids", rr.status_code == 200 and j.get("total", 0) >= 1 and len(j.get("ids") or []) == j["total"], rr.text[:300])
+    check("column filter: audit date + entity type + ids", rr.status_code == 200 and j.get("total", 0) >= 1 and len(j.get("ids") or []) == j["total"] and len(j.get("actions") or []) >= 1 and len(j.get("actors") or []) >= 1, rr.text[:300])
     rr = a.get(BASE + "/api/staff/audit", params={"action": "track.", "all": 1})
     j = rr.json() if rr.status_code == 200 else {}
     check("column filter: audit all=1 (copy across pages)", rr.status_code == 200 and j.get("total", 0) >= 1 and len(j.get("items") or []) == j.get("total") and all("track." in x["action"] for x in j.get("items") or []), rr.text[:300])

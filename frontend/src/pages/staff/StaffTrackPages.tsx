@@ -42,6 +42,7 @@ import {
   ColumnFilterRow,
   SelectAllCheckbox,
   SortableTh,
+  TableFilterToggle,
   filterActive,
   parseDateFilter,
   useDebouncedValue,
@@ -525,6 +526,8 @@ export function StaffTracksPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [showFilters, setShowFilters] = useState(false);
+  const [options, setOptions] = useState<any | null>(null);
   const [selectingAll, setSelectingAll] = useState(false);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
@@ -538,6 +541,9 @@ export function StaffTracksPage() {
     qTimer.current = window.setTimeout(() => { setQ(qInput.trim()); setPage(1); }, 350);
     return () => { if (qTimer.current) window.clearTimeout(qTimer.current); };
   }, [qInput]);
+  useEffect(() => {
+    get("/api/options").then(setOptions).catch(() => undefined);
+  }, []);
 
   // Filter criteria (status tab, global search, column filters) — changing any of them clears the selection.
   const filterParams = useMemo(() => {
@@ -547,8 +553,8 @@ export function StaffTracksPage() {
       q,
       title: (f.title || "").trim(),
       version: (f.version || "").trim(),
-      genre: (f.genre || "").trim(),
-      performer: (f.performer || "").trim(),
+      genre_id: f.genre || "",
+      performer_id: f.performer || "",
       duration: (f.duration || "").trim(),
       plays: (f.plays || "").trim(),
     };
@@ -715,8 +721,26 @@ export function StaffTracksPage() {
       values: (tr) => tr.status,
     },
     version: { key: "version", type: "number", label: l("تصفية بالإصدار", "Filter by version"), placeholder: "≥ 2", title: numberHint, values: (tr) => tr.version },
-    genre: { key: "genre", type: "text", label: l("تصفية بالتصنيف", "Filter by genre"), placeholder: l("التصنيف", "Genre"), values: (tr) => [tr.genre?.name_ar, tr.genre?.name_en] },
-    performer: { key: "performer", type: "text", label: l("تصفية بالمؤدي", "Filter by performer"), placeholder: l("المؤدي", "Performer"), values: (tr) => (tr.performers || []).flatMap((p) => [p.name_ar, p.name_en]) },
+    genre: {
+      key: "genre",
+      type: "select",
+      label: l("تصفية بالتصنيف", "Filter by genre"),
+      options: [
+        { value: "", label: l("كل التصنيفات", "All genres") },
+        ...(options?.genres || []).map((g: any) => ({ value: String(g.id), label: locale === "ar" ? g.name_ar : g.name_en || g.name_ar })),
+      ],
+      values: (tr) => tr.genre?.id,
+    },
+    performer: {
+      key: "performer",
+      type: "select",
+      label: l("تصفية بالمؤدي", "Filter by performer"),
+      options: [
+        { value: "", label: l("كل المؤدين", "All performers") },
+        ...(options?.performers || []).map((p: any) => ({ value: String(p.id), label: p.name_ar })),
+      ],
+      values: (tr) => (tr.performers || []).map((p) => p.id),
+    },
     duration: { key: "duration", type: "number", label: l("تصفية بالمدة (ثوانٍ أو د:ث)", "Filter by duration (seconds or m:ss)"), placeholder: l("ث أو 5:30", "sec or 5:30"), title: numberHint, values: (tr) => tr.duration_sec },
     plays: { key: "plays", type: "number", label: l("تصفية بعدد التشغيل", "Filter by plays"), placeholder: "≥ 100", title: numberHint, values: (tr) => tr.play_count },
     updated: { key: "updated", type: "date", label: l("تصفية بتاريخ التحديث", "Filter by updated date"), placeholder: "YYYY-MM-DD", title: dateHint, values: (tr) => tr.updated_at },
@@ -774,16 +798,19 @@ export function StaffTracksPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs tabs={tabs} value={status} onChange={changeStatus} />
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px]">
-            <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input value={qInput} onChange={(e) => setQInput(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالعنوان أو المؤدي أو المعرّف…", "Search title, performer or ID…")} />
-          </div>
+          {showFilters && (
+            <div className="relative min-w-[200px]">
+              <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input value={qInput} onChange={(e) => setQInput(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالعنوان أو المؤدي أو المعرّف…", "Search title, performer or ID…")} />
+            </div>
+          )}
           <select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }} aria-label={t("sort_by")}>
             {TRACK_SORTS.map((s) => <option key={s.value} value={s.value}>{l(s.ar, s.en)}</option>)}
           </select>
           <button type="button" className="btn-icon h-10 w-10" onClick={() => setOrder((o) => (o === "asc" ? "desc" : "asc"))} title={effectiveOrder === "asc" ? l("تصاعدي", "Ascending") : l("تنازلي", "Descending")} aria-label={l("عكس الترتيب", "Reverse order")}>
             {effectiveOrder === "asc" ? <ArrowUpAZ size={16} /> : <ArrowDownAZ size={16} />}
           </button>
+          <TableFilterToggle open={showFilters} onToggle={() => setShowFilters((v) => !v)} activeCount={activeFilterCount} onClear={clearFilters} />
         </div>
       </div>
 
@@ -832,7 +859,7 @@ export function StaffTracksPage() {
                 <SortableTh label={l("آخر تحديث", "Updated")} sortKey="updated_at" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <th className="text-end">{l("إجراءات", "Actions")}</th>
               </tr>
-              <ColumnFilterRow cells={trackFilterCells} values={trackFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} />
+              <ColumnFilterRow cells={trackFilterCells} values={trackFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} visible={showFilters} />
             </thead>
             <tbody>
               {!items.length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا توجد تسجيلات مطابقة لعوامل التصفية.", "No tracks match the column filters.")}</td></tr>}

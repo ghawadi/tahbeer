@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, FilterX, Loader2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, FilterX, Loader2, SlidersHorizontal, X } from "lucide-react";
 import { useI18n } from "../../lib/i18n";
 import { num, toWesternDigits } from "../../lib/format";
 import { cn } from "../../components/ui";
@@ -463,20 +463,58 @@ export type FilterCellDef = ColumnFilterDef<any> | ColumnFilterDef<any>[] | null
  * A second header row holding one filter control per column. The leading
  * checkbox cell doubles as the "clear all column filters" button when active.
  */
+export function TableFilterToggle({
+  open,
+  onToggle,
+  activeCount = 0,
+  onClear,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  activeCount?: number;
+  onClear?: () => void;
+}) {
+  const { l, locale } = useI18n();
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="btn-secondary btn-sm"
+      >
+        <SlidersHorizontal size={14} />
+        {open ? l("إخفاء عوامل التصفية", "Hide filters") : l("إظهار عوامل التصفية", "Show filters")}
+        {activeCount > 0 && (
+          <span className="rounded-full bg-gold/20 px-1.5 py-0.5 text-[10px] font-bold text-gold">{num(activeCount, locale)}</span>
+        )}
+      </button>
+      {activeCount > 0 && onClear && (
+        <button type="button" onClick={onClear} className="btn-ghost btn-sm text-danger">
+          <FilterX size={14} /> {l("مسح عوامل التصفية", "Clear filters")}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function ColumnFilterRow({
   cells,
   values,
   onChange,
   onClear,
   activeCount = 0,
+  visible = true,
 }: {
   cells: FilterCellDef[];
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
   onClear?: () => void;
   activeCount?: number;
+  visible?: boolean;
 }) {
   const { l } = useI18n();
+  if (!visible) return null;
   return (
     <tr className="bg-surface2/30 align-top">
       <th className="w-8 !px-2 !py-1.5 align-middle">

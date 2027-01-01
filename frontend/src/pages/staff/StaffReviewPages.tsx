@@ -51,6 +51,7 @@ import {
   ColumnFilterRow,
   SelectAllCheckbox,
   SortableTh,
+  TableFilterToggle,
   filterActive,
   parseDateFilter,
   useDebouncedValue,
@@ -246,6 +247,7 @@ export function StaffUploadsQueue() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [showFilters, setShowFilters] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
   const debouncedFilters = useDebouncedValue(filters, 300);
   const debouncedQ = useDebouncedValue(q, 300);
@@ -259,6 +261,7 @@ export function StaffUploadsQueue() {
       title: (f.title || "").trim(),
       uploader: (f.uploader || "").trim(),
       file: (f.file || "").trim(),
+      format: f.format || "",
       file_size: (f.file_size || "").trim(),
       analysis: f.analysis || "",
     };
@@ -337,11 +340,28 @@ export function StaffUploadsQueue() {
 
   const numberHint = l("أمثلة: 3 أو >3 أو >=3 أو <3 أو 1-5", "Examples: 3, >3, >=3, <3, 1-5");
   const dateHint = l("YYYY-MM-DD أو >=YYYY-MM-DD أو <=YYYY-MM-DD أو A..B", "YYYY-MM-DD, >=YYYY-MM-DD, <=YYYY-MM-DD or A..B");
+  const uploaderOptions = (data?.uploaders || []) as string[];
   const uploadFilterDefs: Record<string, ColumnFilterDef<any>> = {
     title: { key: "title", type: "text", label: l("تصفية بالعنوان أو المعرّف", "Filter by title or ID"), placeholder: l("العنوان/المعرّف", "Title / ID"), values: (u) => [u.title, u.id] },
-    uploader: { key: "uploader", type: "text", label: l("تصفية بمقدّم الطلب", "Filter by uploader"), placeholder: l("الاسم/البريد", "Name / email"), values: (u) => [u.uploader?.name, u.uploader?.email, u.contact_email] },
+    uploader: {
+      key: "uploader",
+      type: "select",
+      label: l("تصفية بمقدّم الطلب", "Filter by uploader"),
+      options: [{ value: "", label: l("كل مقدّمي الطلبات", "All uploaders") }, ...uploaderOptions.map((x) => ({ value: x, label: x }))],
+      values: (u) => [u.uploader?.name, u.uploader?.email, u.contact_email],
+    },
     submitted: { key: "submitted", type: "date", label: l("تصفية بتاريخ الإرسال", "Filter by submitted date"), placeholder: "YYYY-MM-DD", title: dateHint, values: (u) => u.created_at },
-    file: { key: "file", type: "text", label: l("تصفية باسم الملف أو الصيغة", "Filter by filename or format"), placeholder: l("اسم الملف/الصيغة", "Filename / format"), values: (u) => [u.original_filename, u.real_format] },
+    file: { key: "file", type: "text", label: l("تصفية باسم الملف", "Filter by filename"), placeholder: l("اسم الملف", "Filename"), values: (u) => u.original_filename },
+    format: {
+      key: "format",
+      type: "select",
+      label: l("تصفية بالصيغة", "Filter by format"),
+      options: [
+        { value: "", label: l("كل الصيغ", "All formats") },
+        ...["mp3", "m4a", "mp4", "flac", "wav", "ogg", "aac"].map((x) => ({ value: x, label: x.toUpperCase() })),
+      ],
+      values: (u) => (u.real_format || "").toLowerCase(),
+    },
     file_size: { key: "file_size", type: "number", label: l("تصفية بحجم الملف بالبايت", "Filter by file size in bytes"), placeholder: l("الحجم ≥ بايت", "Size ≥ bytes"), title: numberHint, values: (u) => u.file_size },
     analysis: {
       key: "analysis",
@@ -374,7 +394,7 @@ export function StaffUploadsQueue() {
     uploadFilterDefs.title,
     uploadFilterDefs.uploader,
     uploadFilterDefs.submitted,
-    [uploadFilterDefs.file, uploadFilterDefs.file_size],
+    [uploadFilterDefs.file, uploadFilterDefs.format, uploadFilterDefs.file_size],
     uploadFilterDefs.analysis,
     uploadFilterDefs.status,
     null,
@@ -414,18 +434,23 @@ export function StaffUploadsQueue() {
           <h1 className="font-display text-2xl font-bold">{l("مراجعة طلبات الرفع", "Upload review queue")}</h1>
           <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("تصل الملفات إلى حجر خاص، ويحللها النظام تلقائياً (فحص، موجة، نسخ أولي، اقتراحات سور ومقامات). راجع بيانات التسجيل ثم اعتمد النسخة الأولى أو ارفض مع سبب إلزامي.", "Files arrive in private quarantine and are analysed automatically (probe, waveform, draft transcription, surah/maqam suggestions). Review the recording metadata, then approve version 1 or reject with a required reason.")}</p>
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); setPage(1); }} className="relative min-w-[220px]">
-          <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالعنوان أو مقدّم الطلب…", "Search title or uploader…")} />
-        </form>
+        {showFilters && (
+          <form onSubmit={(e) => { e.preventDefault(); setPage(1); }} className="relative min-w-[220px]">
+            <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالعنوان أو مقدّم الطلب…", "Search title or uploader…")} />
+          </form>
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs tabs={tabs} value={status} onChange={(v) => { setStatus(v); setPage(1); setSelected(new Set()); }} />
-        {items.length > 0 && (
-          <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-muted">
-            <SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(checked) => setSelected(checked ? new Set(items.map((i: any) => i.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} /> {l("تحديد الكل في الصفحة", "Select all on page")}
-          </label>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <TableFilterToggle open={showFilters} onToggle={() => setShowFilters((v) => !v)} activeCount={activeFilterCount} onClear={clearFilters} />
+          {items.length > 0 && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-muted">
+              <SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(checked) => setSelected(checked ? new Set(items.map((i: any) => i.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} /> {l("تحديد الكل في الصفحة", "Select all on page")}
+            </label>
+          )}
+        </div>
       </div>
 
       <BulkActionBar
@@ -462,7 +487,7 @@ export function StaffUploadsQueue() {
                 <SortableTh label={l("الحالة", "Status")} sortKey="status" sort={sort} order={order} onSort={sortByHeader} />
                 <th className="text-end">{l("إجراء", "Action")}</th>
               </tr>
-              <ColumnFilterRow cells={uploadFilterCells} values={uploadFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} />
+              <ColumnFilterRow cells={uploadFilterCells} values={uploadFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} visible={showFilters} />
             </thead>
             <tbody>
               {!items.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا توجد طلبات مطابقة لعوامل التصفية.", "No upload requests match the column filters.")}</td></tr>}

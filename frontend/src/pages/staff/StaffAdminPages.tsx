@@ -50,6 +50,7 @@ import {
   ColumnFilterRow,
   SelectAllCheckbox,
   SortableTh,
+  TableFilterToggle,
   applyColumnFilters,
   filterActive,
   parseDateFilter,
@@ -549,6 +550,7 @@ export function StaffPerformersAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [showFilters, setShowFilters] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkForm, setBulkForm] = useState({ role_label_ar: "", role_label_en: "", name_en: "" });
   const photoRef = useRef<HTMLInputElement | null>(null);
@@ -603,10 +605,20 @@ export function StaffPerformersAdminPage() {
     () => Array.from(new Set(items.map((p: any) => p.search_letter).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), "ar")) as string[],
     [items],
   );
+  const roleOptions = useMemo(
+    () => Array.from(new Set(items.map((p: any) => p.role_label_ar).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), "ar")) as string[],
+    [items],
+  );
   const numberHint = l("أمثلة: 3 أو >3 أو >=3 أو <3 أو 1-5", "Examples: 3, >3, >=3, <3, 1-5");
   const performerFilterDefs: ColumnFilterDef<any>[] = [
     { key: "name", type: "text", label: l("تصفية بالمؤدي", "Filter by performer"), placeholder: l("الاسم", "Name"), values: (p) => [p.name_ar, p.name_en] },
-    { key: "role", type: "text", label: l("تصفية بالدور", "Filter by role"), placeholder: l("الدور", "Role"), values: (p) => [p.role_label_ar, p.role_label_en] },
+    {
+      key: "role",
+      type: "select",
+      label: l("تصفية بالدور", "Filter by role"),
+      options: [{ value: "", label: l("كل الأدوار", "All roles") }, ...roleOptions.map((x) => ({ value: String(x), label: String(x) }))],
+      values: (p) => [p.role_label_ar, p.role_label_en],
+    },
     {
       key: "letter",
       type: "select",
@@ -648,7 +660,7 @@ export function StaffPerformersAdminPage() {
   };
   return (
     <div className="space-y-5">
-      <AdminHeader title={l("إدارة المؤدين", "Performers")} desc={l("أدر الأسماء المعتمدة بالعربية والإنجليزية والأدوار والنبذ والصور. تغيير الاسم العربي حقل موقّع في الملفات الرئيسية، لذا يعيد النظام وسم جميع تسجيلات المؤدي وتوقيعها ويرفع إصداراتها بمقدار 1.", "Manage Arabic/English names, roles, bios and photos. The Arabic name is signed in masters, so renaming re-tags/re-signs every recording by this performer and increments versions by 1.")} actions={<><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث عن مؤدٍ…", "Search performers…")} /></div><Button onClick={() => open("new")} icon={<UserPlus size={16} />}>{l("مؤدٍ جديد", "New performer")}</Button></>} />
+      <AdminHeader title={l("إدارة المؤدين", "Performers")} desc={l("أدر الأسماء المعتمدة بالعربية والإنجليزية والأدوار والنبذ والصور. تغيير الاسم العربي حقل موقّع في الملفات الرئيسية، لذا يعيد النظام وسم جميع تسجيلات المؤدي وتوقيعها ويرفع إصداراتها بمقدار 1.", "Manage Arabic/English names, roles, bios and photos. The Arabic name is signed in masters, so renaming re-tags/re-signs every recording by this performer and increments versions by 1.")} actions={<>{showFilters && <div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث عن مؤدٍ…", "Search performers…")} /></div>}<TableFilterToggle open={showFilters} onToggle={() => setShowFilters((v) => !v)} activeCount={activeCount} onClear={clearFilters} /><Button onClick={() => open("new")} icon={<UserPlus size={16} />}>{l("مؤدٍ جديد", "New performer")}</Button></>} />
       <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
         <Button size="sm" variant="secondary" onClick={() => setBulkOpen(true)} icon={<Edit3 size={14} />}>{l("تعديل الأدوار/الأسماء", "Edit roles/names")}</Button>
         <Button size="sm" variant="danger" onClick={() => bulkPerformers("delete")} loading={bulkBusy === "bulk-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد", "Delete selected")}</Button>
@@ -670,6 +682,7 @@ export function StaffPerformersAdminPage() {
               onChange={setFilter}
               onClear={clearFilters}
               activeCount={activeCount}
+              visible={showFilters}
             />
             </thead>
             <tbody>
@@ -748,6 +761,7 @@ export function StaffPlacesAdminPage() {
   const [catEdit, setCatEdit] = useState<any | null>(null);
   const [q, setQ] = useState("");
   const [catFilter, setCatFilter] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkForm, setBulkForm] = useState({ category_id: "", precision: "" });
@@ -798,10 +812,25 @@ export function StaffPlacesAdminPage() {
   const allPlaces = data?.items || [];
   const cats = data?.categories || [];
   const precLabel: Record<string, [string, string]> = { exact: ["دقيق", "Exact"], approximate: ["تقريبي", "Approximate"], city: ["على مستوى المدينة", "City-level"], region: ["على مستوى المنطقة", "Region-level"] };
+  const cityOptions = Array.from(new Set(allPlaces.map((p: any) => p.city_ar).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), "ar")) as string[];
+  const countryOptions = Array.from(new Set(allPlaces.map((p: any) => p.country_ar).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), "ar")) as string[];
   const numberHint = l("أمثلة: 3 أو >3 أو >=3 أو <3 أو 1-5", "Examples: 3, >3, >=3, <3, 1-5");
   const placeFilterDefs: ColumnFilterDef<any>[] = [
     { key: "place", type: "text", label: l("تصفية بالمكان", "Filter by place"), placeholder: l("المكان", "Place"), values: (p) => [p.name_ar, p.display_ar, p.display_en] },
-    { key: "city", type: "text", label: l("تصفية بالمدينة أو الدولة", "Filter by city or country"), placeholder: l("المدينة/الدولة", "City / country"), values: (p) => [p.city_ar, p.city_en, p.country_ar, p.country_en] },
+    {
+      key: "country",
+      type: "select",
+      label: l("تصفية بالدولة", "Filter by country"),
+      options: [{ value: "", label: l("كل الدول", "All countries") }, ...countryOptions.map((x) => ({ value: String(x), label: String(x) }))],
+      values: (p) => p.country_ar,
+    },
+    {
+      key: "city",
+      type: "select",
+      label: l("تصفية بالمدينة", "Filter by city"),
+      options: [{ value: "", label: l("كل المدن", "All cities") }, ...cityOptions.map((x) => ({ value: String(x), label: String(x) }))],
+      values: (p) => p.city_ar,
+    },
     {
       key: "category",
       type: "select",
@@ -881,18 +910,20 @@ export function StaffPlacesAdminPage() {
   if (loading && !data) return <PageLoader />;
   return (
     <div className="space-y-6">
-      <AdminHeader title={l("أماكن التسجيل وفئات المواقع", "Recording places & location categories")} desc={l("أدر الأماكن بإحداثياتها ودقتها وفئتها، وفئات المواقع. تعديل اسم المكان أو مدينته أو دولته أو إحداثياته أو فئته يعيد توقيع التسجيلات المرتبطة به ويزيد إصداراتها بمقدار 1. حذف مكان يفصل تسجيلاته (مكان غير معروف) ويعيد توقيعها، ويمكن إسناد أماكن جديدة لها لاحقاً.", "Manage places with coordinates, precision and category, plus location categories. Editing a place’s name, city, country, coordinates or category re-signs linked recordings (+1 version). Deleting a place detaches its recordings (unknown place) and re-signs them; new places can be attached later.")} actions={<Button onClick={() => open("new")} icon={<Plus size={16} />}>{l("مكان جديد", "New place")}</Button>} />
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالاسم أو المدينة أو الدولة أو الفئة…", "Search name, city, country or category…")} />
+      <AdminHeader title={l("أماكن التسجيل وفئات المواقع", "Recording places & location categories")} desc={l("أدر الأماكن بإحداثياتها ودقتها وفئتها، وفئات المواقع. تعديل اسم المكان أو مدينته أو دولته أو إحداثياته أو فئته يعيد توقيع التسجيلات المرتبطة به ويزيد إصداراتها بمقدار 1. حذف مكان يفصل تسجيلاته (مكان غير معروف) ويعيد توقيعها، ويمكن إسناد أماكن جديدة لها لاحقاً.", "Manage places with coordinates, precision and category, plus location categories. Editing a place’s name, city, country, coordinates or category re-signs linked recordings (+1 version). Deleting a place detaches its recordings (unknown place) and re-signs them; new places can be attached later.")} actions={<><TableFilterToggle open={showFilters} onToggle={() => setShowFilters((v) => !v)} activeCount={placeActiveCount} onClear={clearPlaceFilters} /><Button onClick={() => open("new")} icon={<Plus size={16} />}>{l("مكان جديد", "New place")}</Button></>} />
+      {showFilters && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1">
+            <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالاسم أو المدينة أو الدولة أو الفئة…", "Search name, city, country or category…")} />
+          </div>
+          <select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
+            <option value="">{l("كل الفئات", "All categories")}</option>
+            <option value="__none__">{l("بدون فئة", "No category")}</option>
+            {cats.map((c: any) => <option key={c.id} value={c.id}>{c.name_ar}</option>)}
+          </select>
         </div>
-        <select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
-          <option value="">{l("كل الفئات", "All categories")}</option>
-          <option value="__none__">{l("بدون فئة", "No category")}</option>
-          {cats.map((c: any) => <option key={c.id} value={c.id}>{c.name_ar}</option>)}
-        </select>
-      </div>
+      )}
       <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
         <Button size="sm" variant="secondary" onClick={() => setBulkOpen(true)} icon={<Edit3 size={14} />}>{l("تعديل الفئة/الدقة", "Edit category/precision")}</Button>
         <Button size="sm" variant="danger" onClick={() => bulkPlaces("delete")} loading={bulkBusy === "bulk-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد وفصل تسجيلاته", "Delete selected & detach tracks")}</Button>
@@ -910,11 +941,12 @@ export function StaffPlacesAdminPage() {
               <th className="text-end">{l("إجراءات", "Actions")}</th>
             </tr>
             <ColumnFilterRow
-              cells={[placeFilterDefs[0], placeFilterDefs[1], placeFilterDefs[2], [placeFilterDefs[3], placeFilterDefs[4]], [placeFilterDefs[5], placeFilterDefs[6]], null]}
+              cells={[placeFilterDefs[0], [placeFilterDefs[1], placeFilterDefs[2]], placeFilterDefs[3], [placeFilterDefs[4], placeFilterDefs[5]], [placeFilterDefs[6], placeFilterDefs[7]], null]}
               values={placeFilterValues}
               onChange={changePlaceFilter}
               onClear={clearPlaceFilters}
               activeCount={placeActiveCount}
+              visible={showFilters}
             />
             </thead>
             <tbody>
@@ -1055,6 +1087,7 @@ export function StaffUsersPage() {
   const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [showFilters, setShowFilters] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkForm, setBulkForm] = useState({ role: "", locale: "" });
@@ -1232,7 +1265,7 @@ export function StaffUsersPage() {
   };
   return (
     <div className="space-y-5">
-      <AdminHeader title={l("المستخدمون والأدوار", "Users, roles & safeguards")} desc={l("أنشئ مستخدمين بأي دور، غيّر الأدوار، أصدر روابط إعادة تعيين كلمات المرور، واحذف المستخدمين مع ضوابط الحماية: لا حذف للذات، لا تغيير لدور الذات، لا حذف أو تخفيض لآخر مدير، ولا حذف لمستخدم يملك طلبات رفع أو تصحيحات.", "Create users with any role, change roles, issue password reset links and delete users under safeguards: no self-deletion, no self-role change, no deleting/demoting the last admin, and no deleting a user who owns upload or correction records.")} actions={<div className="flex flex-wrap gap-2"><select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }}><option value="">{l("كل الأدوار", "All roles")}</option><option value="REGISTERED">{l(...roleLabels.REGISTERED)}</option><option value="REVIEWER">{l(...roleLabels.REVIEWER)}</option><option value="ADMIN">{l(...roleLabels.ADMIN)}</option></select><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالاسم أو البريد…", "Search name or email…")} /></div><Button onClick={() => open({ mode: "create" })} icon={<UserPlus size={16} />}>{l("مستخدم جديد", "New user")}</Button></div>} />
+      <AdminHeader title={l("المستخدمون والأدوار", "Users, roles & safeguards")} desc={l("أنشئ مستخدمين بأي دور، غيّر الأدوار، أصدر روابط إعادة تعيين كلمات المرور، واحذف المستخدمين مع ضوابط الحماية: لا حذف للذات، لا تغيير لدور الذات، لا حذف أو تخفيض لآخر مدير، ولا حذف لمستخدم يملك طلبات رفع أو تصحيحات.", "Create users with any role, change roles, issue password reset links and delete users under safeguards: no self-deletion, no self-role change, no deleting/demoting the last admin, and no deleting a user who owns upload or correction records.")} actions={<div className="flex flex-wrap gap-2">{showFilters && (<><select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }}><option value="">{l("كل الأدوار", "All roles")}</option><option value="REGISTERED">{l(...roleLabels.REGISTERED)}</option><option value="REVIEWER">{l(...roleLabels.REVIEWER)}</option><option value="ADMIN">{l(...roleLabels.ADMIN)}</option></select><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالاسم أو البريد…", "Search name or email…")} /></div></>)}<TableFilterToggle open={showFilters} onToggle={() => setShowFilters((v) => !v)} activeCount={activeFilterCount} onClear={clearFilters} /><Button onClick={() => open({ mode: "create" })} icon={<UserPlus size={16} />}>{l("مستخدم جديد", "New user")}</Button></div>} />
       <DevLinksPanel links={devLinks} onClose={() => setDevLinks(null)} />
       <BulkActionBar
         count={selectedIds.length}
@@ -1258,7 +1291,7 @@ export function StaffUsersPage() {
               <SortableTh label={l("أُنشئ", "Created")} sortKey="created_at" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
               <th className="text-end">{l("إجراءات", "Actions")}</th>
             </tr>
-            <ColumnFilterRow cells={userFilterCells} values={userFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} />
+            <ColumnFilterRow cells={userFilterCells} values={userFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} visible={showFilters} />
             </thead>
             <tbody>
               {!items.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا يوجد مستخدمون مطابقون لعوامل التصفية.", "No users match the column filters.")}</td></tr>}
@@ -1504,6 +1537,7 @@ export function StaffAuditPage() {
   const [entityType, setEntityType] = useState("");
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [showFilters, setShowFilters] = useState(false);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState("created_at");
   const [order, setOrder] = useState<"asc" | "desc">("desc");
@@ -1554,11 +1588,25 @@ export function StaffAuditPage() {
   const someSelected = selected.size > 0 && !allSelected;
   const allMatchingSelected = totalMatching > 0 && selected.size >= totalMatching && allSelected;
   const entityTypes = ["track", "upload", "correction", "user", "performer", "place", "location_category", "genre", "curated_section", "feedback", "settings", "search", "recommendations", "hadith_corpus", "hadith_entry", "lyrics", "catalog"];
+  const actorOptions = (data?.actors || []) as string[];
+  const actionOptions = (data?.actions || []) as string[];
   const dateHint = l("YYYY-MM-DD أو >=YYYY-MM-DD أو <=YYYY-MM-DD أو A..B (الشهر والسنة مسموحان)", "YYYY-MM-DD, >=YYYY-MM-DD, <=YYYY-MM-DD or A..B (month/year allowed)");
   const auditFilterDefs: Record<string, ColumnFilterDef<any>> = {
     created: { key: "created", type: "date", label: l("تصفية بتاريخ السجل", "Filter by time"), placeholder: "YYYY-MM-DD", title: dateHint, values: (a) => a.created_at },
-    actor: { key: "actor", type: "text", label: l("تصفية بالفاعل", "Filter by actor"), placeholder: l("اسم/معرّف/دور", "Name / ID / role"), values: (a) => [a.actor_label, a.actor_id, a.actor_role] },
-    action: { key: "action", type: "text", label: l("تصفية بالإجراء", "Filter by action"), placeholder: l("الإجراء", "Action"), values: (a) => a.action },
+    actor: {
+      key: "actor",
+      type: "select",
+      label: l("تصفية بالفاعل", "Filter by actor"),
+      options: [{ value: "", label: l("كل الفاعلين", "All actors") }, ...actorOptions.map((x) => ({ value: x, label: x }))],
+      values: (a) => [a.actor_label, a.actor_id, a.actor_role],
+    },
+    action: {
+      key: "action",
+      type: "select",
+      label: l("تصفية بالإجراء", "Filter by action"),
+      options: [{ value: "", label: l("كل الإجراءات", "All actions") }, ...actionOptions.map((x) => ({ value: x, label: x }))],
+      values: (a) => a.action,
+    },
     entity_type: {
       key: "entity_type",
       type: "select",
@@ -1630,13 +1678,9 @@ export function StaffAuditPage() {
   };
   return (
     <div className="space-y-5">
-      <AdminHeader title={l("سجل التدقيق", "Staff audit trail")} desc={l("كل إجراء فريق يُسجَّل مع الفاعل ودوره والإجراء والكيان والقيم قبل/بعد (مع تنقيح الأسرار والملفات). يبقى السجل بعد حذف الفاعل، وتُطبَّق عليه مدة الاحتفاظ القابلة للضبط.", "Every staff action is recorded with actor, role, action, entity and redacted before/after values (secrets and file contents are scrubbed). Entries survive actor deletion and follow the configurable retention window.")} />
-      <div className="panel flex flex-wrap items-end gap-2.5 p-3.5">
-        <label className="min-w-[150px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("الفاعل (اسم/معرّف/دور)", "Actor (label/id/role)")}</span><input className="input h-9 py-1.5 text-sm" value={actor} onChange={(e) => { setActor(e.target.value); setPage(1); }} placeholder="ADMIN أو بريد…" /></label>
-        <label className="min-w-[150px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("الإجراء", "Action")}</span><input className="input h-9 py-1.5 text-sm ltr" dir="ltr" value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }} placeholder="track.metadata_edit" list="audit-actions" /><datalist id="audit-actions">{(data?.action_prefixes || []).map((p: string) => <option key={p} value={p + "."} />)}</datalist></label>
-        <label className="min-w-[130px]"><span className="mb-1 block text-[10px] font-bold text-muted">{l("نوع الكيان", "Entity type")}</span><select className="input h-9 py-1.5 text-sm" value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(1); }}><option value="">{l("الكل", "All")}</option>{["track", "upload", "correction", "user", "performer", "place", "location_category", "genre", "curated_section", "feedback", "settings", "search", "recommendations", "hadith_corpus", "hadith_entry", "lyrics", "catalog"].map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
-        <label className="min-w-[160px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("بحث في الملخص/المعرّف", "Search summary/entity id")}</span><input className="input h-9 py-1.5 text-sm" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></label>
-        <Button size="sm" variant="secondary" className="h-9" onClick={load} icon={<RefreshCw size={14} />}>{l("تحديث", "Refresh")}</Button>
+      <AdminHeader title={l("سجل التدقيق", "Staff audit trail")} desc={l("كل إجراء فريق يُسجَّل مع الفاعل ودوره والإجراء والكيان والقيم قبل/بعد (مع تنقيح الأسرار والملفات). يبقى السجل بعد حذف الفاعل، وتُطبَّق عليه مدة الاحتفاظ القابلة للضبط.", "Every staff action is recorded with actor, role, action, entity and redacted before/after values (secrets and file contents are scrubbed). Entries survive actor deletion and follow the configurable retention window.")} actions={<Button size="sm" variant="secondary" onClick={load} icon={<RefreshCw size={14} />}>{l("تحديث", "Refresh")}</Button>} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <TableFilterToggle open={showFilters} onToggle={() => setShowFilters((v) => !v)} activeCount={activeFilterCount} onClear={clearFilters} />
       </div>
       <BulkActionBar
         count={selectedIds.length}
@@ -1662,7 +1706,7 @@ export function StaffAuditPage() {
               <SortableTh label={l("الملخص", "Summary")} sortKey="summary" sort={sort} order={order} onSort={sortByHeader} />
               <th className="w-8" />
             </tr>
-            <ColumnFilterRow cells={auditFilterCells} values={auditFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} />
+            <ColumnFilterRow cells={auditFilterCells} values={auditFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} visible={showFilters} />
             </thead>
             <tbody>
               {!items.length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا توجد سجلات مطابقة لعوامل التصفية.", "No audit entries match the column filters.")}</td></tr>}
@@ -1713,6 +1757,7 @@ export function StaffRecommendationsPage() {
   const [runQ, setRunQ] = useState("");
   const [runStatus, setRunStatus] = useState("");
   const [runFilters, setRunFilters] = useState<Record<string, string>>({});
+  const [showRunFilters, setShowRunFilters] = useState(false);
   const [runSelected, setRunSelected] = useState<Set<number>>(new Set());
   const load = useCallback(async () => {
     try {
@@ -1851,15 +1896,7 @@ export function StaffRecommendationsPage() {
       <section className="panel overflow-x-auto p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-5 py-3.5">
           <div className="font-display text-lg font-bold">{l("سجل عمليات إعادة البناء", "Rebuild runs")}</div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px]">
-              <Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
-              <input value={runQ} onChange={(e) => { setRunQ(e.target.value); setRunSelected(new Set()); }} className="input h-9 rounded-full ps-8 text-xs" placeholder={l("ابحث في السجل…", "Search runs…")} />
-            </div>
-            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={runStatus} onChange={(e) => { setRunStatus(e.target.value); setRunSelected(new Set()); }}>
-              {runStatusOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </div>
+          <TableFilterToggle open={showRunFilters} onToggle={() => setShowRunFilters((v) => !v)} activeCount={runActiveFilterCount} onClear={clearRunFilters} />
         </div>
         <div className="p-3">
           <BulkActionBar count={selectedRunIds.length} onClear={() => setRunSelected(new Set())}>
@@ -1877,7 +1914,7 @@ export function StaffRecommendationsPage() {
             <SortableTh label={l("العناصر", "Items")} sortKey="items_count" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
             <th>{l("التفاصيل", "Detail")}</th>
           </tr>
-          <ColumnFilterRow cells={runFilterDefs} values={runFilterValues} onChange={changeRunFilter} onClear={clearRunFilters} activeCount={runActiveFilterCount} />
+          <ColumnFilterRow cells={runFilterDefs} values={runFilterValues} onChange={changeRunFilter} onClear={clearRunFilters} activeCount={runActiveFilterCount} visible={showRunFilters} />
           </thead>
           <tbody>
             {sortedRuns.map((r: any) => (
@@ -2081,9 +2118,9 @@ export function StaffSettingsPage() {
   const [vals, setVals] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const [outboxQ, setOutboxQ] = useState("");
   const [outboxStatus, setOutboxStatus] = useState("");
   const [outboxChannel, setOutboxChannel] = useState("");
+  const [showOutboxFilters, setShowOutboxFilters] = useState(false);
   const [outboxFilters, setOutboxFilters] = useState<Record<string, string>>({});
   const [outboxData, setOutboxData] = useState<any | null>(null);
   const [outboxLoading, setOutboxLoading] = useState(true);
@@ -2093,7 +2130,6 @@ export function StaffSettingsPage() {
   const [outboxSelected, setOutboxSelected] = useState<Set<string>>(new Set());
   const [selectingOutboxAll, setSelectingOutboxAll] = useState(false);
   const debouncedOutboxFilters = useDebouncedValue(outboxFilters, 300);
-  const debouncedOutboxQ = useDebouncedValue(outboxQ, 300);
   const load = useCallback(async () => {
     try { const d = await get("/api/staff/settings"); setData(d); setVals(d.values || {}); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
   }, [toast, locale]);
@@ -2103,7 +2139,6 @@ export function StaffSettingsPage() {
   const outboxFilterParams = useMemo(() => {
     const f = debouncedOutboxFilters;
     const params: Record<string, any> = {
-      q: debouncedOutboxQ.trim(),
       channel: outboxChannel,
       status: outboxStatus,
       recipient: (f.recipient || "").trim(),
@@ -2117,7 +2152,7 @@ export function StaffSettingsPage() {
     if (sentRange?.from) params.sent_from = sentRange.from.toISOString();
     if (sentRange?.to) params.sent_to = sentRange.to.toISOString();
     return params;
-  }, [debouncedOutboxQ, outboxChannel, outboxStatus, debouncedOutboxFilters]);
+  }, [outboxChannel, outboxStatus, debouncedOutboxFilters]);
   const loadOutbox = useCallback(async () => {
     setOutboxLoading(true);
     try {
@@ -2305,18 +2340,7 @@ export function StaffSettingsPage() {
       <section className="panel overflow-x-auto p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-5 py-3.5">
           <div className="font-display text-lg font-bold">{l("رسائل صندوق الصادر (بريد/SMS)", "Outbox messages (email/SMS)")}</div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[180px]">
-              <Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
-              <input value={outboxQ} onChange={(e) => { setOutboxQ(e.target.value); setOutboxPage(1); }} className="input h-9 rounded-full ps-8 text-xs" placeholder={l("ابحث في المستلم أو الموضوع…", "Search recipient or subject…")} />
-            </div>
-            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={outboxChannel} onChange={(e) => { setOutboxChannel(e.target.value); setOutboxPage(1); }}>
-              {(outboxFilterDefs.channel.options || []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={outboxStatus} onChange={(e) => { setOutboxStatus(e.target.value); setOutboxPage(1); }}>
-              {(outboxFilterDefs.status.options || []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </div>
+          <TableFilterToggle open={showOutboxFilters} onToggle={() => setShowOutboxFilters((v) => !v)} activeCount={outboxActiveFilterCount} onClear={clearOutboxFilters} />
         </div>
         <div className="p-3">
           <BulkActionBar
@@ -2341,7 +2365,7 @@ export function StaffSettingsPage() {
             <SortableTh label={l("أُرسل", "Sent")} sortKey="sent_at" sort={outboxSort} order={outboxOrder} onSort={toggleOutboxSort} />
             <th>{l("ملاحظة", "Note")}</th>
           </tr>
-          <ColumnFilterRow cells={outboxFilterCells} values={outboxFilterValues} onChange={changeOutboxFilter} onClear={clearOutboxFilters} activeCount={outboxActiveFilterCount} />
+          <ColumnFilterRow cells={outboxFilterCells} values={outboxFilterValues} onChange={changeOutboxFilter} onClear={clearOutboxFilters} activeCount={outboxActiveFilterCount} visible={showOutboxFilters} />
           </thead>
           <tbody>
             {outboxItems.map((o: any) => (
