@@ -375,12 +375,29 @@ def get_job(job_id: int, request: Request, response: Response, staff: dict = Dep
 # ---------------------------------------------------------------------------
 # Upload review queue
 # ---------------------------------------------------------------------------
+STAFF_UPLOAD_SORTS = {
+    "created_at": "u.created_at",
+    "title": "u.title COLLATE NOCASE",
+    "uploader": "COALESCE(us.name, us.email, u.contact_email, '') COLLATE NOCASE",
+    "status": "u.status",
+    "analysis_status": "u.analysis_status",
+    "file_size": "u.file_size",
+}
+
+
 @router.get("/uploads")
 def staff_list_uploads(request: Request, response: Response, staff: dict = Depends(require_staff)):
     status_filter = (request.query_params.get("status") or "PENDING").upper()
     if status_filter not in ("PENDING", "APPROVED", "REJECTED", "CANCELLED", "ALL"):
         status_filter = "PENDING"
     q = (request.query_params.get("q") or "").strip()[:100]
+    sort = request.query_params.get("sort") or "created_at"
+    if sort not in STAFF_UPLOAD_SORTS:
+        sort = "created_at"
+    default_order = "asc" if (sort == "created_at" and status_filter == "PENDING") else ("asc" if sort in ("title", "uploader", "status") else "desc")
+    order = (request.query_params.get("order") or default_order).lower()
+    if order not in ("asc", "desc"):
+        order = default_order
     try:
         page = max(1, int(request.query_params.get("page") or 1))
         per_page = max(1, min(100, int(request.query_params.get("per_page") or 20)))
@@ -399,11 +416,11 @@ def staff_list_uploads(request: Request, response: Response, staff: dict = Depen
             params += [pat, pat, pat, pat, pat]
         base = "FROM upload_requests u LEFT JOIN users us ON us.id = u.user_id"
         total = one(conn, f"SELECT COUNT(*) AS c {base} WHERE {where}", params)["c"]
-        order = "ASC" if status_filter == "PENDING" else "DESC"
-        ups = rows(conn, f"SELECT u.* {base} WHERE {where} ORDER BY u.created_at {order}, u.id LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
+        direction = "ASC" if order == "asc" else "DESC"
+        ups = rows(conn, f"SELECT u.* {base} WHERE {where} ORDER BY {STAFF_UPLOAD_SORTS[sort]} {direction}, u.id LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
         counts = {r["status"]: int(r["c"]) for r in rows(conn, "SELECT status, COUNT(*) AS c FROM upload_requests GROUP BY status")}
         items = [_upload_detail(conn, u, include_analysis=False) for u in ups]
-        return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "counts": counts, "status": status_filter}
+        return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "counts": counts, "status": status_filter, "sort": sort, "order": order}
     finally:
         conn.close()
 
@@ -607,11 +624,49 @@ class UploadBulkIn(BaseModel):
 
 @router.post("/uploads/bulk")
 def staff_bulk_uploads(payload: UploadBulkIn, request: Request, response: Response, staff: dict = Depends(require_staff)):
-    ids = [clean_str(i, 80) for i in payload.ids[:100] if clean_str(i, 80)]
+    ids = []
+    for raw in payload.ids[:100]:
+        uid = clean_str(raw, 80)
+        if uid and uid not in ids:
+            ids.append(uid)
     if not ids:
-        raise HTTPException(400, {"code": "no_uploads", "message": "Select at least one pending request."})
-    if payload.action not in ("cancel", "reject"):
-        raise HTTPException(400, {"code": "invalid_action", "message": "Bulk upload action must be cancel or reject."})
+        raise HTTPException(400, {"code": "no_uploads", "message": "Select at least one upload request."})
+    if payload.action not in ("cancel", "reject", "delete"):
+        raise HTTPException(400, {"code": "invalid_action", "message": "Bulk upload action must be cancel, reject or delete."})
+    if payload.action == "delete":
+        if staff.get("role") != "ADMIN":
+            raise HTTPException(403, {"code": "admin_required", "message": "Deleting upload requests requires an administrator."})
+        cleanup: list[Path] = []
+        results: list[dict] = []
+        with db(write=True) as conn:
+            for uid in ids:
+                up = one(conn, "SELECT * FROM upload_requests WHERE id = ?", (uid,))
+                if not up:
+                    results.append({"id": uid, "ok": False, "error": "not_found"})
+                    continue
+                if up["status"] == "APPROVED" or up.get("track_id"):
+                    results.append({"id": uid, "ok": False, "error": "linked_track"})
+                    continue
+                q_dir = settings.storage_dir / "quarantine" / uid
+                if q_dir.exists():
+                    cleanup.append(q_dir)
+                for key in ("file_path", "artwork_path"):
+                    p = _abs(up.get(key))
+                    if p and p.exists() and q_dir not in p.parents:
+                        cleanup.append(p)
+                audit("upload.bulk_delete", staff, "upload", uid, f"Bulk-deleted upload request «{up['title']}» ({up['status']})", before={"status": up["status"], "title": up["title"]}, conn=conn)
+                conn.execute("DELETE FROM upload_requests WHERE id = ?", (uid,))
+                results.append({"id": uid, "ok": True})
+        for p in cleanup:
+            try:
+                if p.is_dir():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    p.unlink(missing_ok=True)
+            except OSError:
+                pass
+        deleted = sum(1 for r in results if r.get("ok"))
+        return {"ok": True, "action": "delete", "deleted": deleted, "changed": deleted, "count": deleted, "results": results, "skipped": [r["id"] for r in results if not r.get("ok")]}
     reason = clean_multiline(payload.reason, 1000)
     if payload.action == "reject" and len(reason) < 3:
         raise HTTPException(400, {"code": "reason_required", "message": "A rejection reason is required."})
@@ -650,6 +705,8 @@ STAFF_SORTS = {
     "plays": "t.play_count",
     "version": "t.version",
     "status": "t.status",
+    "genre": "COALESCE((SELECT name_ar FROM genres WHERE id = t.genre_id), '') COLLATE NOCASE",
+    "performer": "COALESCE((SELECT p.name_ar FROM track_performers tp JOIN performers p ON p.id = tp.performer_id WHERE tp.track_id = t.id ORDER BY tp.position, p.name_ar LIMIT 1), '') COLLATE NOCASE",
 }
 
 
@@ -919,6 +976,7 @@ class BulkTracksIn(BaseModel):
     ids: list[str] = []
     fields: dict | None = None
     reason: str | None = None
+    confirm: bool = False
 
 
 @router.post("/tracks/bulk")
@@ -931,7 +989,7 @@ def staff_bulk_tracks(payload: BulkTracksIn, request: Request, response: Respons
     if not ids:
         raise HTTPException(400, {"code": "no_tracks", "message": "Select at least one track."})
     action = payload.action
-    if action not in ("publish", "unpublish", "edit", "delete_failed"):
+    if action not in ("publish", "unpublish", "edit", "delete_failed", "retag", "generate_lyrics", "delete"):
         raise HTTPException(400, {"code": "invalid_action", "message": "Unsupported bulk action."})
     results: list[dict] = []
     changed = 0
@@ -954,6 +1012,23 @@ def staff_bulk_tracks(payload: BulkTracksIn, request: Request, response: Respons
                     conn.execute("RELEASE bulk_one")
                     results.append({"id": tid, "ok": False, "error": exc.detail.get("message") if isinstance(exc.detail, dict) else str(exc.detail)})
         return {"ok": True, "action": action, "changed": changed, "results": results}
+    if action == "delete":
+        if staff.get("role") != "ADMIN":
+            raise HTTPException(403, {"code": "admin_required", "message": "Permanent bulk deletion requires an administrator."})
+        if not payload.confirm:
+            raise HTTPException(400, {"code": "confirmation_required", "message": "Permanent bulk deletion requires explicit confirmation."})
+        with db(write=True) as conn:
+            for tid in ids:
+                track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
+                if not track:
+                    results.append({"id": tid, "ok": False, "error": "not_found"})
+                    continue
+                audit("track.bulk_permanent_delete", staff, "track", tid, f"Bulk-deleted track «{track['title']}» (v{track['version']}); provenance registry retained", before=_meta_snapshot(track), after=None, conn=conn)
+                cleanup.extend(purge_track_records(conn, track))
+                results.append({"id": tid, "ok": True, "title": track["title"]})
+                changed += 1
+        _cleanup_paths(cleanup)
+        return {"ok": True, "action": action, "deleted": changed, "changed": changed, "results": results}
     if action == "delete_failed":
         with db(write=True) as conn:
             for tid in ids:
@@ -970,6 +1045,51 @@ def staff_bulk_tracks(payload: BulkTracksIn, request: Request, response: Respons
                 changed += 1
         _cleanup_paths(cleanup)
         return {"ok": True, "action": action, "deleted": changed, "results": results}
+    if action == "retag":
+        with db(write=True) as conn:
+            for tid in ids:
+                track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
+                if not track:
+                    results.append({"id": tid, "ok": False, "error": "not_found"})
+                    continue
+                try:
+                    conn.execute("SAVEPOINT bulk_one")
+                    master = _master_abs(track.get("master_path"))
+                    if not master or not master.exists() or not track.get("content_fingerprint"):
+                        raise HTTPException(409, {"code": "master_missing", "message": "Track has no signed master to re-tag."})
+                    change = retag_track(conn, tid, staff)
+                    audit("track.retag", staff, "track", tid, "Bulk re-tagged master and refreshed signature without version increment", before={"version": track["version"]}, after={"version": change.get("version"), "bumped": False}, conn=conn)
+                    conn.execute("RELEASE bulk_one")
+                    results.append({"id": tid, "ok": True, "version": change.get("version")})
+                    changed += 1
+                except (HTTPException, Exception) as exc:
+                    try:
+                        conn.execute("ROLLBACK TO bulk_one")
+                        conn.execute("RELEASE bulk_one")
+                    except Exception:
+                        pass
+                    msg = exc.detail.get("message") if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) else str(exc)[:200]
+                    results.append({"id": tid, "ok": False, "error": msg})
+        return {"ok": True, "action": action, "changed": changed, "results": results}
+    if action == "generate_lyrics":
+        with db(write=True) as conn:
+            for tid in ids:
+                track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
+                if not track:
+                    results.append({"id": tid, "ok": False, "error": "not_found"})
+                    continue
+                if track["status"] not in ("READY", "DRAFT") or not track.get("master_path"):
+                    results.append({"id": tid, "ok": False, "error": "not_processable"})
+                    continue
+                lyr = one(conn, "SELECT status FROM lyrics WHERE track_id = ?", (tid,))
+                if lyr and lyr["status"] == "APPROVED":
+                    results.append({"id": tid, "ok": False, "error": "lyrics_approved"})
+                    continue
+                job_id = enqueue_job(conn, "generate_lyrics", {"track_id": tid, "auto": False}, max_attempts=1, dedupe=True)
+                audit("lyrics.generate_requested", staff, "track", tid, f"Bulk queued lyrics draft generation (job #{job_id})", conn=conn)
+                results.append({"id": tid, "ok": True, "job_id": job_id})
+                changed += 1
+        return {"ok": True, "action": action, "changed": changed, "queued": changed, "results": results}
     # bulk edit
     fields = payload.fields or {}
     with db(write=True) as conn:
@@ -982,11 +1102,39 @@ def staff_bulk_tracks(payload: BulkTracksIn, request: Request, response: Respons
                 conn.execute("SAVEPOINT bulk_one")
                 cur_payload = _current_payload(conn, track)
                 merged = copy.deepcopy(cur_payload)
-                # Allowed bulk fields: genre_id, place_id, add_tags/remove_tags, add_maqamat/remove_maqamat, date fields, custom_tags.
+                # Allowed bulk fields: genre_id, place_id/place_name, add/remove
+                # performers, add_tags/remove_tags, add_maqamat/remove_maqamat,
+                # lyricists, date fields, custom_tags.
                 if "genre_id" in fields:
                     merged["genre_id"] = fields["genre_id"]
                 if "place_id" in fields:
                     merged["place_id"] = fields["place_id"]
+                if "place_name" in fields:
+                    merged["place_name"] = fields["place_name"]
+                if "lyricists" in fields:
+                    merged["lyricists"] = fields.get("lyricists") or []
+                cur_performer_names = [
+                    r["name_ar"] for r in rows(
+                        conn,
+                        "SELECT p.name_ar FROM track_performers tp JOIN performers p ON p.id = tp.performer_id WHERE tp.track_id = ? ORDER BY tp.position, p.name_ar",
+                        (tid,),
+                    )
+                ]
+                if "performer_names" in fields:
+                    merged.pop("performer_ids", None)
+                    merged["performer_names"] = fields.get("performer_names") or []
+                elif "add_performer_names" in fields or "remove_performer_names" in fields:
+                    names = list(cur_performer_names)
+                    lowered = {n.casefold() for n in names}
+                    for raw_name in fields.get("add_performer_names") or []:
+                        nm = re.sub(r"\s+", " ", clean_str(raw_name, 160)).strip()
+                        if nm and nm.casefold() not in lowered:
+                            names.append(nm)
+                            lowered.add(nm.casefold())
+                    rem = {re.sub(r"\s+", " ", clean_str(n, 160)).strip().casefold() for n in (fields.get("remove_performer_names") or [])}
+                    names = [n for n in names if n.casefold() not in rem]
+                    merged.pop("performer_ids", None)
+                    merged["performer_names"] = names
                 if "add_maqamat" in fields or "remove_maqamat" in fields:
                     maq = list(merged.get("maqamat") or [])
                     for m in fields.get("add_maqamat") or []:
@@ -1479,7 +1627,8 @@ def _derive_batch_payload(conn, fields: dict) -> tuple[dict | None, str | None]:
     """Derive metadata payload from a tagged master. Genre and maqamat must
     match the taxonomy exactly; performers and places are resolved
     find-or-create later in resolve_track_payload; riwaya defaults to Hafs
-    when omitted; quran_refs/subtitle is optional; Hadith refs stay required."""
+    when omitted; quran_refs/subtitle and Hadith book/chapter sets are
+    optional."""
     title = clean_str(fields.get("title") or "", 400)
     if not title:
         return None, "missing_title_tag"
@@ -1549,24 +1698,25 @@ def _derive_batch_payload(conn, fields: dict) -> tuple[dict | None, str | None]:
         else:
             payload["quran_refs"] = []
     elif root == "hadith":
-        if not conductor or not subtitle:
-            return None, "hadith_book_or_refs_missing"
-        refs = parse_hadith_subtitle(subtitle)
-        if not refs:
-            return None, "hadith_subtitle_not_parseable"
-        entries = rows(conn, "SELECT he.chapter_ar, he.number FROM hadith_entries he JOIN hadith_corpora hc ON hc.id = he.corpus_id WHERE hc.enabled = 1 AND lower(he.book_ar) = lower(?)", (conductor,))
-        if not entries:
-            return None, "hadith_book_not_in_corpora"
-        by_chapter: dict[str, set[int]] = {}
-        for e in entries:
-            by_chapter.setdefault(e["chapter_ar"], set()).add(int(e["number"]))
-        for ref in refs:
-            if ref["chapter"] not in by_chapter:
-                return None, f"hadith_chapter_not_found:{ref['chapter']}"
-            for n in ref.get("numbers") or []:
-                if int(n) not in by_chapter[ref["chapter"]]:
-                    return None, f"hadith_number_not_found:{ref['chapter']}:{n}"
-        payload["hadith_book"] = conductor
+        refs: list[dict] = []
+        if subtitle:
+            refs = parse_hadith_subtitle(subtitle)
+            if not refs:
+                return None, "hadith_subtitle_not_parseable"
+        if conductor:
+            entries = rows(conn, "SELECT he.chapter_ar, he.number FROM hadith_entries he JOIN hadith_corpora hc ON hc.id = he.corpus_id WHERE hc.enabled = 1 AND lower(he.book_ar) = lower(?)", (conductor,))
+            if not entries:
+                return None, "hadith_book_not_in_corpora"
+            by_chapter: dict[str, set[int]] = {}
+            for e in entries:
+                by_chapter.setdefault(e["chapter_ar"], set()).add(int(e["number"]))
+            for ref in refs:
+                if ref["chapter"] not in by_chapter:
+                    return None, f"hadith_chapter_not_found:{ref['chapter']}"
+                for n in ref.get("numbers") or []:
+                    if int(n) not in by_chapter[ref["chapter"]]:
+                        return None, f"hadith_number_not_found:{ref['chapter']}:{n}"
+            payload["hadith_book"] = conductor
         payload["hadith_refs"] = refs
     elif root in ("nasheeds", "hidaa"):
         payload["lyricists"] = lyricists[:10]

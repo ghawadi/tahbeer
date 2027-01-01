@@ -39,13 +39,14 @@ import {
   XCircle,
 } from "lucide-react";
 import { useI18n } from "../../lib/i18n";
-import { useToast } from "../../context/AppContexts";
+import { useStaffAuth, useToast } from "../../context/AppContexts";
 import { del, errText, get, patch, post, put, type LyricSegment, type Track } from "../../lib/api";
 import { countPhrase, formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../../lib/format";
 import { compactTags, prettyJson } from "../../lib/staffUtils";
 import { Badge, Button, Cover, Drawer, EmptyState, Field, Modal, PageLoader, Spinner, StatusBadge, Tabs, Waveform, cn } from "../../components/ui";
 import { PerformersInput, PlaceInput, RecordingDateInput, TagsInput } from "../../components/inputs";
 import { HadithRefsEditor, QuranRefsEditor, type HadithRef, type QuranRef } from "./StaffWidgets";
+import { BulkActionBar, SelectAllCheckbox, SortableTh } from "./StaffTable";
 import { QuranRefs, formatQuranRefText } from "../../components/QuranRefs";
 import { tagLabel } from "../../lib/tagLabels";
 
@@ -221,11 +222,14 @@ export function StaffDashboard() {
 // ===========================================================================
 export function StaffUploadsQueue() {
   const { t, l, locale, to } = useI18n();
+  const { staff } = useStaffAuth();
   const { toast } = useToast();
   const nav = useNavigate();
   const [status, setStatus] = useState("PENDING");
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
+  const [sort, setSort] = useState("created_at");
+  const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -235,7 +239,7 @@ export function StaffUploadsQueue() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const d = await get(`/api/staff/uploads?status=${status}&page=${page}&per_page=20&q=${encodeURIComponent(q.trim())}`);
+      const d = await get(`/api/staff/uploads?status=${status}&page=${page}&per_page=20&q=${encodeURIComponent(q.trim())}&sort=${sort}&order=${order}`);
       setData(d);
       setSelected(new Set());
     } catch (e) {
@@ -243,22 +247,36 @@ export function StaffUploadsQueue() {
     } finally {
       setLoading(false);
     }
-  }, [status, page, q, toast, locale]);
+  }, [status, page, q, sort, order, toast, locale]);
   useEffect(() => {
     load();
   }, [load]);
 
-  const bulk = async (action: "cancel" | "reject") => {
+  const sortByHeader = (key: string) => {
+    if (sort === key) setOrder(order === "asc" ? "desc" : "asc");
+    else {
+      setSort(key);
+      setOrder(key === "title" || key === "uploader" || key === "status" || key === "analysis_status" ? "asc" : "desc");
+    }
+    setPage(1);
+  };
+
+  const bulk = async (action: "cancel" | "reject" | "delete") => {
     const ids = Array.from(selected);
     if (!ids.length) return;
     if (action === "reject" && reason.trim().length < 3) {
       toast(l("اكتب سبب الرفض قبل الرفض الجماعي.", "Enter a rejection reason before bulk rejecting."), "info");
       return;
     }
+    if (action === "delete" && !window.confirm(l(`حذف ${countPhrase(ids.length, "ar", "request")} من طلبات الرفع غير المرتبطة بتسجيلات؟`, `Delete ${countPhrase(ids.length, "en", "request")} upload requests not linked to tracks?`))) return;
     setBusy(action);
     try {
       const d = await post("/api/staff/uploads/bulk", { ids, action, reason: reason.trim() });
-      toast(l(`تم ${action === "cancel" ? "إلغاء" : "رفض"} ${countPhrase(d.count, "ar", "request")}.${d.skipped.length ? ` تم تخطي ${num(d.skipped.length, locale)}.` : ""}`, `${action === "cancel" ? "Cancelled" : "Rejected"} ${countPhrase(d.count, "en", "request")}.${d.skipped.length ? ` Skipped ${d.skipped.length}.` : ""}`), "success");
+      if (action === "delete") {
+        toast(l(`حُذف ${countPhrase(d.deleted ?? d.count, "ar", "request")}.${d.skipped?.length ? ` تم تخطي ${num(d.skipped.length, locale)}.` : ""}`, `Deleted ${countPhrase(d.deleted ?? d.count, "en", "request")}.${d.skipped?.length ? ` Skipped ${d.skipped.length}.` : ""}`), "success");
+      } else {
+        toast(l(`تم ${action === "cancel" ? "إلغاء" : "رفض"} ${countPhrase(d.count, "ar", "request")}.${d.skipped.length ? ` تم تخطي ${num(d.skipped.length, locale)}.` : ""}`, `${action === "cancel" ? "Cancelled" : "Rejected"} ${countPhrase(d.count, "en", "request")}.${d.skipped.length ? ` Skipped ${d.skipped.length}.` : ""}`), "success");
+      }
       setReason("");
       load();
     } catch (e) {
@@ -277,7 +295,8 @@ export function StaffUploadsQueue() {
     { id: "CANCELLED", label: l("الملغاة", "Cancelled"), count: counts.CANCELLED || 0 },
     { id: "ALL", label: t("all") },
   ];
-  const allSelected = items.length > 0 && items.every((i: any) => selected.has(i.id) || i.status !== "PENDING");
+  const allSelected = items.length > 0 && items.every((i: any) => selected.has(i.id));
+  const someSelected = selected.size > 0 && !allSelected;
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -291,23 +310,20 @@ export function StaffUploadsQueue() {
         </form>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs tabs={tabs} value={status} onChange={(v) => { setStatus(v); setPage(1); }} />
-        {status === "PENDING" && items.length > 0 && (
+        <Tabs tabs={tabs} value={status} onChange={(v) => { setStatus(v); setPage(1); setSelected(new Set()); }} />
+        {items.length > 0 && (
           <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-muted">
-            <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--c-brand))]" checked={allSelected} onChange={(e) => setSelected(e.target.checked ? new Set(items.map((i: any) => i.id)) : new Set())} /> {l("تحديد الكل في الصفحة", "Select all on page")}
+            <SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(checked) => setSelected(checked ? new Set(items.map((i: any) => i.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} /> {l("تحديد الكل في الصفحة", "Select all on page")}
           </label>
         )}
       </div>
 
-      {status === "PENDING" && selected.size > 0 && (
-        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="panel flex flex-wrap items-center gap-2 border-gold/40 p-3.5">
-          <span className="rounded-full bg-gold/15 px-3 py-1 text-xs font-bold text-gold">{l(`المحدد: ${num(selected.size, locale)}`, `Selected: ${selected.size}`)}</span>
-          <input value={reason} onChange={(e) => setReason(e.target.value)} className="input h-9 min-w-[220px] flex-1 rounded-full py-1.5 text-xs" placeholder={l("سبب الرفض (مطلوب للرفض الجماعي)", "Rejection reason (required for bulk reject)")} maxLength={1000} />
-          <Button size="sm" variant="secondary" onClick={() => bulk("cancel")} loading={busy === "cancel"} icon={<XCircle size={14} />}>{l("إلغاء الطلبات المعلّقة", "Cancel pending requests")}</Button>
-          <Button size="sm" variant="danger" onClick={() => bulk("reject")} loading={busy === "reject"} icon={<X size={14} />}>{l("رفض مع السبب", "Reject with reason")}</Button>
-          <button type="button" onClick={() => setSelected(new Set())} className="btn-icon h-8 w-8"><X size={14} /></button>
-        </motion.div>
-      )}
+      <BulkActionBar count={selected.size} onClear={() => setSelected(new Set())}>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} className="input h-9 min-w-[220px] flex-1 rounded-full py-1.5 text-xs" placeholder={l("سبب الرفض (مطلوب للرفض الجماعي)", "Rejection reason (required for bulk reject)")} maxLength={1000} />
+        <Button size="sm" variant="secondary" onClick={() => bulk("cancel")} loading={busy === "cancel"} icon={<XCircle size={14} />}>{l("إلغاء الطلبات المعلّقة", "Cancel pending requests")}</Button>
+        <Button size="sm" variant="danger" onClick={() => bulk("reject")} loading={busy === "reject"} icon={<X size={14} />}>{l("رفض مع السبب", "Reject with reason")}</Button>
+        {staff?.role === "ADMIN" && <Button size="sm" variant="danger" onClick={() => bulk("delete")} loading={busy === "delete"} icon={<Trash2 size={14} />}>{l("حذف الطلبات المحددة", "Delete selected requests")}</Button>}
+      </BulkActionBar>
 
       {loading && !data ? (
         <PageLoader />
@@ -318,24 +334,24 @@ export function StaffUploadsQueue() {
           <table className="table-base min-w-[860px]">
             <thead>
               <tr>
-                {status === "PENDING" && <th className="w-8" />}
-                <th>{l("التسجيل", "Recording")}</th>
-                <th>{l("مقدّم الطلب", "Uploader")}</th>
-                <th>{l("أُرسل", "Submitted")}</th>
-                <th>{l("الملف", "File")}</th>
-                <th>{l("التحليل", "Analysis")}</th>
-                <th>{l("الحالة", "Status")}</th>
+                <th className="w-8">
+                  <SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(checked) => setSelected(checked ? new Set(items.map((i: any) => i.id)) : new Set())} label={l("تحديد الكل", "Select all")} />
+                </th>
+                <SortableTh label={l("التسجيل", "Recording")} sortKey="title" sort={sort} order={order} onSort={sortByHeader} />
+                <SortableTh label={l("مقدّم الطلب", "Uploader")} sortKey="uploader" sort={sort} order={order} onSort={sortByHeader} />
+                <SortableTh label={l("أُرسل", "Submitted")} sortKey="created_at" sort={sort} order={order} onSort={sortByHeader} />
+                <SortableTh label={l("الملف", "File")} sortKey="file_size" sort={sort} order={order} onSort={sortByHeader} />
+                <SortableTh label={l("التحليل", "Analysis")} sortKey="analysis_status" sort={sort} order={order} onSort={sortByHeader} />
+                <SortableTh label={l("الحالة", "Status")} sortKey="status" sort={sort} order={order} onSort={sortByHeader} />
                 <th className="text-end">{l("إجراء", "Action")}</th>
               </tr>
             </thead>
             <tbody>
               {items.map((u: any) => (
-                <tr key={u.id} className="hover:bg-surface2/40">
-                  {status === "PENDING" && (
-                    <td>
-                      <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--c-brand))]" checked={selected.has(u.id)} onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(u.id) ? n.delete(u.id) : n.add(u.id); return n; })} aria-label={l("تحديد", "Select")} />
-                    </td>
-                  )}
+                <tr key={u.id} className={cn("hover:bg-surface2/40", selected.has(u.id) && "bg-gold/[0.06]")}>
+                  <td>
+                    <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={selected.has(u.id)} onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(u.id) ? n.delete(u.id) : n.add(u.id); return n; })} aria-label={l("تحديد", "Select")} />
+                  </td>
                   <td>
                     <div className="font-bold">{u.title}</div>
                     <div className="mt-0.5 text-[11px] text-muted ltr">{u.id}</div>
@@ -756,11 +772,11 @@ export function StaffUploadDetail() {
                 )}
                 {isHadith && (
                   <>
-                    <Field label={l("كتاب الحديث (يُكتب في حقل الرواية/المرجع)", "Hadith book (written to conductor/reference)")} required>
+                    <Field label={l("كتاب الحديث (اختياري — يُكتب في حقل الرواية/المرجع)", "Hadith book (optional — written to conductor/reference)")}>
                       <input className="input" value={hadithBook} onChange={(e) => setHadithBook(e.target.value)} maxLength={200} placeholder={l("مثال: كتاب الإيمان", "e.g. كتاب الإيمان")} />
                     </Field>
-                    <Field label={l("الفصول والأرقام (تُكتب في العنوان الفرعي/المرجع)", "Chapters/numbers (written to subtitle/reference)")} required>
-                      <HadithRefsEditor value={hadithRefs} onChange={setHadithRefs} />
+                    <Field label={l("الفصول والأرقام (اختيارية — تُكتب في العنوان الفرعي/المرجع)", "Chapters/numbers (optional — written to subtitle/reference)")}>
+                      <HadithRefsEditor value={hadithRefs} onChange={setHadithRefs} allowEmpty />
                     </Field>
                   </>
                 )}

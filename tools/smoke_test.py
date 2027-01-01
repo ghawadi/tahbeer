@@ -455,6 +455,65 @@ def main():
         rr.text[:400],
     )
 
+    # direct-add hadith with optional book/chapter sets omitted
+    had_file = Path(__file__).resolve().parents[1] / "seed_assets" / "audio" / "hadith_innama.mp3"
+    had_payload = {"title": "حديث اختبار بلا مرجع", "genre_id": "hadith", "performer_names": ["مؤدٍ حديث اختبار"], "maqamat": []}
+    rr = a.post(
+        BASE + "/api/staff/direct-add",
+        files={"audio": ("hadith_optional.mp3", had_file.read_bytes(), "audio/mpeg")},
+        data={"payload_json": json.dumps(had_payload, ensure_ascii=False)},
+    )
+    had_track = (rr.json() or {}).get("track") or {}
+    check(
+        "direct-add hadith optional book/chapters",
+        rr.status_code == 200 and had_track.get("hadith_book") in (None, "") and not (had_track.get("hadith_refs") or []),
+        rr.text[:400],
+    )
+
+    # wait for direct-add tracks to reach a terminal state before bulk actions
+    for _ in range(40):
+        states = []
+        for tid in [direct_track.get("id"), had_track.get("id")]:
+            if not tid:
+                continue
+            tr_row = a.get(BASE + f"/api/staff/tracks/{tid}").json().get("track", {})
+            states.append(tr_row.get("status"))
+        if len(states) == 2 and all(s in ("READY", "FAILED") for s in states):
+            break
+        time.sleep(1)
+    rr = a.post(BASE + "/api/staff/tracks/bulk", json={"action": "edit", "ids": [direct_track.get("id")], "fields": {"add_tags": ["وسم جماعي"]}})
+    check("bulk track edit metadata/tags", rr.status_code == 200 and rr.json()["results"][0]["ok"], rr.text[:400])
+    td = a.get(BASE + f"/api/staff/tracks/{direct_track.get('id')}")
+    check("bulk track edit tag persisted", td.status_code == 200 and "وسم جماعي" in (td.json().get("track", {}).get("tags") or []), td.text[:300])
+    if had_track.get("id"):
+        rr = rv.post(BASE + "/api/staff/tracks/bulk", json={"action": "delete", "ids": [had_track["id"]], "confirm": True})
+        check("reviewer forbidden from bulk permanent delete", rr.status_code == 403, f"{rr.status_code} {rr.text[:150]}")
+        rr = a.post(BASE + "/api/staff/tracks/bulk", json={"action": "delete", "ids": [had_track["id"]], "confirm": True})
+        check("admin bulk permanent delete track", rr.status_code == 200 and rr.json().get("deleted") == 1 and rr.json()["results"][0]["ok"], rr.text[:300])
+
+    # admin bulk update/delete round-trips for users, performers and places
+    rr = a.post(BASE + "/api/staff/users", json={"email": "smoke.bulk@example.com", "name": "مستخدم جماعي", "role": "REGISTERED", "locale": "ar"})
+    bulk_uid = (rr.json().get("user") or {}).get("id") if rr.status_code == 200 else None
+    if bulk_uid:
+        rr = a.post(BASE + "/api/staff/users/bulk", json={"action": "update", "ids": [bulk_uid], "fields": {"role": "REVIEWER", "locale": "en"}})
+        check("admin bulk update users", rr.status_code == 200 and rr.json().get("changed") == 1 and rr.json()["results"][0]["ok"], rr.text[:300])
+        rr = a.post(BASE + "/api/staff/users/bulk", json={"action": "delete", "ids": [bulk_uid]})
+        check("admin bulk delete users", rr.status_code == 200 and rr.json().get("deleted") == 1, rr.text[:300])
+    rr = a.post(BASE + "/api/staff/performers", json={"name_ar": "مؤدٍ جماعي اختبار", "role_label_ar": "قارئ", "role_label_en": "Reciter"})
+    bulk_pid = (rr.json().get("performer") or {}).get("id") if rr.status_code == 200 else None
+    if bulk_pid:
+        rr = a.post(BASE + "/api/staff/performers/bulk", json={"action": "update", "ids": [bulk_pid], "fields": {"role_label_ar": "مقرئ"}})
+        check("admin bulk update performers", rr.status_code == 200 and rr.json().get("changed") == 1, rr.text[:300])
+        rr = a.post(BASE + "/api/staff/performers/bulk", json={"action": "delete", "ids": [bulk_pid]})
+        check("admin bulk delete performers", rr.status_code == 200 and rr.json().get("deleted") == 1, rr.text[:300])
+    rr = a.post(BASE + "/api/staff/places", json={"name_ar": "مكان جماعي اختبار", "city_ar": "الرياض", "country_ar": "السعودية", "precision": "approximate"})
+    bulk_plid = (rr.json().get("place") or {}).get("id") if rr.status_code == 200 else None
+    if bulk_plid:
+        rr = a.post(BASE + "/api/staff/places/bulk", json={"action": "update", "ids": [bulk_plid], "fields": {"precision": "exact"}})
+        check("admin bulk update places", rr.status_code == 200 and rr.json().get("changed") == 1, rr.text[:300])
+        rr = a.post(BASE + "/api/staff/places/bulk", json={"action": "delete", "ids": [bulk_plid]})
+        check("admin bulk delete places", rr.status_code == 200 and rr.json().get("deleted") == 1, rr.text[:300])
+
     # admin reads
     for path, key in [("/api/staff/analytics?days=30", "totals"), ("/api/staff/errors?status=all", "items"), ("/api/staff/audit", "items"), ("/api/staff/recommendations", "stats"), ("/api/staff/hadith/corpora", "items"), ("/api/staff/settings", "values"), ("/api/staff/sections", "items"), ("/api/staff/performers", "items"), ("/api/staff/places", "items")]:
         rr = a.get(BASE + path)

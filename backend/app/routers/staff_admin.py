@@ -588,6 +588,60 @@ def admin_delete_performer(performer_id: str, request: Request, response: Respon
     return {"deleted": True}
 
 
+@router.post("/performers/bulk")
+def admin_bulk_performers(request: Request, response: Response, payload: dict = Body(...), admin: dict = Depends(require_admin)):
+    ids: list[str] = []
+    for raw in (payload.get("ids") or [])[:200]:
+        pid = clean_str(raw, 80)
+        if pid and pid not in ids:
+            ids.append(pid)
+    if not ids:
+        raise HTTPException(400, {"code": "no_performers", "message": "Select at least one performer."})
+    action = str(payload.get("action") or "").lower()
+    if action not in ("delete", "update"):
+        raise HTTPException(400, {"code": "invalid_action", "message": "Bulk performer action must be delete or update."})
+    fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
+    update_fields: dict = {}
+    if action == "update":
+        allowed = {k: fields.get(k) for k in ("name_en", "role_label_ar", "role_label_en", "bio_ar", "bio_en") if k in fields}
+        if not allowed:
+            raise HTTPException(400, {"code": "no_fields", "message": "Choose at least one performer field to update."})
+        update_fields = _validate_performer_fields(allowed, partial=True)
+    results: list[dict] = []
+    changed = 0
+    photos: list[str] = []
+    with db(write=True) as conn:
+        for pid in ids:
+            p = one(conn, "SELECT * FROM performers WHERE id = ?", (pid,))
+            if not p:
+                results.append({"id": pid, "ok": False, "error": "not_found"})
+                continue
+            if action == "delete":
+                used = scalar(conn, "SELECT COUNT(*) FROM track_performers WHERE performer_id = ?", (pid,), default=0)
+                if used:
+                    results.append({"id": pid, "ok": False, "error": "performer_in_use"})
+                    continue
+                if p.get("photo_path"):
+                    photos.append(p["photo_path"])
+                conn.execute("DELETE FROM performers WHERE id = ?", (pid,))
+                audit("performer.bulk_delete", admin, "performer", pid, f"Bulk-deleted performer «{p['name_ar']}»", before={"name_ar": p["name_ar"]}, conn=conn)
+                results.append({"id": pid, "ok": True})
+                changed += 1
+            else:
+                sets = ", ".join(f"{k} = ?" for k in update_fields)
+                conn.execute(f"UPDATE performers SET {sets}, updated_at = ? WHERE id = ?", list(update_fields.values()) + [now_iso(), pid])
+                p2 = one(conn, "SELECT * FROM performers WHERE id = ?", (pid,))
+                audit("performer.bulk_update", admin, "performer", pid, f"Bulk-updated performer «{p2['name_ar']}»", before={"role_label_ar": p.get("role_label_ar"), "role_label_en": p.get("role_label_en"), "name_en": p.get("name_en")}, after=update_fields, conn=conn)
+                results.append({"id": pid, "ok": True})
+                changed += 1
+    for photo in photos:
+        try:
+            Path(photo).unlink(missing_ok=True)
+        except OSError:
+            pass
+    return {"ok": True, "action": action, "changed": changed, "deleted": changed if action == "delete" else 0, "results": results}
+
+
 # ===========================================================================
 # Recording places & location categories
 # ===========================================================================
@@ -707,6 +761,71 @@ def admin_delete_place(place_id: str, request: Request, response: Response, admi
         return {"deleted": True, "detached_tracks": len(affected), "resigned_tracks": len(resigned), "version_changes": resigned}
 
 
+@router.post("/places/bulk")
+def admin_bulk_places(request: Request, response: Response, payload: dict = Body(...), admin: dict = Depends(require_admin)):
+    ids: list[str] = []
+    for raw in (payload.get("ids") or [])[:200]:
+        pid = clean_str(raw, 80)
+        if pid and pid not in ids:
+            ids.append(pid)
+    if not ids:
+        raise HTTPException(400, {"code": "no_places", "message": "Select at least one place."})
+    action = str(payload.get("action") or "").lower()
+    if action not in ("delete", "update"):
+        raise HTTPException(400, {"code": "invalid_action", "message": "Bulk place action must be delete or update."})
+    fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
+    allowed: dict = {}
+    if action == "update":
+        if "precision" in fields:
+            prec = fields.get("precision") or "approximate"
+            if prec not in ("exact", "approximate", "city", "region"):
+                raise HTTPException(400, {"code": "invalid_precision", "message": "Precision must be exact, approximate, city or region."})
+            allowed["precision"] = prec
+        if "category_id" in fields:
+            allowed["category_id"] = clean_str(fields.get("category_id"), 80) or None
+        if not allowed:
+            raise HTTPException(400, {"code": "no_fields", "message": "Choose at least one place field to update."})
+    results: list[dict] = []
+    changed = 0
+    total_detached = 0
+    total_resigned = 0
+    with db(write=True) as conn:
+        if action == "update" and allowed.get("category_id") and not one(conn, "SELECT id FROM location_categories WHERE id = ?", (allowed["category_id"],)):
+            raise HTTPException(400, {"code": "invalid_category", "message": "Location category does not exist."})
+        for pid in ids:
+            p = one(conn, "SELECT * FROM places WHERE id = ?", (pid,))
+            if not p:
+                results.append({"id": pid, "ok": False, "error": "not_found"})
+                continue
+            now = now_iso()
+            if action == "delete":
+                affected = [r["id"] for r in rows(conn, "SELECT id FROM tracks WHERE place_id = ?", (pid,))]
+                old_fields = _capture_old_fields(conn, affected)
+                conn.execute("UPDATE tracks SET place_id = NULL, place_display = '', location_category_id = NULL, updated_at = ? WHERE place_id = ?", (now, pid))
+                conn.execute("DELETE FROM places WHERE id = ?", (pid,))
+                resigned = _resign_captured(conn, old_fields, admin, "place_delete", f"Place «{place_display(p)}» deleted; track place unset and re-signed")
+                audit("place.bulk_delete", admin, "place", pid, f"Bulk-deleted place «{place_display(p)}»; detached {len(affected)} tracks, re-signed {len(resigned)}", before=_place_admin(conn, {**p, "id": pid}), after={"detached_tracks": len(affected), "resigned_tracks": resigned}, conn=conn)
+                results.append({"id": pid, "ok": True, "detached_tracks": len(affected), "resigned_tracks": len(resigned)})
+                total_detached += len(affected)
+                total_resigned += len(resigned)
+                changed += 1
+            else:
+                before = _place_admin(conn, p)
+                affected = [r["id"] for r in rows(conn, "SELECT id FROM tracks WHERE place_id = ? AND status IN ('READY','DRAFT')", (pid,))]
+                old_fields = _capture_old_fields(conn, affected)
+                sets = ", ".join(f"{k} = ?" for k in allowed)
+                conn.execute(f"UPDATE places SET {sets}, updated_at = ? WHERE id = ?", list(allowed.values()) + [now, pid])
+                p2 = one(conn, "SELECT * FROM places WHERE id = ?", (pid,))
+                conn.execute("UPDATE tracks SET place_display = ?, location_category_id = ?, updated_at = ? WHERE place_id = ?", (place_display(p2), p2.get("category_id"), now, pid))
+                resigned = _resign_captured(conn, old_fields, admin, "place_update", f"Recording place «{place_display(p2)}» updated in bulk — embedded place field updated")
+                p3 = one(conn, "SELECT * FROM places WHERE id = ?", (pid,))
+                audit("place.bulk_update", admin, "place", pid, f"Bulk-updated place «{place_display(p3)}»; re-signed {len(resigned)} tracks", before=before, after={**_place_admin(conn, p3), "resigned_tracks": len(resigned)}, conn=conn)
+                results.append({"id": pid, "ok": True, "resigned_tracks": len(resigned)})
+                total_resigned += len(resigned)
+                changed += 1
+    return {"ok": True, "action": action, "changed": changed, "deleted": changed if action == "delete" else 0, "detached_tracks": total_detached, "resigned_tracks": total_resigned, "results": results}
+
+
 @router.post("/location-categories")
 def admin_create_category(request: Request, response: Response, payload: dict = Body(...), admin: dict = Depends(require_admin)):
     name_ar = clean_str(payload.get("name_ar"), 120)
@@ -783,10 +902,26 @@ def _user_admin(conn, u: dict) -> dict:
     }
 
 
+STAFF_USER_SORTS = {
+    "created_at": "created_at",
+    "name": "COALESCE(name, email) COLLATE NOCASE",
+    "email": "email COLLATE NOCASE",
+    "role": "CASE role WHEN 'ADMIN' THEN 0 WHEN 'REVIEWER' THEN 1 ELSE 2 END",
+    "locale": "locale",
+    "uploads": "(SELECT COUNT(*) FROM upload_requests WHERE user_id = users.id)",
+}
+
+
 @router.get("/users")
 def admin_list_users(request: Request, response: Response, admin: dict = Depends(require_admin)):
     q = (request.query_params.get("q") or "").strip()[:120]
     role = (request.query_params.get("role") or "").upper()
+    sort = (request.query_params.get("sort") or "").lower()
+    if sort not in STAFF_USER_SORTS:
+        sort = ""
+    order = (request.query_params.get("order") or ("desc" if sort == "created_at" else "asc")).lower()
+    if order not in ("asc", "desc"):
+        order = "asc"
     try:
         page = max(1, int(request.query_params.get("page") or 1))
         per_page = max(1, min(100, int(request.query_params.get("per_page") or 20)))
@@ -804,7 +939,12 @@ def admin_list_users(request: Request, response: Response, admin: dict = Depends
             pat = f"%{q}%"
             params += [pat, pat, pat]
         total = one(conn, f"SELECT COUNT(*) AS c FROM users WHERE {where}", params)["c"]
-        users = rows(conn, f"SELECT * FROM users WHERE {where} ORDER BY CASE role WHEN 'ADMIN' THEN 0 WHEN 'REVIEWER' THEN 1 ELSE 2 END, created_at DESC LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
+        if sort:
+            direction = "ASC" if order == "asc" else "DESC"
+            order_sql = f"ORDER BY {STAFF_USER_SORTS[sort]} {direction}, id"
+        else:
+            order_sql = "ORDER BY CASE role WHEN 'ADMIN' THEN 0 WHEN 'REVIEWER' THEN 1 ELSE 2 END, created_at DESC, id"
+        users = rows(conn, f"SELECT * FROM users WHERE {where} {order_sql} LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
         role_counts = {r["role"]: int(r["c"]) for r in rows(conn, "SELECT role, COUNT(*) AS c FROM users GROUP BY role")}
         admin_count = role_counts.get("ADMIN", 0)
         items = []
@@ -813,7 +953,7 @@ def admin_list_users(request: Request, response: Response, admin: dict = Depends
             d["is_self"] = u["id"] == admin["id"]
             d["deletable"] = u["id"] != admin["id"] and not (u["role"] == "ADMIN" and admin_count <= 1) and d["uploads_count"] == 0 and d["corrections_count"] == 0
             items.append(d)
-        return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "role_counts": role_counts, "admin_count": admin_count}
+        return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "role_counts": role_counts, "admin_count": admin_count, "sort": sort, "order": order}
     finally:
         conn.close()
 
@@ -963,6 +1103,91 @@ def admin_delete_user(user_id: str, request: Request, response: Response, admin:
     return {"deleted": True, "user_id": user_id, "history_anonymized": True}
 
 
+@router.post("/users/bulk")
+def admin_bulk_users(request: Request, response: Response, payload: dict = Body(...), admin: dict = Depends(require_admin)):
+    ids: list[str] = []
+    for raw in (payload.get("ids") or [])[:200]:
+        uid = clean_str(raw, 80)
+        if uid and uid not in ids:
+            ids.append(uid)
+    if not ids:
+        raise HTTPException(400, {"code": "no_users", "message": "Select at least one user."})
+    action = str(payload.get("action") or "").lower()
+    if action not in ("delete", "update"):
+        raise HTTPException(400, {"code": "invalid_action", "message": "Bulk user action must be delete or update."})
+    fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
+    new_role = None
+    new_locale = None
+    if action == "update":
+        if "role" in fields:
+            new_role = str(fields.get("role") or "").upper()
+            if new_role not in ROLES:
+                raise HTTPException(400, {"code": "invalid_role", "message": "Role must be REGISTERED, REVIEWER or ADMIN."})
+        if "locale" in fields:
+            new_locale = fields.get("locale")
+            if new_locale not in ("ar", "en"):
+                raise HTTPException(400, {"code": "invalid_locale", "message": "Locale must be ar or en."})
+        if new_role is None and new_locale is None:
+            raise HTTPException(400, {"code": "no_fields", "message": "Choose a role or locale to update."})
+    results: list[dict] = []
+    changed = 0
+    copy_paths: list[str] = []
+    with db(write=True) as conn:
+        for uid in ids:
+            user = one(conn, "SELECT * FROM users WHERE id = ?", (uid,))
+            if not user:
+                results.append({"id": uid, "ok": False, "error": "not_found"})
+                continue
+            if action == "delete":
+                if uid == admin["id"]:
+                    results.append({"id": uid, "ok": False, "error": "self_delete_forbidden"})
+                    continue
+                if user["role"] == "ADMIN" and scalar(conn, "SELECT COUNT(*) FROM users WHERE role = 'ADMIN'", default=0) <= 1:
+                    results.append({"id": uid, "ok": False, "error": "last_admin"})
+                    continue
+                uploads = scalar(conn, "SELECT COUNT(*) FROM upload_requests WHERE user_id = ?", (uid,), default=0)
+                corrections = scalar(conn, "SELECT COUNT(*) FROM corrections WHERE user_id = ?", (uid,), default=0)
+                if uploads or corrections:
+                    results.append({"id": uid, "ok": False, "error": "has_dependencies"})
+                    continue
+                copy_paths.extend(r["path"] for r in rows(conn, "SELECT path FROM download_copies WHERE user_id = ? AND path IS NOT NULL", (uid,)))
+                audit("user.bulk_delete", admin, "user", uid, f"Bulk-deleted user {user['email']} ({user['role']}); listening/analytics history retained anonymised", before={"email": user["email"], "name": user["name"], "role": user["role"]}, conn=conn)
+                conn.execute("DELETE FROM users WHERE id = ?", (uid,))
+                results.append({"id": uid, "ok": True})
+                changed += 1
+            else:
+                updates: dict[str, Any] = {}
+                role_changed = False
+                if new_role is not None and new_role != user["role"]:
+                    if uid == admin["id"]:
+                        results.append({"id": uid, "ok": False, "error": "self_role_change_forbidden"})
+                        continue
+                    if user["role"] == "ADMIN" and new_role != "ADMIN" and scalar(conn, "SELECT COUNT(*) FROM users WHERE role = 'ADMIN'", default=0) <= 1:
+                        results.append({"id": uid, "ok": False, "error": "last_admin"})
+                        continue
+                    updates["role"] = new_role
+                    role_changed = True
+                if new_locale is not None and new_locale != user["locale"]:
+                    updates["locale"] = new_locale
+                if not updates:
+                    results.append({"id": uid, "ok": True, "changed": False})
+                    continue
+                sets = ", ".join(f"{k} = ?" for k in updates)
+                conn.execute(f"UPDATE users SET {sets}, updated_at = ? WHERE id = ?", list(updates.values()) + [now_iso(), uid])
+                if role_changed:
+                    conn.execute("UPDATE users SET session_version = session_version + 1 WHERE id = ?", (uid,))
+                    revoke_user_sessions(conn, uid)
+                audit("user.bulk_update", admin, "user", uid, f"Bulk-updated user {user['email']}" + (" (role changed; sessions revoked)" if role_changed else ""), before={"role": user["role"], "locale": user["locale"]}, after=updates, conn=conn)
+                results.append({"id": uid, "ok": True, "changed": True, "role_changed": role_changed})
+                changed += 1
+    for p in copy_paths:
+        try:
+            Path(p).unlink(missing_ok=True)
+        except OSError:
+            pass
+    return {"ok": True, "action": action, "changed": changed, "deleted": changed if action == "delete" else 0, "results": results}
+
+
 # ===========================================================================
 # Analytics & CSV export
 # ===========================================================================
@@ -1055,15 +1280,67 @@ def admin_delete_error(error_id: int, request: Request, response: Response, admi
     return {"deleted": True}
 
 
+@router.post("/errors/bulk")
+def admin_bulk_errors(request: Request, response: Response, payload: dict = Body(...), admin: dict = Depends(require_admin)):
+    ids: list[int] = []
+    for raw in (payload.get("ids") or [])[:200]:
+        try:
+            val = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if val not in ids:
+            ids.append(val)
+    if not ids:
+        raise HTTPException(400, {"code": "no_errors", "message": "Select at least one error group."})
+    action = str(payload.get("action") or "").lower()
+    if action not in ("resolve", "delete"):
+        raise HTTPException(400, {"code": "invalid_action", "message": "Bulk error action must be resolve or delete."})
+    results: list[dict] = []
+    changed = 0
+    with db(write=True) as conn:
+        for eid in ids:
+            err = one(conn, "SELECT * FROM error_groups WHERE id = ?", (eid,))
+            if not err:
+                results.append({"id": eid, "ok": False, "error": "not_found"})
+                continue
+            if action == "resolve":
+                if not err.get("resolved_at"):
+                    conn.execute("UPDATE error_groups SET resolved_at = ?, resolved_by = ? WHERE id = ?", (now_iso(), admin["id"], eid))
+                    audit("error.bulk_resolve", admin, "error_group", str(eid), f"Bulk-resolved error group {err['error_type']} — {err['message'][:120]}", conn=conn)
+                    changed += 1
+                results.append({"id": eid, "ok": True})
+            else:
+                conn.execute("DELETE FROM error_groups WHERE id = ?", (eid,))
+                audit("error.bulk_delete", admin, "error_group", str(eid), f"Bulk-deleted error group {err['error_type']} — {err['message'][:120]}", before={"fingerprint": err["fingerprint"], "count": err["count"]}, conn=conn)
+                results.append({"id": eid, "ok": True})
+                changed += 1
+    return {"ok": True, "action": action, "changed": changed, "results": results}
+
+
 # ===========================================================================
 # Staff audit trail
 # ===========================================================================
+STAFF_AUDIT_SORTS = {
+    "created_at": "id",
+    "actor": "actor_label COLLATE NOCASE",
+    "action": "action COLLATE NOCASE",
+    "entity_type": "COALESCE(entity_type, '') COLLATE NOCASE",
+    "summary": "summary COLLATE NOCASE",
+}
+
+
 @router.get("/audit")
 def admin_audit(request: Request, response: Response, admin: dict = Depends(require_admin)):
     actor = (request.query_params.get("actor") or "").strip()[:120]
     action = (request.query_params.get("action") or "").strip()[:120]
     entity_type = (request.query_params.get("entity_type") or "").strip()[:80]
     q = (request.query_params.get("q") or "").strip()[:120]
+    sort = (request.query_params.get("sort") or "created_at").lower()
+    if sort not in STAFF_AUDIT_SORTS:
+        sort = "created_at"
+    order = (request.query_params.get("order") or "desc").lower()
+    if order not in ("asc", "desc"):
+        order = "desc"
     try:
         page = max(1, int(request.query_params.get("page") or 1))
         per_page = max(1, min(100, int(request.query_params.get("per_page") or 50)))
@@ -1086,12 +1363,13 @@ def admin_audit(request: Request, response: Response, admin: dict = Depends(requ
             where += " AND (summary LIKE ? OR entity_id LIKE ?)"
             params += [f"%{q}%", f"%{q}%"]
         total = one(conn, f"SELECT COUNT(*) AS c FROM audit_log WHERE {where}", params)["c"]
-        items = rows(conn, f"SELECT * FROM audit_log WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
+        direction = "ASC" if order == "asc" else "DESC"
+        items = rows(conn, f"SELECT * FROM audit_log WHERE {where} ORDER BY {STAFF_AUDIT_SORTS[sort]} {direction}, id DESC LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
         for it in items:
             it["before"] = pj(it.pop("before_json", None), None)
             it["after"] = pj(it.pop("after_json", None), None)
         action_prefixes = [r["prefix"] for r in rows(conn, "SELECT DISTINCT substr(action, 1, instr(action || '.', '.') - 1) AS prefix FROM audit_log ORDER BY prefix")]
-        return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "action_prefixes": action_prefixes}
+        return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "action_prefixes": action_prefixes, "sort": sort, "order": order}
     finally:
         conn.close()
 
@@ -1266,9 +1544,25 @@ def admin_delete_corpus(corpus_id: str, request: Request, response: Response, ad
     return {"deleted": True}
 
 
+STAFF_HADITH_ENTRY_SORTS = {
+    "position": "position, number, id",
+    "number": "number",
+    "book": "book_ar COLLATE NOCASE",
+    "chapter": "chapter_ar COLLATE NOCASE",
+    "reference": "COALESCE(reference, '') COLLATE NOCASE",
+    "text": "text_ar COLLATE NOCASE",
+}
+
+
 @router.get("/hadith/corpora/{corpus_id}/entries")
 def admin_list_entries(corpus_id: str, request: Request, response: Response, admin: dict = Depends(require_admin)):
     q = (request.query_params.get("q") or "").strip()[:120]
+    sort = (request.query_params.get("sort") or "position").lower()
+    if sort not in STAFF_HADITH_ENTRY_SORTS:
+        sort = "position"
+    order = (request.query_params.get("order") or "asc").lower()
+    if order not in ("asc", "desc"):
+        order = "asc"
     try:
         page = max(1, int(request.query_params.get("page") or 1))
         per_page = max(1, min(100, int(request.query_params.get("per_page") or 25)))
@@ -1286,8 +1580,11 @@ def admin_list_entries(corpus_id: str, request: Request, response: Response, adm
             where += " AND (book_ar LIKE ? OR chapter_ar LIKE ? OR text_ar LIKE ? OR CAST(number AS TEXT) LIKE ?)"
             params += [pat, pat, pat, pat]
         total = one(conn, f"SELECT COUNT(*) AS c FROM hadith_entries WHERE {where}", params)["c"]
-        entries = rows(conn, f"SELECT * FROM hadith_entries WHERE {where} ORDER BY position, number, id LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
-        return {"corpus": _corpus_view(conn, c), "items": entries, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page)}
+        direction = "ASC" if order == "asc" else "DESC"
+        orders = STAFF_HADITH_ENTRY_SORTS[sort]
+        order_sql = ", ".join(f"{part.strip()} {direction}" for part in orders.split(",")) if sort != "position" else f"position {direction}, number {direction}, id {direction}"
+        entries = rows(conn, f"SELECT * FROM hadith_entries WHERE {where} ORDER BY {order_sql} LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
+        return {"corpus": _corpus_view(conn, c), "items": entries, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "sort": sort, "order": order}
     finally:
         conn.close()
 
@@ -1358,6 +1655,32 @@ def admin_delete_entry(entry_id: str, request: Request, response: Response, admi
         conn.execute("DELETE FROM hadith_entries WHERE id = ?", (entry_id,))
         audit("hadith_entry.delete", admin, "hadith_entry", entry_id, f"Deleted Hadith entry {e['number']} ({e['book_ar']} / {e['chapter_ar']})", before={"book_ar": e["book_ar"], "chapter_ar": e["chapter_ar"], "number": e["number"]}, conn=conn)
     return {"deleted": True}
+
+
+@router.post("/hadith/entries/bulk")
+def admin_bulk_entries(request: Request, response: Response, payload: dict = Body(...), admin: dict = Depends(require_admin)):
+    ids: list[str] = []
+    for raw in (payload.get("ids") or [])[:500]:
+        eid = clean_str(raw, 80)
+        if eid and eid not in ids:
+            ids.append(eid)
+    if not ids:
+        raise HTTPException(400, {"code": "no_entries", "message": "Select at least one Hadith entry."})
+    if str(payload.get("action") or "").lower() != "delete":
+        raise HTTPException(400, {"code": "invalid_action", "message": "Bulk Hadith entry action must be delete."})
+    results: list[dict] = []
+    changed = 0
+    with db(write=True) as conn:
+        for eid in ids:
+            e = one(conn, "SELECT * FROM hadith_entries WHERE id = ?", (eid,))
+            if not e:
+                results.append({"id": eid, "ok": False, "error": "not_found"})
+                continue
+            conn.execute("DELETE FROM hadith_entries WHERE id = ?", (eid,))
+            audit("hadith_entry.delete", admin, "hadith_entry", eid, f"Bulk-deleted Hadith entry {e['number']} ({e['book_ar']} / {e['chapter_ar']})", before={"book_ar": e["book_ar"], "chapter_ar": e["chapter_ar"], "number": e["number"]}, conn=conn)
+            results.append({"id": eid, "ok": True})
+            changed += 1
+    return {"ok": True, "action": "delete", "deleted": changed, "changed": changed, "results": results}
 
 
 # ===========================================================================
@@ -1451,6 +1774,32 @@ def admin_patch_settings(request: Request, response: Response, payload: dict = B
         after = _settings_state(conn)["values"]
         audit("settings.update", admin, "settings", "system", f"Updated system settings: {', '.join(sorted(updates.keys()))}", before=before, after=after, conn=conn)
         return {"ok": True, "settings": _settings_state(conn)}
+
+
+@router.post("/outbox/bulk")
+def admin_bulk_outbox(request: Request, response: Response, payload: dict = Body(...), admin: dict = Depends(require_admin)):
+    ids: list[str] = []
+    for raw in (payload.get("ids") or [])[:200]:
+        oid = clean_str(raw, 80)
+        if oid and oid not in ids:
+            ids.append(oid)
+    if not ids:
+        raise HTTPException(400, {"code": "no_messages", "message": "Select at least one outbox message."})
+    if str(payload.get("action") or "").lower() != "delete":
+        raise HTTPException(400, {"code": "invalid_action", "message": "Bulk outbox action must be delete."})
+    results: list[dict] = []
+    changed = 0
+    with db(write=True) as conn:
+        for oid in ids:
+            row = one(conn, "SELECT * FROM notification_outbox WHERE id = ?", (oid,))
+            if not row:
+                results.append({"id": oid, "ok": False, "error": "not_found"})
+                continue
+            conn.execute("DELETE FROM notification_outbox WHERE id = ?", (oid,))
+            audit("outbox.delete", admin, "notification_outbox", oid, f"Deleted outbox message {row['channel']} to {row['recipient']} ({row['status']})", before={"recipient": row["recipient"], "subject": row["subject"], "status": row["status"]}, conn=conn)
+            results.append({"id": oid, "ok": True})
+            changed += 1
+    return {"ok": True, "action": "delete", "deleted": changed, "changed": changed, "results": results}
 
 
 # ===========================================================================

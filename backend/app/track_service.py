@@ -370,16 +370,15 @@ def resolve_track_payload(conn, payload: dict, current: dict | None = None) -> d
         riwaya_or_conductor = riwaya["name_ar"]
         subtitle_ref = format_quran_subtitle(quran_refs, surahs) if quran_refs else ""
     elif root == ROOT_HADITH:
+        # Hadith book and chapter/number sets are both optional in every form;
+        # omitted values are stored empty and lyrics generation falls back to
+        # raw transcription when no reference is available.
         hadith_book = clean_str(payload.get("hadith_book") if has("hadith_book") else (current.get("hadith_book") if current is not None else ""), 200) or None
         if has("hadith_refs"):
             hadith_refs = normalize_hadith_refs(payload.get("hadith_refs"))
         elif current is not None:
             hadith_refs = normalize_hadith_refs(payload.get("hadith_refs")) if payload.get("hadith_refs") is not None else parse_hadith_subtitle(current.get("subtitle_ref") or "")
-        if not hadith_book:
-            raise TrackValidationError("كتاب الحديث مطلوب لتسجيلات الحديث / Hadith book is required for Hadith recordings", "hadith_book_required")
-        if not hadith_refs:
-            raise TrackValidationError("فصول وأرقام الأحاديث مطلوبة / Hadith chapter/number sets are required", "hadith_refs_required")
-        riwaya_or_conductor = hadith_book
+        riwaya_or_conductor = hadith_book or ""
         subtitle_ref = format_hadith_subtitle(hadith_refs)
     else:
         if root in LYRICIST_ROOTS:

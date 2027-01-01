@@ -37,6 +37,7 @@ import { compactTags } from "../../lib/staffUtils";
 import { Badge, Button, Cover, EmptyState, Field, Modal, PageLoader, StatusBadge, Tabs, cn } from "../../components/ui";
 import { PerformersInput, PlaceInput, RecordingDateInput, TagsInput } from "../../components/inputs";
 import { HadithRefsEditor, QuranRefsEditor, type HadithRef, type QuranRef } from "./StaffWidgets";
+import { BulkActionBar, SelectAllCheckbox, SortableTh } from "./StaffTable";
 import { QuranRefs } from "../../components/QuranRefs";
 
 const TRACK_SORTS = [
@@ -47,6 +48,8 @@ const TRACK_SORTS = [
   { value: "plays", ar: "مرات التشغيل", en: "Plays" },
   { value: "version", ar: "الإصدار", en: "Version" },
   { value: "status", ar: "الحالة", en: "Status" },
+  { value: "genre", ar: "التصنيف", en: "Genre" },
+  { value: "performer", ar: "المؤدي", en: "Performer" },
 ];
 
 function genreRootOf(genreId: string, genres: any[]): string | null {
@@ -281,8 +284,8 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
             )}
             {isHadith && (
               <>
-                <Field label={l("كتاب الحديث", "Hadith book")} required><input className="input" value={hadithBook} onChange={(e) => setHadithBook(e.target.value)} maxLength={200} /></Field>
-                <Field label={l("الفصول والأرقام", "Chapters and numbers")} required><HadithRefsEditor value={hadithRefs} onChange={setHadithRefs} /></Field>
+                <Field label={l("كتاب الحديث (اختياري)", "Hadith book (optional)")}><input className="input" value={hadithBook} onChange={(e) => setHadithBook(e.target.value)} maxLength={200} /></Field>
+                <Field label={l("الفصول والأرقام (اختيارية)", "Chapters and numbers (optional)")}><HadithRefsEditor value={hadithRefs} onChange={setHadithRefs} allowEmpty /></Field>
               </>
             )}
             {isLyricist && <Field label={l("كاتب الكلمات", "Lyricist")}><input className="input" value={lyricists} onChange={(e) => setLyricists(e.target.value)} /></Field>}
@@ -360,6 +363,140 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
 }
 
 // ---------------------------------------------------------------------------
+// Bulk metadata editor
+// ---------------------------------------------------------------------------
+function BulkTrackEditModal({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
+  const { t, l, locale } = useI18n();
+  const { toast } = useToast();
+  const [options, setOptions] = useState<any | null>(null);
+  const [genreId, setGenreId] = useState("");
+  const [placeId, setPlaceId] = useState("");
+  const [addPerformers, setAddPerformers] = useState<string[]>([]);
+  const [removePerformers, setRemovePerformers] = useState<string[]>([]);
+  const [addMaqamat, setAddMaqamat] = useState<string[]>([]);
+  const [removeMaqamat, setRemoveMaqamat] = useState<string[]>([]);
+  const [addTags, setAddTags] = useState<string[]>([]);
+  const [removeTags, setRemoveTags] = useState<string[]>([]);
+  const [recDate, setRecDate] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    get("/api/options").then(setOptions).catch(() => undefined);
+  }, []);
+
+  const toggleMaqam = (list: string[], setList: (v: string[]) => void, name: string) => {
+    setList(list.includes(name) ? list.filter((x) => x !== name) : [...list, name]);
+  };
+
+  const save = async () => {
+    setError(null);
+    const fields: Record<string, any> = {};
+    if (genreId) fields.genre_id = genreId;
+    if (placeId === "__clear__") fields.place_id = null;
+    else if (placeId) fields.place_id = placeId;
+    if (addPerformers.length) fields.add_performer_names = addPerformers;
+    if (removePerformers.length) fields.remove_performer_names = removePerformers;
+    if (addMaqamat.length) fields.add_maqamat = addMaqamat;
+    if (removeMaqamat.length) fields.remove_maqamat = removeMaqamat;
+    if (addTags.length) fields.add_tags = addTags;
+    if (removeTags.length) fields.remove_tags = removeTags;
+    if (recDate.trim()) fields.recording_date = recDate.trim();
+    if (!Object.keys(fields).length) {
+      setError(l("اختر حقلاً واحداً على الأقل للتعديل الجماعي.", "Choose at least one field to bulk edit."));
+      return;
+    }
+    setBusy(true);
+    try {
+      const d = await post("/api/staff/tracks/bulk", { action: "edit", ids, fields });
+      const failed = (d.results || []).filter((r: any) => !r.ok).length;
+      toast(
+        l(
+          `عُدّلت بيانات ${arCount(d.changed, "recording")}.${failed ? ` فشل ${num(failed, locale)}.` : ""}`,
+          `Updated metadata for ${countPhrase(d.changed, "en", "recording")}.${failed ? ` ${failed} failed.` : ""}`,
+        ),
+        failed ? "info" : "success",
+      );
+      onDone();
+      onClose();
+    } catch (e) {
+      setError(errText(e, locale));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const maqamatAll: any[] = options?.maqamat || [];
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={l(`تعديل بيانات المحدد (${num(ids.length, locale)})`, `Bulk edit selected (${ids.length})`)}
+      size="lg"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>{t("cancel")}</Button>
+          <Button onClick={save} loading={busy} icon={<Save size={16} />}>{l("تطبيق التعديل", "Apply changes")}</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error && <p className="flex items-start gap-2 rounded-2xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs leading-6 text-danger"><AlertTriangle size={15} className="mt-1 shrink-0" /> {error}</p>}
+        <p className="text-xs leading-6 text-muted">{l("اترك أي حقل فارغاً لعدم تغييره. الحقول الموقّعة المعدّلة تعيد وسم الملف الرئيسي وتوقيعه وترفع الإصدار بمقدار 1.", "Leave any field empty to keep it unchanged. Edited signed fields re-tag and re-sign the master and increment its version by 1.")}</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={l("نوع التسجيل", "Recording type")}>
+            <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
+              <option value="">{l("بدون تغيير", "No change")}</option>
+              {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>)}
+            </select>
+          </Field>
+          <Field label={l("مكان التسجيل", "Recording place")}>
+            <select className="input" value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
+              <option value="">{l("بدون تغيير", "No change")}</option>
+              <option value="__clear__">{l("إزالة المكان", "Clear place")}</option>
+              {(options?.places || []).map((p: any) => <option key={p.id} value={p.id}>{locale === "ar" ? p.display_ar || p.name_ar : p.display_en || p.name_ar}</option>)}
+            </select>
+          </Field>
+        </div>
+        <Field group label={l("إضافة مؤدين", "Add performers")}>
+          <PerformersInput value={addPerformers} onChange={setAddPerformers} options={options?.performers || []} />
+        </Field>
+        <Field group label={l("إزالة مؤدين (اكتب أسماءهم كما هي)", "Remove performers (type exact names)")}>
+          <TagsInput value={removePerformers} onChange={setRemovePerformers} placeholder={l("اسم المؤدي ثم Enter…", "Performer name then Enter…")} />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={l("إضافة مقامات", "Add maqamat")}>
+            <div className="flex flex-wrap gap-1.5">
+              {maqamatAll.map((m: any) => (
+                <button key={m.name_ar} type="button" onClick={() => toggleMaqam(addMaqamat, setAddMaqamat, m.name_ar)} className={cn("chip py-1.5 transition", addMaqamat.includes(m.name_ar) && "chip-active")}>{m.name_ar}</button>
+              ))}
+            </div>
+          </Field>
+          <Field label={l("إزالة مقامات", "Remove maqamat")}>
+            <div className="flex flex-wrap gap-1.5">
+              {maqamatAll.map((m: any) => (
+                <button key={m.name_ar} type="button" onClick={() => toggleMaqam(removeMaqamat, setRemoveMaqamat, m.name_ar)} className={cn("chip py-1.5 transition", removeMaqamat.includes(m.name_ar) && "chip-active")}>{m.name_ar}</button>
+              ))}
+            </div>
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field group label={l("إضافة وسوم", "Add tags")}>
+            <TagsInput value={addTags} onChange={setAddTags} placeholder={l("وسم ثم Enter…", "Tag then Enter…")} />
+          </Field>
+          <Field group label={l("إزالة وسوم (اكتبها كما هي)", "Remove tags (exact text)")}>
+            <TagsInput value={removeTags} onChange={setRemoveTags} placeholder={l("وسم ثم Enter…", "Tag then Enter…")} />
+          </Field>
+        </div>
+        <Field group label={l("تاريخ التسجيل (فارغ = بدون تغيير)", "Recording date (empty = no change)")}>
+          <RecordingDateInput value={recDate} onChange={setRecDate} locale={locale} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Tracks management page
 // ---------------------------------------------------------------------------
 export function StaffTracksPage() {
@@ -377,6 +514,9 @@ export function StaffTracksPage() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState("");
   const editId = sp.get("edit");
   const qTimer = useRef<number | null>(null);
 
@@ -430,15 +570,29 @@ export function StaffTracksPage() {
   };
 
   const selectedIds = Array.from(selected);
-  const bulk = async (action: "publish" | "unpublish" | "delete_failed") => {
+  type BulkAction = "publish" | "unpublish" | "edit" | "delete_failed" | "retag" | "generate_lyrics" | "delete";
+  const bulk = async (action: BulkAction, extra: Record<string, any> = {}) => {
     if (!selectedIds.length) return;
     if (action === "delete_failed" && !window.confirm(l(`حذف ${countPhrase(selectedIds.length, "ar", "recording")} فاشلاً نهائياً؟`, `Permanently delete ${countPhrase(selectedIds.length, "en", "recording")}?`))) return;
+    if (action === "delete" && !extra.confirm) return;
     setBusy(action);
     try {
-      const d = await post("/api/staff/tracks/bulk", { action, ids: selectedIds });
+      const d = await post("/api/staff/tracks/bulk", { action, ids: selectedIds, ...extra });
       const failed = (d.results || []).filter((r: any) => !r.ok).length;
-      toast(action === "delete_failed" ? l(`حُذف ${arCount(d.deleted, "recording")} فاشلاً.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "recording")}.${failed ? ` ${failed} failed.` : ""}`) : l(`${action === "publish" ? "نُشر" : "أُلغي نشر"} ${arCount(d.changed, "recording")}.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `${action === "publish" ? "Published" : "Unpublished"} ${countPhrase(d.changed, "en", "recording")}.${failed ? ` ${failed} failed.` : ""}`), failed ? "info" : "success");
+      const count = action === "delete" || action === "delete_failed" ? (d.deleted ?? d.changed ?? 0) : (d.changed ?? 0);
+      const labelAr = action === "delete" ? "حُذف" : action === "delete_failed" ? "حُذف" : action === "retag" ? "أُعيد وسم" : action === "generate_lyrics" ? "أُضيف توليد كلمات" : action === "publish" ? "نُشر" : action === "unpublish" ? "أُلغي نشر" : "عُدّل";
+      const labelEn = action === "delete" ? "Deleted" : action === "delete_failed" ? "Deleted" : action === "retag" ? "Re-tagged" : action === "generate_lyrics" ? "Queued lyrics for" : action === "publish" ? "Published" : action === "unpublish" ? "Unpublished" : "Updated";
+      const failedSuffixAr = failed ? ` فشل ${num(failed, locale)}.` : "";
+      const failedSuffixEn = failed ? ` ${failed} failed.` : "";
+      toast(
+        action === "delete" || action === "delete_failed"
+          ? l(`${labelAr} ${arCount(count, "recording")}.${failedSuffixAr}`, `${labelEn} ${countPhrase(count, "en", "recording")}.${failedSuffixEn}`)
+          : l(`${labelAr} ${arCount(count, "recording")}.${failedSuffixAr}`, `${labelEn} ${countPhrase(count, "en", "recording")}.${failedSuffixEn}`),
+        failed ? "info" : "success",
+      );
       setSelected(new Set());
+      setBulkDeleteOpen(false);
+      setBulkDeleteConfirm("");
       load();
     } catch (e) {
       toast(errText(e, locale), "error");
@@ -470,11 +624,11 @@ export function StaffTracksPage() {
       setBusy(null);
     }
   };
-  const rowAction = async (track: Track, action: "publish" | "unpublish" | "retag") => {
+  const rowAction = async (track: Track, action: "publish" | "unpublish" | "retag" | "generate-lyrics") => {
     setBusy(`${action}-${track.id}`);
     try {
-      const d = await post(`/api/staff/tracks/${track.id}/${action}`, {});
-      toast(action === "publish" ? l("نُشر التسجيل.", "Track published.") : action === "unpublish" ? l("أُلغي النشر؛ أصبح مسودة للفريق فقط.", "Unpublished; now staff-only draft.") : l("أُعيد وسم الملف الرئيسي دون زيادة الإصدار.", "Master re-tagged without version bump."), "success");
+      await post(`/api/staff/tracks/${track.id}/${action}`, {});
+      toast(action === "publish" ? l("نُشر التسجيل.", "Track published.") : action === "unpublish" ? l("أُلغي النشر؛ أصبح مسودة للفريق فقط.", "Unpublished; now staff-only draft.") : action === "retag" ? l("أُعيد وسم الملف الرئيسي دون زيادة الإصدار.", "Master re-tagged without version bump.") : l("أُضيف توليد الكلمات إلى قائمة المهام.", "Lyrics generation queued."), "success");
       load(true);
     } catch (e) {
       toast(errText(e, locale), "error");
@@ -492,8 +646,18 @@ export function StaffTracksPage() {
     { id: "PROCESSING", label: l("قيد المعالجة", "Processing"), count: counts.PROCESSING || 0 },
     { id: "FAILED", label: l("فاشلة", "Failed"), count: counts.FAILED || 0 },
   ];
-  const effectiveOrder = order;
+  const effectiveOrder: "asc" | "desc" = order === "asc" ? "asc" : "desc";
   const allChecked = items.length > 0 && items.every((i) => selected.has(i.id));
+  const someChecked = selected.size > 0 && !allChecked;
+  const selectedFailed = items.filter((i) => selected.has(i.id) && i.status === "FAILED").length;
+  const sortByHeader = (key: string) => {
+    if (sort === key) setOrder(order === "asc" ? "desc" : "asc");
+    else {
+      setSort(key);
+      setOrder(key === "title" || key === "status" ? "asc" : "desc");
+    }
+    setPage(1);
+  };
 
   return (
     <div className="space-y-5">
@@ -525,15 +689,15 @@ export function StaffTracksPage() {
         </div>
       </div>
 
-      {selectedIds.length > 0 && (
-        <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="panel flex flex-wrap items-center gap-2 border-gold/40 p-3">
-          <span className="rounded-full bg-gold/15 px-3 py-1 text-xs font-bold text-gold">{l(`المحدد: ${num(selectedIds.length, locale)}`, `Selected: ${selectedIds.length}`)}</span>
-          <Button size="sm" variant="secondary" onClick={() => bulk("publish")} loading={busy === "publish"} icon={<Send size={14} />}>{l("نشر المحدد", "Publish selected")}</Button>
-          <Button size="sm" variant="secondary" onClick={() => bulk("unpublish")} loading={busy === "unpublish"} icon={<XCircle size={14} />}>{l("إلغاء نشر المحدد", "Unpublish selected")}</Button>
-          {status === "FAILED" && <Button size="sm" variant="danger" onClick={() => bulk("delete_failed")} loading={busy === "delete_failed"} icon={<Trash2 size={14} />}>{l("حذف الفاشلة المحددة", "Delete selected failed")}</Button>}
-          <button type="button" onClick={() => setSelected(new Set())} className="btn-icon h-8 w-8"><X size={14} /></button>
-        </motion.div>
-      )}
+      <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
+        <Button size="sm" variant="secondary" onClick={() => bulk("publish")} loading={busy === "publish"} icon={<Send size={14} />}>{l("نشر المحدد", "Publish selected")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => bulk("unpublish")} loading={busy === "unpublish"} icon={<XCircle size={14} />}>{l("إلغاء نشر المحدد", "Unpublish selected")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => setBulkEditOpen(true)} loading={busy === "edit"} icon={<Edit3 size={14} />}>{l("تعديل البيانات والوسوم", "Edit metadata & tags")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => bulk("generate_lyrics")} loading={busy === "generate_lyrics"} icon={<Wand2 size={14} />}>{l("توليد كلمات المحدد", "Generate lyrics")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => bulk("retag")} loading={busy === "retag"} icon={<RefreshCw size={14} />}>{l("إعادة وسم المحدد", "Re-tag selected")}</Button>
+        {selectedFailed > 0 && <Button size="sm" variant="danger" onClick={() => bulk("delete_failed")} loading={busy === "delete_failed"} icon={<Trash2 size={14} />}>{l(`حذف الفاشلة المحددة (${num(selectedFailed, locale)})`, `Delete selected failed (${selectedFailed})`)}</Button>}
+        {staff?.role === "ADMIN" && <Button size="sm" variant="danger" onClick={() => { setBulkDeleteConfirm(""); setBulkDeleteOpen(true); }} icon={<Trash2 size={14} />}>{l("حذف المحدد نهائياً", "Delete selected permanently")}</Button>}
+      </BulkActionBar>
 
       {loading && !data ? <PageLoader /> : !items.length ? (
         <EmptyState icon={<AudioLines size={28} />} title={l("لا توجد تسجيلات مطابقة", "No matching tracks")} description={l("جرّب حالة أخرى أو غيّر كلمة البحث.", "Try another status tab or change the search query.")} />
@@ -542,12 +706,19 @@ export function StaffTracksPage() {
           <table className="table-base min-w-[1040px]">
             <thead>
               <tr>
-                <th className="w-8"><input type="checkbox" className="h-4 w-4 accent-[rgb(var(--c-brand))]" checked={allChecked} onChange={(e) => setSelected(e.target.checked ? new Set(items.map((i) => i.id)) : new Set())} aria-label={l("تحديد الكل", "Select all")} /></th>
-                <th>{l("التسجيل", "Recording")}</th>
-                <th>{l("الحالة / الإصدار", "Status / version")}</th>
-                <th>{l("التصنيف والمؤدون", "Genre & performers")}</th>
-                <th>{l("المدة والاستماع", "Duration & plays")}</th>
-                <th>{l("آخر تحديث", "Updated")}</th>
+                <th className="w-8">
+                  <SelectAllCheckbox
+                    checked={allChecked}
+                    indeterminate={someChecked}
+                    onChange={(checked) => setSelected(checked ? new Set(items.map((i) => i.id)) : new Set())}
+                    label={l("تحديد الكل", "Select all")}
+                  />
+                </th>
+                <SortableTh label={l("التسجيل", "Recording")} sortKey="title" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("الحالة / الإصدار", "Status / version")} sortKey="status" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("التصنيف والمؤدون", "Genre & performers")} sortKey="genre" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("المدة والاستماع", "Duration & plays")} sortKey="duration" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("آخر تحديث", "Updated")} sortKey="updated_at" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <th className="text-end">{l("إجراءات", "Actions")}</th>
               </tr>
             </thead>
@@ -583,6 +754,7 @@ export function StaffTracksPage() {
                       {tr.status === "READY" && <button type="button" className="btn-secondary btn-sm !px-2.5 !py-1" onClick={() => rowAction(tr, "unpublish")} disabled={busy === `unpublish-${tr.id}`} title={l("إلغاء النشر", "Unpublish")}>{l("إلغاء النشر", "Unpublish")}</button>}
                       <button type="button" className="btn-icon h-8 w-8" onClick={() => openEdit(tr.id)} title={l("تعديل", "Edit")} aria-label={l("تعديل", "Edit")}><Edit3 size={14} /></button>
                       <Link to={to(`/staff/lyrics/${tr.id}`)} className="btn-icon h-8 w-8" onClick={(e) => e.stopPropagation()} title={l("محرر الكلمات", "Lyrics editor")} aria-label={l("محرر الكلمات", "Lyrics editor")}><Mic2 size={14} /></Link>
+                      {(tr.status === "READY" || tr.status === "DRAFT") && tr.lyrics_status !== "APPROVED" && <button type="button" className="btn-icon h-8 w-8" onClick={() => rowAction(tr, "generate-lyrics")} disabled={busy === `generate-lyrics-${tr.id}`} title={l("توليد كلمات", "Generate lyrics")} aria-label={l("توليد كلمات", "Generate lyrics")}><Wand2 size={14} /></button>}
                       {tr.master_available && <button type="button" className="btn-icon h-8 w-8" onClick={() => rowAction(tr, "retag")} disabled={busy === `retag-${tr.id}`} title={l("إعادة وسم (دون زيادة الإصدار)", "Re-tag (no version bump)")} aria-label={l("إعادة وسم", "Re-tag")}><RefreshCw size={14} /></button>}
                     </div>
                   </td>
@@ -600,6 +772,42 @@ export function StaffTracksPage() {
         </div>
       )}
       {editId && <StaffTrackEditModal key={editId} trackId={editId} onClose={closeEdit} onSaved={() => load(true)} />}
+      {bulkEditOpen && selectedIds.length > 0 && <BulkTrackEditModal ids={selectedIds} onClose={() => setBulkEditOpen(false)} onDone={() => { setSelected(new Set()); load(); }} />}
+      <Modal
+        open={bulkDeleteOpen}
+        onClose={() => setBulkDeleteOpen(false)}
+        title={l("تأكيد الحذف النهائي الجماعي", "Confirm permanent bulk deletion")}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setBulkDeleteOpen(false)} disabled={busy === "delete"}>{t("cancel")}</Button>
+            <Button
+              variant="danger"
+              onClick={() => bulk("delete", { confirm: true })}
+              loading={busy === "delete"}
+              disabled={bulkDeleteConfirm.trim() !== "DELETE"}
+              icon={<Trash2 size={15} />}
+            >
+              {l(`حذف ${arCount(selectedIds.length, "recording")} نهائياً`, `Delete ${countPhrase(selectedIds.length, "en", "recording")} permanently`)}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-7 text-muted">
+          {l(
+            `سيُحذف ${arCount(selectedIds.length, "recording")} نهائياً مع الملفات الرئيسية ونسخ البث والصوت المصغّر والأغلفة ونسخ التنزيل وكل الإشارات المكتبية. يبقى سجل الإثبات غير القابل للتعديل. اكتب DELETE للتأكيد.`,
+            `This will permanently delete ${countPhrase(selectedIds.length, "en", "recording")} with masters, streaming renditions, waveforms, artwork, download copies and all library references. The immutable provenance registry remains. Type DELETE to confirm.`,
+          )}
+        </p>
+        <input
+          className="input mt-3 ltr"
+          dir="ltr"
+          value={bulkDeleteConfirm}
+          onChange={(e) => setBulkDeleteConfirm(e.target.value)}
+          placeholder="DELETE"
+          autoFocus
+        />
+      </Modal>
     </div>
   );
 }
@@ -780,8 +988,8 @@ export function StaffAddPage() {
         <h1 className="font-display text-2xl font-bold">{l("الإضافة المباشرة والدفعية", "Direct-add & batch-add")}</h1>
         <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">
           {isAdmin
-            ? l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار 1، أو أضف أي عدد من الملفات المشبعة بوسوم تحبير المضمّنة دون حدّ للعدد أو الوقت (للمدير). تُنشأ المؤدون والأماكن غير الموجودة تلقائياً، والرواية الافتراضية حفص إن لم تُحدَّد، ومراجع السور اختيارية. الكلمات معطّلة للدفعة.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add any number of files carrying embedded Tahbeer tags with no file-count or time limit (admin). Missing performers and places are created automatically, riwaya defaults to Hafs when unspecified, and surah references are optional. Lyrics are disabled for batches.")
-            : l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار 1، أو أضف حتى 50 ملفاً مشبعاً بوسوم تحبير المضمّنة. تُنشأ المؤدون والأماكن غير الموجودة تلقائياً، والرواية الافتراضية حفص إن لم تُحدَّد، ومراجع السور اختيارية. الإضافة الدفعية تتطلب مطابقة تامة للتصنيفات وتُعطّل الكلمات تلقائياً.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add up to 50 files carrying embedded Tahbeer tags. Missing performers and places are created automatically, riwaya defaults to Hafs when unspecified, and surah references are optional. Batch-add requires exact taxonomy matches and disables lyrics by default.")}
+            ? l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار 1، أو أضف أي عدد من الملفات المشبعة بوسوم تحبير المضمّنة دون حدّ للعدد أو الوقت (للمدير). تُنشأ المؤدون والأماكن غير الموجودة تلقائياً، والرواية الافتراضية حفص إن لم تُحدَّد، ومراجع السور وبيانات الحديث اختيارية. الكلمات معطّلة للدفعة.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add any number of files carrying embedded Tahbeer tags with no file-count or time limit (admin). Missing performers and places are created automatically, riwaya defaults to Hafs when unspecified, and surah references and Hadith details are optional. Lyrics are disabled for batches.")
+            : l("أضف تسجيلاً واحداً بنموذج بيانات كامل يُنشر بعد المعالجة بالإصدار 1، أو أضف حتى 50 ملفاً مشبعاً بوسوم تحبير المضمّنة. تُنشأ المؤدون والأماكن غير الموجودة تلقائياً، والرواية الافتراضية حفص إن لم تُحدَّد، ومراجع السور وبيانات الحديث اختيارية. الإضافة الدفعية تتطلب مطابقة تامة للتصنيفات وتُعطّل الكلمات تلقائياً.", "Add a single recording with a complete metadata form (published at version 1 after processing), or add up to 50 files carrying embedded Tahbeer tags. Missing performers and places are created automatically, riwaya defaults to Hafs when unspecified, and surah references and Hadith details are optional. Batch-add requires exact taxonomy matches and disables lyrics by default.")}
         </p>
       </div>
       <Tabs value={tab} onChange={(v) => setTab(v as any)} className="w-fit" tabs={[{ id: "direct", label: l("إضافة مباشرة (ملف واحد)", "Direct-add (one file)") }, { id: "batch", label: isAdmin ? l("إضافة دفعية (عدد غير محدود)", "Batch-add (unlimited files)") : l(`إضافة دفعية (حتى ${num(maxBatch, locale)} ملفاً)`, `Batch-add (up to ${maxBatch} files)`) }]} />
@@ -858,8 +1066,8 @@ export function StaffAddPage() {
               )}
               {isHadith && (
                 <>
-                  <Field label={l("كتاب الحديث", "Hadith book")} required><input className="input" value={hadithBook} onChange={(e) => setHadithBook(e.target.value)} maxLength={200} /></Field>
-                  <Field label={l("الفصول والأرقام", "Chapters and numbers")} required><HadithRefsEditor value={hadithRefs} onChange={setHadithRefs} /></Field>
+                  <Field label={l("كتاب الحديث (اختياري)", "Hadith book (optional)")}><input className="input" value={hadithBook} onChange={(e) => setHadithBook(e.target.value)} maxLength={200} /></Field>
+                  <Field label={l("الفصول والأرقام (اختيارية)", "Chapters and numbers (optional)")}><HadithRefsEditor value={hadithRefs} onChange={setHadithRefs} allowEmpty /></Field>
                 </>
               )}
               {isLyricist && <Field label={l("كاتب الكلمات", "Lyricist")}><input className="input" value={lyricists} onChange={(e) => setLyricists(e.target.value)} /></Field>}
@@ -906,7 +1114,7 @@ export function StaffAddPage() {
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           <section className="panel p-5">
             <h2 className="mb-2 font-display text-lg font-bold">{l("ملفات الدفعة", "Batch files")}</h2>
-            <p className="mb-3 text-xs leading-6 text-muted">{l("تُقرأ البيانات المضمّنة من وسوم الملفات نفسها (العنوان، المؤدون، المكان، المقامات، التصنيف، التاريخ، الرواية/الكتاب، العنوان الفرعي/الفصول). يجب أن يطابق التصنيف والمقامات القيم المعتمدة، بينما تُنشأ المؤدون والأماكن غير الموجودة تلقائياً. الرواية اختيارية وافتراضياً حفص، ومراجع السور والآيات اختيارية، أما كتب ومراجع الحديث فتبقى مطلوبة. الكلمات معطّلة لهذه الدفعة.", "Embedded metadata fields are read from each file’s own tags (title, performers, place, maqamat, genre, date, riwaya/book, subtitle/chapters). Genre and maqamat must match approved values exactly, while missing performers and places are created automatically. Riwaya is optional and defaults to Hafs, surah/ayah references are optional, and Hadith books/references remain required. Lyrics are disabled for the batch.")}</p>
+            <p className="mb-3 text-xs leading-6 text-muted">{l("تُقرأ البيانات المضمّنة من وسوم الملفات نفسها (العنوان، المؤدون، المكان، المقامات، التصنيف، التاريخ، الرواية/الكتاب، العنوان الفرعي/الفصول). يجب أن يطابق التصنيف والمقامات القيم المعتمدة، بينما تُنشأ المؤدون والأماكن غير الموجودة تلقائياً. الرواية اختيارية وافتراضياً حفص، ومراجع السور والآيات وبيانات الحديث (الكتاب والفصول) اختيارية. الكلمات معطّلة لهذه الدفعة.", "Embedded metadata fields are read from each file’s own tags (title, performers, place, maqamat, genre, date, riwaya/book, subtitle/chapters). Genre and maqamat must match approved values exactly, while missing performers and places are created automatically. Riwaya is optional and defaults to Hafs, surah/ayah references are optional, and Hadith details (book and chapters) are optional. Lyrics are disabled for the batch.")}</p>
             <div onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={(e) => { e.preventDefault(); setDragOver(false); addBatchFiles(e.dataTransfer.files); }} className={cn("flex flex-col items-center justify-center gap-2.5 rounded-3xl border-2 border-dashed p-7 text-center transition", dragOver ? "border-gold bg-gold/[0.06]" : "border-line bg-bg/40 hover:border-gold/50")}>
               <div className="grid h-14 w-14 place-items-center rounded-2xl bg-gold/15 text-gold"><UploadCloud size={26} /></div>
               <div className="font-bold">{l("اسحب عدة ملفات صوتية هنا أو اخترها", "Drop multiple audio files here or choose them")}</div>

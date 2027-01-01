@@ -60,7 +60,7 @@ export function QuranRefsEditor({ value, onChange, surahs, allowEmpty = false }:
   );
 }
 
-export function HadithRefsEditor({ value, onChange }: { value: HadithRef[]; onChange: (v: HadithRef[]) => void }) {
+export function HadithRefsEditor({ value, onChange, allowEmpty = false }: { value: HadithRef[]; onChange: (v: HadithRef[]) => void; allowEmpty?: boolean }) {
   const { l, locale } = useI18n();
   const [chapter, setChapter] = useState("");
   const [nums, setNums] = useState("");
@@ -98,7 +98,7 @@ export function HadithRefsEditor({ value, onChange }: { value: HadithRef[]; onCh
         <Button type="button" size="sm" variant="secondary" className="h-9" onClick={add} disabled={!chapter.trim()} icon={<Plus size={14} />}>{l("إضافة", "Add")}</Button>
       </div>
       {value.length === 0 ? (
-        <p className="rounded-xl bg-surface2/60 px-3 py-2 text-[11px] text-muted">{l("أضف فصلاً واحداً على الأقل مع أرقام الأحاديث (أو اترك الأرقام فارغة ليشمل الباب كاملاً).", "Add at least one chapter with hadith numbers (or leave numbers empty for the whole chapter).")}</p>
+        <p className="rounded-xl bg-surface2/60 px-3 py-2 text-[11px] text-muted">{allowEmpty ? l("لا توجد فصول وأرقام (اختياري).", "No chapter/number sets (optional).") : l("أضف فصلاً واحداً على الأقل مع أرقام الأحاديث (أو اترك الأرقام فارغة ليشمل الباب كاملاً).", "Add at least one chapter with hadith numbers (or leave numbers empty for the whole chapter).")}</p>
       ) : (
         <ul className="flex flex-wrap gap-1.5">
           {value.map((ref, i) => (

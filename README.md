@@ -35,9 +35,10 @@ Role-based access: `REGISTERED` (listener), `REVIEWER`, `ADMIN`.
 
 - Dashboard, job queue with status/retry visibility.
 - Upload review queue with audio stream, waveform, artwork, analysis snapshot and structured approve/reject with reason.
-- Tracks management: edit metadata, artwork (upload or remote fetch with SSRF protection), publish/unpublish, retag, regenerate lyrics, permanent delete, bulk actions.
+- Tracks management: edit metadata, artwork (upload or remote fetch with SSRF protection), publish/unpublish, retag, regenerate lyrics, permanent delete, and bulk actions (publish/unpublish, bulk metadata/tag/maqama/performer/date edits, lyrics generation, retag, delete failed, admin permanent delete).
+- All staff tables (tracks, uploads, performers, places, users, audit, recommendation runs, outbox) support sortable columns, search/filter controls, row selection, and contextual bulk actions. Audit and recommendation-history tables provide copy/expand bulk actions rather than destructive edits.
 - Lyrics workflow: queue, draft editor, generate-from-audio (local faster-whisper ASR + exact-text word-timestamp alignment to Quran/hadith/adhan units), approve, unpublish.
-- Direct add and batch add with full metadata; direct-add shows a local audio preview player as soon as a file is selected or dropped. Batch-add reads embedded tags, auto-creates missing performers and places, treats `riwaya` (default Hafs) and `quran_refs` as optional, and has no file-count or time/rate limit for admins while reviewers remain capped at 50 files per request.
+- Direct add and batch add with full metadata; direct-add shows a local audio preview player as soon as a file is selected or dropped. Batch-add reads embedded tags, auto-creates missing performers and places, treats `riwaya` (default Hafs), `quran_refs`, Hadith book and Hadith chapter/number sets as optional in all forms, and has no file-count or time/rate limit for admins while reviewers remain capped at 50 files per request.
 - Corrections review with evidence, feedback responses.
 - Taxonomy: genres (hierarchical), maqamat, riwayat, location categories, places, performers (with photos).
 - Curated sections, recommendations tuning, hadith corpora/entries.

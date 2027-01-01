@@ -45,6 +45,7 @@ import { del, errText, get, patch, post, put, uploadWithProgress } from "../../l
 import { formatBytes, formatDateTime, formatDuration, num, timeAgo, countPhrase, arCount } from "../../lib/format";
 import { prettyJson } from "../../lib/staffUtils";
 import { Avatar, Badge, Button, EmptyState, Field, Modal, PageLoader, Spinner, StatusBadge, Tabs, Toggle, cn } from "../../components/ui";
+import { BulkActionBar, SelectAllCheckbox, SortableTh, useTableSort } from "./StaffTable";
 
 function AdminHeader({ title, desc, actions }: { title: string; desc?: string; actions?: React.ReactNode }) {
   return (
@@ -531,13 +532,17 @@ export function StaffPerformersAdminPage() {
   const [editing, setEditing] = useState<any | null | "new">(null);
   const [form, setForm] = useState<any>({});
   const [busy, setBusy] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkForm, setBulkForm] = useState({ role_label_ar: "", role_label_en: "", name_en: "" });
   const photoRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setData(await get(`/api/staff/performers?q=${encodeURIComponent(q.trim())}`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+    try { setData(await get(`/api/staff/performers?q=${encodeURIComponent(q.trim())}`)); setSelected(new Set()); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
   }, [q, toast, locale]);
   useEffect(() => { load(); }, [load]);
 
@@ -581,16 +586,56 @@ export function StaffPerformersAdminPage() {
     try { await del(`/api/staff/performers/${deleteTarget.id}`); toast(l("حُذف المؤدي.", "Performer deleted."), "success"); setDeleteTarget(null); load(); } catch (e) { toast(errText(e, locale), "error"); setDeleteTarget(null); } finally { setBusy(false); }
   };
   const items = data?.items || [];
+  const { sortKey, order, toggleSort, sorted } = useTableSort(items, {
+    name: (p: any) => p.name_ar,
+    role: (p: any) => p.role_label_ar,
+    letter: (p: any) => p.search_letter,
+    tracks: (p: any) => p.track_count,
+  }, "name", "asc");
+  const selectedIds = Array.from(selected);
+  const allSelected = sorted.length > 0 && sorted.every((p: any) => selected.has(p.id));
+  const someSelected = selected.size > 0 && !allSelected;
+  const bulkPerformers = async (action: "delete" | "update") => {
+    const ids = Array.from(selected);
+    if (!ids.length) return;
+    if (action === "delete" && !window.confirm(l(`حذف ${countPhrase(ids.length, "ar", "performer")} غير المستخدمين؟`, `Delete ${countPhrase(ids.length, "en", "performer")} not used by recordings?`))) return;
+    const fields = action === "update" ? Object.fromEntries(Object.entries(bulkForm).filter(([, v]) => v.trim())) : undefined;
+    if (action === "update" && (!fields || !Object.keys(fields).length)) {
+      toast(l("أدخل حقلاً واحداً على الأقل للتعديل.", "Enter at least one field to update."), "info");
+      return;
+    }
+    setBulkBusy(`bulk-${action}`);
+    try {
+      const d = await post("/api/staff/performers/bulk", { action, ids, fields });
+      const failed = (d.results || []).filter((r: any) => !r.ok).length;
+      toast(action === "delete"
+        ? l(`حُذف ${countPhrase(d.deleted, "ar", "performer")}.${failed ? ` تُخطي ${num(failed, locale)} (مستخدم أو غير موجود).` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "performer")}.${failed ? ` Skipped ${failed} (in use or missing).` : ""}`)
+        : l(`حُدّث ${countPhrase(d.changed, "ar", "performer")}.`, `Updated ${countPhrase(d.changed, "en", "performer")}.`), failed && action === "delete" ? "info" : "success");
+      setSelected(new Set()); setBulkOpen(false); setBulkForm({ role_label_ar: "", role_label_en: "", name_en: "" }); load();
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setBulkBusy(null); }
+  };
   return (
     <div className="space-y-5">
       <AdminHeader title={l("إدارة المؤدين", "Performers")} desc={l("أدر الأسماء المعتمدة بالعربية والإنجليزية والأدوار والنبذ والصور. تغيير الاسم العربي حقل موقّع في الملفات الرئيسية، لذا يعيد النظام وسم جميع تسجيلات المؤدي وتوقيعها ويرفع إصداراتها بمقدار 1.", "Manage Arabic/English names, roles, bios and photos. The Arabic name is signed in masters, so renaming re-tags/re-signs every recording by this performer and increments versions by 1.")} actions={<><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث عن مؤدٍ…", "Search performers…")} /></div><Button onClick={() => open("new")} icon={<UserPlus size={16} />}>{l("مؤدٍ جديد", "New performer")}</Button></>} />
+      <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
+        <Button size="sm" variant="secondary" onClick={() => setBulkOpen(true)} icon={<Edit3 size={14} />}>{l("تعديل الأدوار/الأسماء", "Edit roles/names")}</Button>
+        <Button size="sm" variant="danger" onClick={() => bulkPerformers("delete")} loading={bulkBusy === "bulk-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد", "Delete selected")}</Button>
+      </BulkActionBar>
       {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مؤدون", "No performers")} /> : (
         <div className="panel overflow-x-auto">
           <table className="table-base min-w-[820px]">
-            <thead><tr><th>{l("المؤدي", "Performer")}</th><th>{l("الدور", "Role")}</th><th>{l("الحرف", "Letter")}</th><th>{l("التسجيلات", "Recordings")}</th><th className="text-end">{l("إجراءات", "Actions")}</th></tr></thead>
+            <thead><tr>
+              <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(sorted.map((p: any) => p.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
+              <SortableTh label={l("المؤدي", "Performer")} sortKey="name" sort={sortKey} order={order} onSort={toggleSort} />
+              <SortableTh label={l("الدور", "Role")} sortKey="role" sort={sortKey} order={order} onSort={toggleSort} />
+              <SortableTh label={l("الحرف", "Letter")} sortKey="letter" sort={sortKey} order={order} onSort={toggleSort} />
+              <SortableTh label={l("التسجيلات", "Recordings")} sortKey="tracks" sort={sortKey} order={order} onSort={toggleSort} />
+              <th className="text-end">{l("إجراءات", "Actions")}</th>
+            </tr></thead>
             <tbody>
-              {items.map((p: any) => (
-                <tr key={p.id} className="hover:bg-surface2/40">
+              {sorted.map((p: any) => (
+                <tr key={p.id} className={cn("hover:bg-surface2/40", selected.has(p.id) && "bg-gold/[0.06]")}>
+                  <td><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={selected.has(p.id)} onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
                   <td><div className="flex items-center gap-3"><Avatar name={p.name_ar} photoUrl={p.photo_url} size={44} /><div><div className="font-bold">{p.name_ar}</div><div className="text-[11px] text-muted ltr">{p.name_en}</div></div></div></td>
                   <td><div className="text-xs font-semibold">{p.role_label_ar}</div><div className="text-[10px] text-muted ltr">{p.role_label_en}</div></td>
                   <td><span className="grid h-8 w-8 place-items-center rounded-xl bg-gold/15 font-display font-bold text-gold">{p.search_letter}</span></td>
@@ -602,6 +647,16 @@ export function StaffPerformersAdminPage() {
           </table>
         </div>
       )}
+      <Modal open={bulkOpen} onClose={() => setBulkOpen(false)} title={l(`تعديل بيانات المحدد (${num(selectedIds.length, locale)})`, `Bulk edit selected (${selectedIds.length})`)} size="md" footer={<><Button variant="secondary" onClick={() => setBulkOpen(false)} disabled={!!bulkBusy}>{t("cancel")}</Button><Button onClick={() => bulkPerformers("update")} loading={bulkBusy === "bulk-update"} icon={<Save size={16} />}>{l("تطبيق التعديل", "Apply changes")}</Button></>}>
+        <div className="space-y-4">
+          <p className="text-xs leading-6 text-muted">{l("اترك أي حقل فارغاً لعدم تغييره. الاسم العربي مستثنى من التعديل الجماعي لأنه يعيد توقيع التسجيلات.", "Leave any field empty to keep it unchanged. Arabic names are excluded from bulk edit because renaming re-signs recordings.")}</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={l("الدور بالعربية", "Role label (Arabic)")}><input className="input" value={bulkForm.role_label_ar} onChange={(e) => setBulkForm({ ...bulkForm, role_label_ar: e.target.value })} maxLength={80} /></Field>
+            <Field label={l("الدور بالإنجليزية", "Role label (English)")}><input className="input ltr" dir="ltr" value={bulkForm.role_label_en} onChange={(e) => setBulkForm({ ...bulkForm, role_label_en: e.target.value })} maxLength={80} /></Field>
+          </div>
+          <Field label={l("الاسم بالإنجليزية", "English name")}><input className="input ltr" dir="ltr" value={bulkForm.name_en} onChange={(e) => setBulkForm({ ...bulkForm, name_en: e.target.value })} maxLength={160} /></Field>
+        </div>
+      </Modal>
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing === "new" ? l("مؤدٍ جديد", "New performer") : l(`تعديل «${editing?.name_ar}»`, `Edit “${editing?.name_ar}”`)} size="lg" footer={<><Button variant="secondary" onClick={() => setEditing(null)}>{t("cancel")}</Button><Button onClick={save} loading={busy} icon={<Save size={16} />}>{t("save")}</Button></>}>
         <div className="space-y-4">
           <ErrorBanner message={error} />
@@ -650,9 +705,15 @@ export function StaffPlacesAdminPage() {
   const [catName, setCatName] = useState("");
   const [catEn, setCatEn] = useState("");
   const [catEdit, setCatEdit] = useState<any | null>(null);
+  const [q, setQ] = useState("");
+  const [catFilter, setCatFilter] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkForm, setBulkForm] = useState({ category_id: "", precision: "" });
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    try { setData(await get("/api/staff/places")); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+    try { setData(await get("/api/staff/places")); setSelected(new Set()); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
   }, [toast, locale]);
   useEffect(() => { load(); }, [load]);
 
@@ -693,21 +754,89 @@ export function StaffPlacesAdminPage() {
     try { await del(`/api/staff/location-categories/${c.id}`); toast(l("حُذفت الفئة.", "Category deleted."), "success"); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
   };
 
-  if (loading && !data) return <PageLoader />;
-  const places = data?.items || [];
+  const allPlaces = data?.items || [];
   const cats = data?.categories || [];
   const precLabel: Record<string, [string, string]> = { exact: ["دقيق", "Exact"], approximate: ["تقريبي", "Approximate"], city: ["على مستوى المدينة", "City-level"], region: ["على مستوى المنطقة", "Region-level"] };
+  const filteredPlaces = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return allPlaces.filter((p: any) => {
+      if (catFilter === "__none__") { if (p.category_id) return false; }
+      else if (catFilter && p.category_id !== catFilter) return false;
+      if (!needle) return true;
+      return [p.name_ar, p.display_ar, p.display_en, p.city_ar, p.city_en, p.country_ar, p.country_en, p.category?.name_ar, p.category?.name_en].filter(Boolean).join(" ").toLowerCase().includes(needle);
+    });
+  }, [allPlaces, q, catFilter]);
+  const { sortKey, order, toggleSort, sorted: places } = useTableSort(filteredPlaces, {
+    name: (p: any) => p.name_ar,
+    city: (p: any) => p.city_ar,
+    category: (p: any) => p.category?.name_ar || "",
+    coordinates: (p: any) => (p.latitude != null ? Number(p.latitude) : -999),
+    tracks: (p: any) => p.track_count,
+  }, "name", "asc");
+  const selectedIds = Array.from(selected);
+  const allSelected = places.length > 0 && places.every((p: any) => selected.has(p.id));
+  const someSelected = selected.size > 0 && !allSelected;
+  const bulkPlaces = async (action: "delete" | "update") => {
+    const ids = Array.from(selected);
+    if (!ids.length) return;
+    if (action === "delete" && !window.confirm(l(`حذف ${countPhrase(ids.length, "ar", "place")}؟ ستُفصل تسجيلاتها المرتبطة وتُعاد توقيعها مع رفع الإصدار لكل منها.`, `Delete ${countPhrase(ids.length, "en", "place")}? Linked recordings will be detached and re-signed with a version increment each.`))) return;
+    const fields: Record<string, any> = {};
+    if (action === "update") {
+      if (bulkForm.category_id === "__clear__") fields.category_id = null;
+      else if (bulkForm.category_id) fields.category_id = bulkForm.category_id;
+      if (bulkForm.precision) fields.precision = bulkForm.precision;
+      if (!Object.keys(fields).length) {
+        toast(l("اختر فئة أو دقة للتعديل.", "Choose a category or precision to update."), "info");
+        return;
+      }
+    }
+    setBulkBusy(`bulk-${action}`);
+    try {
+      const d = await post("/api/staff/places/bulk", { action, ids, fields: action === "update" ? fields : undefined });
+      const failed = (d.results || []).filter((r: any) => !r.ok).length;
+      toast(action === "delete"
+        ? l(`حُذف ${countPhrase(d.deleted, "ar", "place")} وفُصل ${countPhrase(d.detached_tracks, "ar", "recording")}؛ أُعيد توقيع ${countPhrase(d.resigned_tracks, "ar", "recording")}.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "place")}, detached ${countPhrase(d.detached_tracks, "en", "recording")} and re-signed ${countPhrase(d.resigned_tracks, "en", "recording")}.${failed ? ` ${failed} failed.` : ""}`)
+        : l(`حُدّث ${countPhrase(d.changed, "ar", "place")}؛ أُعيد توقيع ${countPhrase(d.resigned_tracks, "ar", "recording")}.`, `Updated ${countPhrase(d.changed, "en", "place")}; re-signed ${countPhrase(d.resigned_tracks, "en", "recording")}.`), failed ? "info" : "success");
+      setSelected(new Set()); setBulkOpen(false); setBulkForm({ category_id: "", precision: "" }); load();
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setBulkBusy(null); }
+  };
+  if (loading && !data) return <PageLoader />;
   return (
     <div className="space-y-6">
       <AdminHeader title={l("أماكن التسجيل وفئات المواقع", "Recording places & location categories")} desc={l("أدر الأماكن بإحداثياتها ودقتها وفئتها، وفئات المواقع. تعديل اسم المكان أو مدينته أو دولته أو إحداثياته أو فئته يعيد توقيع التسجيلات المرتبطة به ويزيد إصداراتها بمقدار 1. حذف مكان يفصل تسجيلاته (مكان غير معروف) ويعيد توقيعها، ويمكن إسناد أماكن جديدة لها لاحقاً.", "Manage places with coordinates, precision and category, plus location categories. Editing a place’s name, city, country, coordinates or category re-signs linked recordings (+1 version). Deleting a place detaches its recordings (unknown place) and re-signs them; new places can be attached later.")} actions={<Button onClick={() => open("new")} icon={<Plus size={16} />}>{l("مكان جديد", "New place")}</Button>} />
-      {!places.length ? <EmptyState icon={<MapPin size={28} />} title={l("لا توجد أماكن تسجيل", "No recording places")} /> : (
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[220px] flex-1">
+          <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالاسم أو المدينة أو الدولة أو الفئة…", "Search name, city, country or category…")} />
+        </div>
+        <select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
+          <option value="">{l("كل الفئات", "All categories")}</option>
+          <option value="__none__">{l("بدون فئة", "No category")}</option>
+          {cats.map((c: any) => <option key={c.id} value={c.id}>{c.name_ar}</option>)}
+        </select>
+      </div>
+      <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
+        <Button size="sm" variant="secondary" onClick={() => setBulkOpen(true)} icon={<Edit3 size={14} />}>{l("تعديل الفئة/الدقة", "Edit category/precision")}</Button>
+        <Button size="sm" variant="danger" onClick={() => bulkPlaces("delete")} loading={bulkBusy === "bulk-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد وفصل تسجيلاته", "Delete selected & detach tracks")}</Button>
+      </BulkActionBar>
+      {!allPlaces.length ? <EmptyState icon={<MapPin size={28} />} title={l("لا توجد أماكن تسجيل", "No recording places")} /> : !places.length ? <EmptyState icon={<MapPin size={28} />} title={l("لا توجد أماكن مطابقة", "No matching places")} description={l("جرّب تغيير البحث أو الفئة.", "Try changing the search or category filter.")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[920px]">
-            <thead><tr><th>{l("المكان", "Place")}</th><th>{l("الفئة", "Category")}</th><th>{l("الإحداثيات والدقة", "Coordinates & precision")}</th><th>{l("التسجيلات", "Recordings")}</th><th className="text-end">{l("إجراءات", "Actions")}</th></tr></thead>
+          <table className="table-base min-w-[980px]">
+            <thead><tr>
+              <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(places.map((p: any) => p.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
+              <SortableTh label={l("المكان", "Place")} sortKey="name" sort={sortKey} order={order} onSort={toggleSort} />
+              <SortableTh label={l("المدينة", "City")} sortKey="city" sort={sortKey} order={order} onSort={toggleSort} />
+              <SortableTh label={l("الفئة", "Category")} sortKey="category" sort={sortKey} order={order} onSort={toggleSort} />
+              <SortableTh label={l("الإحداثيات والدقة", "Coordinates & precision")} sortKey="coordinates" sort={sortKey} order={order} onSort={toggleSort} />
+              <SortableTh label={l("التسجيلات", "Recordings")} sortKey="tracks" sort={sortKey} order={order} onSort={toggleSort} />
+              <th className="text-end">{l("إجراءات", "Actions")}</th>
+            </tr></thead>
             <tbody>
               {places.map((p: any) => (
-                <tr key={p.id} className="hover:bg-surface2/40">
+                <tr key={p.id} className={cn("hover:bg-surface2/40", selected.has(p.id) && "bg-gold/[0.06]")}>
+                  <td><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={selected.has(p.id)} onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
                   <td><div className="font-bold">{p.name_ar}</div><div className="text-[11px] text-muted">{p.display_ar}</div><div className="text-[10px] text-muted ltr">{p.display_en}</div></td>
+                  <td className="text-xs">{p.city_ar}<div className="text-[10px] text-muted">{p.country_ar}</div></td>
                   <td className="text-xs">{p.category ? p.category.name_ar : <span className="text-muted">—</span>}</td>
                   <td className="text-xs">{p.latitude != null && p.longitude != null ? <span className="font-mono text-[11px] ltr">{Number(p.latitude).toFixed(4)}, {Number(p.longitude).toFixed(4)}</span> : <span className="text-muted">{l("بدون إحداثيات", "No coordinates")}</span>}<div className="text-[10px] text-muted">{l(...(precLabel[p.precision] || [p.precision, p.precision]))}</div></td>
                   <td className="text-xs">{l(`منشور: ${num(p.ready_track_count, locale)} من ${num(p.track_count, locale)}`, `Published: ${p.ready_track_count} of ${p.track_count}`)}</td>
@@ -718,6 +847,24 @@ export function StaffPlacesAdminPage() {
           </table>
         </div>
       )}
+      <Modal open={bulkOpen} onClose={() => setBulkOpen(false)} title={l(`تعديل بيانات المحدد (${num(selectedIds.length, locale)})`, `Bulk edit selected (${selectedIds.length})`)} size="md" footer={<><Button variant="secondary" onClick={() => setBulkOpen(false)} disabled={!!bulkBusy}>{t("cancel")}</Button><Button onClick={() => bulkPlaces("update")} loading={bulkBusy === "bulk-update"} icon={<Save size={16} />}>{l("تطبيق التعديل", "Apply changes")}</Button></>}>
+        <div className="space-y-4">
+          <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("أي تغيير في الفئة أو الدقة يعيد وسم التسجيلات المرتبطة وتوقيعها ويزيد إصداراتها بمقدار 1.", "Any category or precision change re-tags and re-signs linked recordings and increments their versions by 1.")}</p>
+          <Field label={l("فئة المكان", "Location category")}>
+            <select className="input" value={bulkForm.category_id} onChange={(e) => setBulkForm({ ...bulkForm, category_id: e.target.value })}>
+              <option value="">{l("بدون تغيير", "No change")}</option>
+              <option value="__clear__">{l("بدون فئة", "No category")}</option>
+              {cats.map((c: any) => <option key={c.id} value={c.id}>{c.name_ar}</option>)}
+            </select>
+          </Field>
+          <Field label={l("دقة الموقع", "Location precision")}>
+            <select className="input" value={bulkForm.precision} onChange={(e) => setBulkForm({ ...bulkForm, precision: e.target.value })}>
+              <option value="">{l("بدون تغيير", "No change")}</option>
+              {(Object.keys(precLabel) as string[]).map((k) => <option key={k} value={k}>{l(...precLabel[k])}</option>)}
+            </select>
+          </Field>
+        </div>
+      </Modal>
 
       <section className="panel p-5">
         <h2 className="font-display text-lg font-bold">{l("فئات المواقع", "Location categories")}</h2>
@@ -817,11 +964,17 @@ export function StaffUsersPage() {
   const [error, setError] = useState<string | null>(null);
   const [devLinks, setDevLinks] = useState<Record<string, string | null> | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [sort, setSort] = useState("");
+  const [order, setOrder] = useState<"asc" | "desc">("desc");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkForm, setBulkForm] = useState({ role: "", locale: "" });
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setData(await get(`/api/staff/users?q=${encodeURIComponent(q.trim())}&role=${role}&page=${page}&per_page=20`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
-  }, [q, role, page, toast, locale]);
+    try { setData(await get(`/api/staff/users?q=${encodeURIComponent(q.trim())}&role=${role}&page=${page}&per_page=20&sort=${encodeURIComponent(sort)}&order=${order}`)); setSelected(new Set()); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [q, role, page, sort, order, toast, locale]);
   useEffect(() => { load(); }, [load]);
 
   const open = (m: { mode: "create" } | { mode: "edit"; user: any }) => {
@@ -861,17 +1014,66 @@ export function StaffUsersPage() {
 
   const items = data?.items || [];
   const roleLabels: Record<string, [string, string]> = { REGISTERED: ["مستمع مسجل", "Registered listener"], REVIEWER: ["مراجع", "Reviewer"], ADMIN: ["مدير", "Administrator"] };
+  const effectiveOrder: "asc" | "desc" = sort ? order : "desc";
+  const sortByHeader = (key: string) => {
+    if (sort === key) setOrder(order === "asc" ? "desc" : "asc");
+    else {
+      setSort(key);
+      setOrder(key === "created_at" ? "desc" : "asc");
+    }
+    setPage(1);
+  };
+  const selectedIds = Array.from(selected);
+  const allSelected = items.length > 0 && items.every((u: any) => selected.has(u.id));
+  const someSelected = selected.size > 0 && !allSelected;
+  const bulkUsers = async (action: "delete" | "update") => {
+    const ids = Array.from(selected);
+    if (!ids.length) return;
+    if (action === "delete" && !window.confirm(l(`حذف ${countPhrase(ids.length, "ar", "user")}؟ ستُحذف بياناتهم الشخصية وتبقى التحليلات وسجل التدقيق مجهولي الهوية. الحسابات المحمية تُتخطى.`, `Delete ${countPhrase(ids.length, "en", "user")}? Personal data is removed while analytics and audit history remain anonymised. Protected accounts are skipped.`))) return;
+    const fields: Record<string, any> = {};
+    if (action === "update") {
+      if (bulkForm.role) fields.role = bulkForm.role;
+      if (bulkForm.locale) fields.locale = bulkForm.locale;
+      if (!Object.keys(fields).length) {
+        toast(l("اختر دوراً أو لغة للتعديل.", "Choose a role or locale to update."), "info");
+        return;
+      }
+    }
+    setBulkBusy(`bulk-${action}`);
+    try {
+      const d = await post("/api/staff/users/bulk", { action, ids, fields: action === "update" ? fields : undefined });
+      const failed = (d.results || []).filter((r: any) => !r.ok).length;
+      toast(action === "delete"
+        ? l(`حُذف ${countPhrase(d.deleted, "ar", "user")}.${failed ? ` تُخطي ${num(failed, locale)} (حساب محمي أو غير موجود).` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "user")}.${failed ? ` Skipped ${failed} (protected or missing).` : ""}`)
+        : l(`حُدّث ${countPhrase(d.changed, "ar", "user")}.${failed ? ` تُخطي ${num(failed, locale)}.` : ""}`, `Updated ${countPhrase(d.changed, "en", "user")}.${failed ? ` Skipped ${failed}.` : ""}`), failed ? "info" : "success");
+      setSelected(new Set()); setBulkOpen(false); setBulkForm({ role: "", locale: "" }); load();
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setBulkBusy(null); }
+  };
   return (
     <div className="space-y-5">
       <AdminHeader title={l("المستخدمون والأدوار", "Users, roles & safeguards")} desc={l("أنشئ مستخدمين بأي دور، غيّر الأدوار، أصدر روابط إعادة تعيين كلمات المرور، واحذف المستخدمين مع ضوابط الحماية: لا حذف للذات، لا تغيير لدور الذات، لا حذف أو تخفيض لآخر مدير، ولا حذف لمستخدم يملك طلبات رفع أو تصحيحات.", "Create users with any role, change roles, issue password reset links and delete users under safeguards: no self-deletion, no self-role change, no deleting/demoting the last admin, and no deleting a user who owns upload or correction records.")} actions={<div className="flex flex-wrap gap-2"><select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }}><option value="">{l("كل الأدوار", "All roles")}</option><option value="REGISTERED">{l(...roleLabels.REGISTERED)}</option><option value="REVIEWER">{l(...roleLabels.REVIEWER)}</option><option value="ADMIN">{l(...roleLabels.ADMIN)}</option></select><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالاسم أو البريد…", "Search name or email…")} /></div><Button onClick={() => open({ mode: "create" })} icon={<UserPlus size={16} />}>{l("مستخدم جديد", "New user")}</Button></div>} />
       <DevLinksPanel links={devLinks} onClose={() => setDevLinks(null)} />
+      <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
+        <Button size="sm" variant="secondary" onClick={() => setBulkOpen(true)} icon={<Edit3 size={14} />}>{l("تعديل الدور/اللغة", "Edit role/locale")}</Button>
+        <Button size="sm" variant="danger" onClick={() => bulkUsers("delete")} loading={bulkBusy === "bulk-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد", "Delete selected")}</Button>
+      </BulkActionBar>
       {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مستخدمون مطابقون", "No matching users")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[1000px]">
-            <thead><tr><th>{l("المستخدم", "User")}</th><th>{l("الدور", "Role")}</th><th>{l("اللغة", "Locale")}</th><th>{l("البريد", "Email")}</th><th>{l("الملكية", "Ownership")}</th><th>{l("أُنشئ", "Created")}</th><th className="text-end">{l("إجراءات", "Actions")}</th></tr></thead>
+          <table className="table-base min-w-[1100px]">
+            <thead><tr>
+              <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(items.map((u: any) => u.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
+              <SortableTh label={l("المستخدم", "User")} sortKey="name" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
+              <SortableTh label={l("الدور", "Role")} sortKey="role" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
+              <SortableTh label={l("اللغة", "Locale")} sortKey="locale" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
+              <SortableTh label={l("البريد", "Email")} sortKey="email" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
+              <SortableTh label={l("الملكية", "Ownership")} sortKey="uploads" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
+              <SortableTh label={l("أُنشئ", "Created")} sortKey="created_at" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
+              <th className="text-end">{l("إجراءات", "Actions")}</th>
+            </tr></thead>
             <tbody>
               {items.map((u: any) => (
-                <tr key={u.id} className="hover:bg-surface2/40">
+                <tr key={u.id} className={cn("hover:bg-surface2/40", selected.has(u.id) && "bg-gold/[0.06]")}>
+                  <td><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={selected.has(u.id)} onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(u.id) ? n.delete(u.id) : n.add(u.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
                   <td><div className="flex items-center gap-2.5"><span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand to-brand2 text-[11px] font-bold text-white dark:text-[#041817]">{initialsOf(u.name || u.email)}</span><div><div className="font-bold">{u.name || "—"}{u.is_self && <span className="ms-1.5 rounded-full bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold">{l("أنت", "You")}</span>}</div><div className="text-[11px] text-muted ltr">{u.email}</div></div></div></td>
                   <td><Badge tone={u.role === "ADMIN" ? "gold" : u.role === "REVIEWER" ? "brand" : "muted"}>{l(...(roleLabels[u.role] || [u.role, u.role]))}</Badge></td>
                   <td className="text-xs">{u.locale === "ar" ? "العربية" : "English"}</td>
@@ -909,6 +1111,26 @@ export function StaffUsersPage() {
       </Modal>
       <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={l("حذف المستخدم", "Delete user")} size="sm" footer={<><Button variant="secondary" onClick={() => setDeleteTarget(null)}>{t("cancel")}</Button><Button variant="danger" onClick={remove} loading={busy === "delete"} icon={<Trash2 size={15} />}>{l("حذف المستخدم", "Delete user")}</Button></>}>
         <p className="text-sm leading-7 text-muted">{l(`سيُحذف حساب «${deleteTarget?.email}» وبياناته الشخصية (المفضلة، القوائم، التقييمات، الملاحظات، الإشعارات) نهائياً، وتبقى إحصاءات الاستماع والتحليلات وسجل التدقيق بشكل مجهول الهوية. لا يمكن حذف مستخدم يملك طلبات رفع أو تصحيحات.`, `The account “${deleteTarget?.email}” and personal data (favorites, playlists, ratings, notes, notifications) will be permanently deleted; listening/analytics history and audit entries remain anonymised. Users owning upload or correction records cannot be deleted.`)}</p>
+      </Modal>
+      <Modal open={bulkOpen} onClose={() => setBulkOpen(false)} title={l(`تعديل المحدد (${num(selectedIds.length, locale)})`, `Bulk edit selected (${selectedIds.length})`)} size="md" footer={<><Button variant="secondary" onClick={() => setBulkOpen(false)} disabled={!!bulkBusy}>{t("cancel")}</Button><Button onClick={() => bulkUsers("update")} loading={bulkBusy === "bulk-update"} icon={<Save size={16} />}>{l("تطبيق التعديل", "Apply changes")}</Button></>}>
+        <div className="space-y-4">
+          <p className="rounded-2xl border border-gold/30 bg-gold/[0.07] p-3 text-xs leading-6 text-gold">{l("تغيير الدور يُلغي فوراً جميع جلسات الحساب ليعيد الدخول بالصلاحيات الجديدة. الحسابات المحمية (أنت، آخر مدير) تُتخطى.", "Changing a role immediately revokes all of the account's sessions so they re-authenticate with the new privileges. Protected accounts (you, last admin) are skipped.")}</p>
+          <Field label={l("الدور", "Role")}>
+            <select className="input" value={bulkForm.role} onChange={(e) => setBulkForm({ ...bulkForm, role: e.target.value })}>
+              <option value="">{l("بدون تغيير", "No change")}</option>
+              <option value="REGISTERED">{l(...roleLabels.REGISTERED)}</option>
+              <option value="REVIEWER">{l(...roleLabels.REVIEWER)}</option>
+              <option value="ADMIN">{l(...roleLabels.ADMIN)}</option>
+            </select>
+          </Field>
+          <Field label={l("اللغة المفضلة", "Preferred locale")}>
+            <select className="input" value={bulkForm.locale} onChange={(e) => setBulkForm({ ...bulkForm, locale: e.target.value })}>
+              <option value="">{l("بدون تغيير", "No change")}</option>
+              <option value="ar">{l("العربية", "Arabic")}</option>
+              <option value="en">English</option>
+            </select>
+          </Field>
+        </div>
       </Modal>
     </div>
   );
@@ -1091,18 +1313,43 @@ export function StaffAuditPage() {
   const [entityType, setEntityType] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState("created_at");
+  const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [selected, setSelected] = useState<Set<number>>(new Set());
   const load = useCallback(async () => {
     setLoading(true);
-    try { setData(await get(`/api/staff/audit?actor=${encodeURIComponent(actor.trim())}&action=${encodeURIComponent(action.trim())}&entity_type=${encodeURIComponent(entityType)}&q=${encodeURIComponent(q.trim())}&page=${page}&per_page=50`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
-  }, [actor, action, entityType, q, page, toast, locale]);
+    try { setData(await get(`/api/staff/audit?actor=${encodeURIComponent(actor.trim())}&action=${encodeURIComponent(action.trim())}&entity_type=${encodeURIComponent(entityType)}&q=${encodeURIComponent(q.trim())}&page=${page}&per_page=50&sort=${sort}&order=${order}`)); setSelected(new Set()); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [actor, action, entityType, q, page, sort, order, toast, locale]);
   useEffect(() => {
     const tm = window.setTimeout(load, 300);
     return () => window.clearTimeout(tm);
   }, [load]);
   const items = data?.items || [];
+  const sortByHeader = (key: string) => {
+    if (sort === key) setOrder(order === "asc" ? "desc" : "asc");
+    else {
+      setSort(key);
+      setOrder(key === "created_at" ? "desc" : "asc");
+    }
+    setPage(1);
+  };
+  const selectedIds = Array.from(selected);
+  const allSelected = items.length > 0 && items.every((a: any) => selected.has(a.id));
+  const someSelected = selected.size > 0 && !allSelected;
+  const copySelected = async () => {
+    const rows = items.filter((a: any) => selected.has(a.id));
+    if (!rows.length) return;
+    const text = rows.map((a: any) => [a.created_at, a.actor_label, a.action, a.entity_type || "", a.entity_id || "", a.summary].join("\t")).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(l(`نُسخ ${countPhrase(rows.length, "ar", "entry")} من سجل التدقيق.`, `Copied ${countPhrase(rows.length, "en", "entry")} from the audit trail.`), "success");
+    } catch {
+      toast(l("تعذر النسخ إلى الحافظة.", "Could not copy to the clipboard."), "error");
+    }
+  };
   return (
     <div className="space-y-5">
       <AdminHeader title={l("سجل التدقيق", "Staff audit trail")} desc={l("كل إجراء فريق يُسجَّل مع الفاعل ودوره والإجراء والكيان والقيم قبل/بعد (مع تنقيح الأسرار والملفات). يبقى السجل بعد حذف الفاعل، وتُطبَّق عليه مدة الاحتفاظ القابلة للضبط.", "Every staff action is recorded with actor, role, action, entity and redacted before/after values (secrets and file contents are scrubbed). Entries survive actor deletion and follow the configurable retention window.")} />
@@ -1113,14 +1360,28 @@ export function StaffAuditPage() {
         <label className="min-w-[160px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("بحث في الملخص/المعرّف", "Search summary/entity id")}</span><input className="input h-9 py-1.5 text-sm" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></label>
         <Button size="sm" variant="secondary" className="h-9" onClick={load} icon={<RefreshCw size={14} />}>{l("تحديث", "Refresh")}</Button>
       </div>
+      <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
+        <Button size="sm" variant="secondary" onClick={copySelected} icon={<Copy size={14} />}>{l("نسخ ملخصات المحدد", "Copy selected summaries")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => setExpanded((prev) => { const n = new Set(prev); selectedIds.forEach((id) => n.add(id)); return n; })} icon={<ArrowDown size={14} />}>{l("توسيع المحدد", "Expand selected")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setExpanded((prev) => { const n = new Set(prev); selectedIds.forEach((id) => n.delete(id)); return n; })} icon={<ArrowUp size={14} />}>{l("طي المحدد", "Collapse selected")}</Button>
+      </BulkActionBar>
       {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<ShieldCheck size={28} />} title={l("لا توجد سجلات مطابقة", "No matching audit entries")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[980px]">
-            <thead><tr><th>{l("الوقت", "Time")}</th><th>{l("الفاعل", "Actor")}</th><th>{l("الإجراء", "Action")}</th><th>{l("الكيان", "Entity")}</th><th>{l("الملخص", "Summary")}</th><th className="w-8" /></tr></thead>
+          <table className="table-base min-w-[1040px]">
+            <thead><tr>
+              <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(items.map((a: any) => a.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
+              <SortableTh label={l("الوقت", "Time")} sortKey="created_at" sort={sort} order={order} onSort={sortByHeader} />
+              <SortableTh label={l("الفاعل", "Actor")} sortKey="actor" sort={sort} order={order} onSort={sortByHeader} />
+              <SortableTh label={l("الإجراء", "Action")} sortKey="action" sort={sort} order={order} onSort={sortByHeader} />
+              <SortableTh label={l("الكيان", "Entity")} sortKey="entity_type" sort={sort} order={order} onSort={sortByHeader} />
+              <SortableTh label={l("الملخص", "Summary")} sortKey="summary" sort={sort} order={order} onSort={sortByHeader} />
+              <th className="w-8" />
+            </tr></thead>
             <tbody>
               {items.map((a: any) => (
                 <React.Fragment key={a.id}>
-                  <tr className="cursor-pointer hover:bg-surface2/40" onClick={() => setExpanded((prev) => { const n = new Set(prev); n.has(a.id) ? n.delete(a.id) : n.add(a.id); return n; })}>
+                  <tr className={cn("cursor-pointer hover:bg-surface2/40", selected.has(a.id) && "bg-gold/[0.06]")} onClick={() => setExpanded((prev) => { const n = new Set(prev); n.has(a.id) ? n.delete(a.id) : n.add(a.id); return n; })}>
+                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={selected.has(a.id)} onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(a.id) ? n.delete(a.id) : n.add(a.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
                     <td className="whitespace-nowrap text-xs">{formatDateTime(a.created_at, locale)}<div className="text-[10px] text-muted">{timeAgo(a.created_at, locale)}</div></td>
                     <td className="text-xs"><div className="font-semibold">{a.actor_label}</div><div className="text-[10px] text-muted">{a.actor_role}{a.actor_id ? ` • ${a.actor_id}` : l(" • حساب محذوف", " • deleted account")}</div></td>
                     <td><span className="rounded-full bg-brand/10 px-2 py-0.5 font-mono text-[10px] text-brand ltr">{a.action}</span></td>
@@ -1130,7 +1391,7 @@ export function StaffAuditPage() {
                   </tr>
                   {expanded.has(a.id) && (
                     <tr>
-                      <td colSpan={6} className="bg-surface2/40">
+                      <td colSpan={7} className="bg-surface2/40">
                         <div className="grid gap-3 p-2 md:grid-cols-2">
                           <div><div className="mb-1 text-[11px] font-bold text-muted">{l("القيم قبل", "Before")}</div><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-surface p-3 font-mono text-[10px] leading-5 ltr" dir="ltr">{a.before ? prettyJson(a.before) : "—"}</pre></div>
                           <div><div className="mb-1 text-[11px] font-bold text-muted">{l("القيم بعد", "After")}</div><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-surface p-3 font-mono text-[10px] leading-5 ltr" dir="ltr">{a.after ? prettyJson(a.after) : "—"}</pre></div>
@@ -1161,6 +1422,9 @@ export function StaffRecommendationsPage() {
   const [ttl, setTtl] = useState("6");
   const [windowDays, setWindowDays] = useState("14");
   const [busy, setBusy] = useState<string | null>(null);
+  const [runQ, setRunQ] = useState("");
+  const [runStatus, setRunStatus] = useState("");
+  const [runSelected, setRunSelected] = useState<Set<number>>(new Set());
   const load = useCallback(async () => {
     try {
       const d = await get("/api/staff/recommendations");
@@ -1168,6 +1432,7 @@ export function StaffRecommendationsPage() {
       setSources({ co_listening: !!d.sources.co_listening, content: !!d.sources.content, trending: !!d.sources.trending });
       setTtl(String(d.sources.recs_ttl_hours));
       setWindowDays(String(d.sources.trending_window_days));
+      setRunSelected(new Set());
     } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
   }, [toast, locale]);
   useEffect(() => { load(); }, [load]);
@@ -1186,6 +1451,32 @@ export function StaffRecommendationsPage() {
   const rebuildTrending = async () => {
     setBusy("trending");
     try { const d = await post("/api/staff/recommendations/trending/rebuild", {}); toast(l(`أُضيف إعادة حساب الرواج إلى المهام (${d.job_id}).`, `Trending recompute queued (job ${d.job_id}).`), "success"); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
+  const allRuns = data?.runs || [];
+  const filteredRuns = useMemo(() => {
+    const needle = runQ.trim().toLowerCase();
+    return allRuns.filter((r: any) => {
+      if (runStatus && r.status !== runStatus) return false;
+      if (!needle) return true;
+      return [r.id, r.status, r.detail ? JSON.stringify(r.detail) : "", r.started_at].join(" ").toLowerCase().includes(needle);
+    });
+  }, [allRuns, runQ, runStatus]);
+  const { sortKey: runSortKey, order: runOrder, toggleSort: toggleRunSort, sorted: sortedRuns } = useTableSort(filteredRuns, {
+    id: (r: any) => r.id,
+    status: (r: any) => r.status,
+    started_at: (r: any) => r.started_at || "",
+    finished_at: (r: any) => r.finished_at || "",
+    users_count: (r: any) => r.users_count || 0,
+    items_count: (r: any) => r.items_count || 0,
+  }, "started_at", "desc");
+  const selectedRunIds = Array.from(runSelected);
+  const allRunsSelected = sortedRuns.length > 0 && sortedRuns.every((r: any) => runSelected.has(r.id));
+  const someRunsSelected = runSelected.size > 0 && !allRunsSelected;
+  const copySelectedRuns = async () => {
+    const rows = sortedRuns.filter((r: any) => runSelected.has(r.id));
+    if (!rows.length) return;
+    const text = rows.map((r: any) => [r.id, r.status, r.started_at || "", r.finished_at || "", r.users_count || 0, r.items_count || 0, r.detail ? JSON.stringify(r.detail) : ""].join("\t")).join("\n");
+    try { await navigator.clipboard.writeText(text); toast(l(`نُسخت ${countPhrase(rows.length, "ar", "run")}.`, `Copied ${countPhrase(rows.length, "en", "run")}.`), "success"); } catch { toast(l("تعذر النسخ إلى الحافظة.", "Could not copy to the clipboard."), "error"); }
   };
   if (loading && !data) return <PageLoader />;
   if (!data) return <EmptyState title={t("error_generic")} />;
@@ -1245,14 +1536,45 @@ export function StaffRecommendationsPage() {
         </section>
       </div>
       <section className="panel overflow-x-auto p-0">
-        <div className="border-b border-line/70 px-5 py-3.5 font-display text-lg font-bold">{l("سجل عمليات إعادة البناء", "Rebuild runs")}</div>
-        <table className="table-base min-w-[760px]">
-          <thead><tr><th>#</th><th>{l("الحالة", "Status")}</th><th>{l("بدأت", "Started")}</th><th>{l("انتهت", "Finished")}</th><th>{l("المستخدمون", "Users")}</th><th>{l("العناصر", "Items")}</th><th>{l("التفاصيل", "Detail")}</th></tr></thead>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-5 py-3.5">
+          <div className="font-display text-lg font-bold">{l("سجل عمليات إعادة البناء", "Rebuild runs")}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px]">
+              <Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input value={runQ} onChange={(e) => setRunQ(e.target.value)} className="input h-9 rounded-full ps-8 text-xs" placeholder={l("ابحث في السجل…", "Search runs…")} />
+            </div>
+            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={runStatus} onChange={(e) => setRunStatus(e.target.value)}>
+              <option value="">{l("كل الحالات", "All statuses")}</option>
+              <option value="RUNNING">{l("قيد التشغيل", "Running")}</option>
+              <option value="DONE">{l("مكتملة", "Done")}</option>
+              <option value="FAILED">{l("فاشلة", "Failed")}</option>
+            </select>
+          </div>
+        </div>
+        <div className="p-3">
+          <BulkActionBar count={selectedRunIds.length} onClear={() => setRunSelected(new Set())}>
+            <Button size="sm" variant="secondary" onClick={copySelectedRuns} icon={<Copy size={14} />}>{l("نسخ بيانات المحدد", "Copy selected")}</Button>
+          </BulkActionBar>
+        </div>
+        <table className="table-base min-w-[860px]">
+          <thead><tr>
+            <th className="w-8"><SelectAllCheckbox checked={allRunsSelected} indeterminate={someRunsSelected} onChange={(c) => setRunSelected(c ? new Set(sortedRuns.map((r: any) => r.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
+            <SortableTh label="#" sortKey="id" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
+            <SortableTh label={l("الحالة", "Status")} sortKey="status" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
+            <SortableTh label={l("بدأت", "Started")} sortKey="started_at" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
+            <SortableTh label={l("انتهت", "Finished")} sortKey="finished_at" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
+            <SortableTh label={l("المستخدمون", "Users")} sortKey="users_count" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
+            <SortableTh label={l("العناصر", "Items")} sortKey="items_count" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
+            <th>{l("التفاصيل", "Detail")}</th>
+          </tr></thead>
           <tbody>
-            {(data.runs || []).map((r: any) => (
-              <tr key={r.id}><td className="text-xs">{r.id}</td><td><Badge tone={r.status === "DONE" ? "success" : r.status === "FAILED" ? "danger" : "gold"}>{r.status}</Badge></td><td className="text-xs">{formatDateTime(r.started_at, locale)}</td><td className="text-xs">{r.finished_at ? formatDateTime(r.finished_at, locale) : "—"}</td><td className="text-xs">{num(r.users_count || 0, locale)}</td><td className="text-xs">{num(r.items_count || 0, locale)}</td><td className="max-w-[260px] truncate font-mono text-[10px] text-muted ltr" title={JSON.stringify(r.detail)}>{r.detail ? JSON.stringify(r.detail) : "—"}</td></tr>
+            {sortedRuns.map((r: any) => (
+              <tr key={r.id} className={cn(runSelected.has(r.id) && "bg-gold/[0.06]")}>
+                <td><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={runSelected.has(r.id)} onChange={() => setRunSelected((prev) => { const n = new Set(prev); n.has(r.id) ? n.delete(r.id) : n.add(r.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
+                <td className="text-xs">{r.id}</td><td><Badge tone={r.status === "DONE" ? "success" : r.status === "FAILED" ? "danger" : "gold"}>{r.status}</Badge></td><td className="text-xs">{formatDateTime(r.started_at, locale)}</td><td className="text-xs">{r.finished_at ? formatDateTime(r.finished_at, locale) : "—"}</td><td className="text-xs">{num(r.users_count || 0, locale)}</td><td className="text-xs">{num(r.items_count || 0, locale)}</td><td className="max-w-[260px] truncate font-mono text-[10px] text-muted ltr" title={JSON.stringify(r.detail)}>{r.detail ? JSON.stringify(r.detail) : "—"}</td>
+              </tr>
             ))}
-            {!(data.runs || []).length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا عمليات إعادة بناء بعد.", "No rebuild runs yet.")}</td></tr>}
+            {!sortedRuns.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا عمليات إعادة بناء مطابقة.", "No matching rebuild runs.")}</td></tr>}
           </tbody>
         </table>
       </section>
@@ -1447,10 +1769,47 @@ export function StaffSettingsPage() {
   const [vals, setVals] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [outboxQ, setOutboxQ] = useState("");
+  const [outboxStatus, setOutboxStatus] = useState("");
+  const [outboxChannel, setOutboxChannel] = useState("");
+  const [outboxSelected, setOutboxSelected] = useState<Set<string>>(new Set());
   const load = useCallback(async () => {
-    try { const d = await get("/api/staff/settings"); setData(d); setVals(d.values || {}); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+    try { const d = await get("/api/staff/settings"); setData(d); setVals(d.values || {}); setOutboxSelected(new Set()); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
   }, [toast, locale]);
   useEffect(() => { load(); }, [load]);
+  const outboxRows = data?.recent_outbox || [];
+  const filteredOutbox = useMemo(() => {
+    const needle = outboxQ.trim().toLowerCase();
+    return outboxRows.filter((o: any) => {
+      if (outboxStatus && o.status !== outboxStatus) return false;
+      if (outboxChannel && o.channel !== outboxChannel) return false;
+      if (!needle) return true;
+      return [o.id, o.recipient, o.subject, o.status, o.error].filter(Boolean).join(" ").toLowerCase().includes(needle);
+    });
+  }, [outboxRows, outboxQ, outboxStatus, outboxChannel]);
+  const { sortKey: outboxSortKey, order: outboxOrder, toggleSort: toggleOutboxSort, sorted: sortedOutbox } = useTableSort(filteredOutbox, {
+    channel: (o: any) => o.channel,
+    recipient: (o: any) => o.recipient || "",
+    subject: (o: any) => o.subject || "",
+    status: (o: any) => o.status || "",
+    created_at: (o: any) => o.created_at || "",
+    sent_at: (o: any) => o.sent_at || "",
+  }, "created_at", "desc");
+  const outboxSelectedIds = Array.from(outboxSelected);
+  const allOutboxSelected = sortedOutbox.length > 0 && sortedOutbox.every((o: any) => outboxSelected.has(o.id));
+  const someOutboxSelected = outboxSelected.size > 0 && !allOutboxSelected;
+  const bulkDeleteOutbox = async () => {
+    const ids = Array.from(outboxSelected);
+    if (!ids.length) return;
+    if (!window.confirm(l(`حذف ${countPhrase(ids.length, "ar", "message")} من سجل صندوق الصادر؟`, `Delete ${countPhrase(ids.length, "en", "message")} from the outbox history?`))) return;
+    setBusy("outbox-delete");
+    try {
+      const d = await post("/api/staff/outbox/bulk", { action: "delete", ids });
+      const failed = (d.results || []).filter((r: any) => !r.ok).length;
+      toast(l(`حُذفت ${countPhrase(d.deleted, "ar", "message")} من صندوق الصادر.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "message")} from the outbox.${failed ? ` ${failed} failed.` : ""}`), failed ? "info" : "success");
+      load();
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
+  };
   const set = (k: string, v: any) => setVals((prev) => ({ ...prev, [k]: v }));
   const fields: { key: string; ar: string; en: string; descAr: string; descEn: string; type: "int" | "bool" }[] = [
     { key: "analytics_retention_days", ar: "مدة الاحتفاظ بالتحليلات (أيام)", en: "Analytics retention (days)", descAr: "حذف أحداث التحليلات الأقدم تلقائياً.", descEn: "Automatically purge analytics events older than this.", type: "int" },
@@ -1539,12 +1898,47 @@ export function StaffSettingsPage() {
         </div>
       </div>
       <section className="panel overflow-x-auto p-0">
-        <div className="border-b border-line/70 px-5 py-3.5 font-display text-lg font-bold">{l("آخر رسائل صندوق الصادر (بريد/SMS)", "Recent outbox messages (email/SMS)")}</div>
-        <table className="table-base min-w-[820px]">
-          <thead><tr><th>{l("القناة", "Channel")}</th><th>{l("المستلم", "Recipient")}</th><th>{l("الموضوع", "Subject")}</th><th>{l("الحالة", "Status")}</th><th>{l("أُنشئ", "Created")}</th><th>{l("أُرسل", "Sent")}</th><th>{l("ملاحظة", "Note")}</th></tr></thead>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-5 py-3.5">
+          <div className="font-display text-lg font-bold">{l("آخر رسائل صندوق الصادر (بريد/SMS)", "Recent outbox messages (email/SMS)")}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px]">
+              <Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input value={outboxQ} onChange={(e) => setOutboxQ(e.target.value)} className="input h-9 rounded-full ps-8 text-xs" placeholder={l("ابحث في المستلم أو الموضوع…", "Search recipient or subject…")} />
+            </div>
+            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={outboxChannel} onChange={(e) => setOutboxChannel(e.target.value)}>
+              <option value="">{l("كل القنوات", "All channels")}</option>
+              <option value="email">{l("بريد", "Email")}</option>
+              <option value="sms">{l("SMS", "SMS")}</option>
+            </select>
+            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={outboxStatus} onChange={(e) => setOutboxStatus(e.target.value)}>
+              <option value="">{l("كل الحالات", "All statuses")}</option>
+              <option value="QUEUED">{l("بالانتظار", "Queued")}</option>
+              <option value="SENT">{l("مرسلة", "Sent")}</option>
+              <option value="SKIPPED">{l("متخطاة", "Skipped")}</option>
+              <option value="FAILED">{l("فاشلة", "Failed")}</option>
+            </select>
+          </div>
+        </div>
+        <div className="p-3">
+          <BulkActionBar count={outboxSelectedIds.length} onClear={() => setOutboxSelected(new Set())}>
+            <Button size="sm" variant="danger" onClick={bulkDeleteOutbox} loading={busy === "outbox-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد من السجل", "Delete selected from history")}</Button>
+          </BulkActionBar>
+        </div>
+        <table className="table-base min-w-[920px]">
+          <thead><tr>
+            <th className="w-8"><SelectAllCheckbox checked={allOutboxSelected} indeterminate={someOutboxSelected} onChange={(c) => setOutboxSelected(c ? new Set(sortedOutbox.map((o: any) => o.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
+            <SortableTh label={l("القناة", "Channel")} sortKey="channel" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("المستلم", "Recipient")} sortKey="recipient" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("الموضوع", "Subject")} sortKey="subject" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("الحالة", "Status")} sortKey="status" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("أُنشئ", "Created")} sortKey="created_at" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("أُرسل", "Sent")} sortKey="sent_at" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
+            <th>{l("ملاحظة", "Note")}</th>
+          </tr></thead>
           <tbody>
-            {(data.recent_outbox || []).map((o: any) => (
-              <tr key={o.id}>
+            {sortedOutbox.map((o: any) => (
+              <tr key={o.id} className={cn(outboxSelected.has(o.id) && "bg-gold/[0.06]")}>
+                <td><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={outboxSelected.has(o.id)} onChange={() => setOutboxSelected((prev) => { const n = new Set(prev); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
                 <td><Badge tone={o.channel === "sms" ? "gold" : "brand"}>{o.channel.toUpperCase()}</Badge></td>
                 <td className="font-mono text-[11px] ltr" dir="ltr">{o.recipient}</td>
                 <td className="max-w-[240px] truncate text-xs">{o.subject || "—"}</td>
@@ -1554,7 +1948,7 @@ export function StaffSettingsPage() {
                 <td className="max-w-[220px] truncate text-[11px] text-muted ltr" title={o.error || ""}>{o.error || "—"}</td>
               </tr>
             ))}
-            {!(data.recent_outbox || []).length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا رسائل في صندوق الصادر بعد.", "No outbox messages yet.")}</td></tr>}
+            {!sortedOutbox.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا رسائل مطابقة في صندوق الصادر.", "No matching outbox messages.")}</td></tr>}
           </tbody>
         </table>
       </section>
