@@ -31,13 +31,23 @@ import {
 } from "lucide-react";
 import { useI18n } from "../../lib/i18n";
 import { useStaffAuth, useToast } from "../../context/AppContexts";
-import { del, errText, get, patch, post, uploadWithProgress, type Track } from "../../lib/api";
+import { del, errText, get, patch, post, qs, uploadWithProgress, type Track } from "../../lib/api";
 import { formatBytes, formatDateTime, formatDuration, num, timeAgo, countPhrase, arCount } from "../../lib/format";
-import { compactTags } from "../../lib/staffUtils";
+import { compactTags, mergeBulkResponses, postInChunks } from "../../lib/staffUtils";
 import { Badge, Button, Cover, EmptyState, Field, Modal, PageLoader, StatusBadge, Tabs, cn } from "../../components/ui";
 import { PerformersInput, PlaceInput, RecordingDateInput, TagsInput } from "../../components/inputs";
 import { HadithRefsEditor, QuranRefsEditor, type HadithRef, type QuranRef } from "./StaffWidgets";
-import { BulkActionBar, SelectAllCheckbox, SortableTh } from "./StaffTable";
+import {
+  BulkActionBar,
+  ColumnFilterRow,
+  SelectAllCheckbox,
+  SortableTh,
+  filterActive,
+  parseDateFilter,
+  useDebouncedValue,
+  type ColumnFilterDef,
+  type FilterCellDef,
+} from "./StaffTable";
 import { QuranRefs } from "../../components/QuranRefs";
 
 const TRACK_SORTS = [
@@ -408,7 +418,7 @@ function BulkTrackEditModal({ ids, onClose, onDone }: { ids: string[]; onClose: 
     }
     setBusy(true);
     try {
-      const d = await post("/api/staff/tracks/bulk", { action: "edit", ids, fields });
+      const d = mergeBulkResponses(await postInChunks("/api/staff/tracks/bulk", ids, { action: "edit", fields }, 100));
       const failed = (d.results || []).filter((r: any) => !r.ok).length;
       toast(
         l(
@@ -514,11 +524,14 @@ export function StaffTracksPage() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [selectingAll, setSelectingAll] = useState(false);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState("");
   const editId = sp.get("edit");
   const qTimer = useRef<number | null>(null);
+  const debouncedFilters = useDebouncedValue(filters, 300);
 
   useEffect(() => {
     if (qTimer.current) window.clearTimeout(qTimer.current);
@@ -526,21 +539,42 @@ export function StaffTracksPage() {
     return () => { if (qTimer.current) window.clearTimeout(qTimer.current); };
   }, [qInput]);
 
+  // Filter criteria (status tab, global search, column filters) — changing any of them clears the selection.
+  const filterParams = useMemo(() => {
+    const f = debouncedFilters;
+    const params: Record<string, any> = {
+      status,
+      q,
+      title: (f.title || "").trim(),
+      version: (f.version || "").trim(),
+      genre: (f.genre || "").trim(),
+      performer: (f.performer || "").trim(),
+      duration: (f.duration || "").trim(),
+      plays: (f.plays || "").trim(),
+    };
+    const range = parseDateFilter(f.updated || "");
+    if (range?.from) params.updated_from = range.from.toISOString();
+    if (range?.to) params.updated_to = range.to.toISOString();
+    return params;
+  }, [status, q, debouncedFilters]);
+
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const d = await get(`/api/staff/tracks?status=${status}&page=${page}&per_page=20&q=${encodeURIComponent(q)}&sort=${sort}&order=${order}`);
+      const d = await get(`/api/staff/tracks${qs({ ...filterParams, sort, order, page, per_page: 20 })}`);
       setData(d);
     } catch (e) {
       toast(errText(e, locale), "error");
     } finally {
       setLoading(false);
     }
-  }, [status, page, q, sort, order, toast, locale]);
+  }, [filterParams, sort, order, page, toast, locale]);
   useEffect(() => {
     load();
-    setSelected(new Set());
   }, [load]);
+  useEffect(() => {
+    setSelected(new Set());
+  }, [filterParams]);
 
   // Light polling while any visible track is processing.
   useEffect(() => {
@@ -577,7 +611,7 @@ export function StaffTracksPage() {
     if (action === "delete" && !extra.confirm) return;
     setBusy(action);
     try {
-      const d = await post("/api/staff/tracks/bulk", { action, ids: selectedIds, ...extra });
+      const d = mergeBulkResponses(await postInChunks("/api/staff/tracks/bulk", selectedIds, { action, ...extra }, 100));
       const failed = (d.results || []).filter((r: any) => !r.ok).length;
       const count = action === "delete" || action === "delete_failed" ? (d.deleted ?? d.changed ?? 0) : (d.changed ?? 0);
       const labelAr = action === "delete" ? "حُذف" : action === "delete_failed" ? "حُذف" : action === "retag" ? "أُعيد وسم" : action === "generate_lyrics" ? "أُضيف توليد كلمات" : action === "publish" ? "نُشر" : action === "unpublish" ? "أُلغي نشر" : "عُدّل";
@@ -647,8 +681,10 @@ export function StaffTracksPage() {
     { id: "FAILED", label: l("فاشلة", "Failed"), count: counts.FAILED || 0 },
   ];
   const effectiveOrder: "asc" | "desc" = order === "asc" ? "asc" : "desc";
+  const totalMatching = typeof data?.total === "number" ? data.total : items.length;
   const allChecked = items.length > 0 && items.every((i) => selected.has(i.id));
   const someChecked = selected.size > 0 && !allChecked;
+  const allMatchingSelected = totalMatching > 0 && selected.size >= totalMatching && allChecked;
   const selectedFailed = items.filter((i) => selected.has(i.id) && i.status === "FAILED").length;
   const sortByHeader = (key: string) => {
     if (sort === key) setOrder(order === "asc" ? "desc" : "asc");
@@ -657,6 +693,68 @@ export function StaffTracksPage() {
       setOrder(key === "title" || key === "status" ? "asc" : "desc");
     }
     setPage(1);
+  };
+
+  // Per-column filters: one control per column, composite columns stack their sub-filters.
+  const numberHint = l("أمثلة: 3 أو >3 أو >=3 أو <3 أو 1-5، وللمدة 5:30", "Examples: 3, >3, >=3, <3, 1-5; duration accepts 5:30");
+  const dateHint = l("YYYY-MM-DD أو >=YYYY-MM-DD أو <=YYYY-MM-DD أو A..B (الشهر والسنة مسموحان)", "YYYY-MM-DD, >=YYYY-MM-DD, <=YYYY-MM-DD or A..B (month/year allowed)");
+  const trackFilterDefs: Record<string, ColumnFilterDef<Track>> = {
+    title: { key: "title", type: "text", label: l("تصفية بالعنوان أو المعرّف", "Filter by title or ID"), placeholder: l("العنوان/المعرّف", "Title / ID"), values: (tr) => [tr.title, tr.id, tr.slug] },
+    status: {
+      key: "status",
+      type: "select",
+      label: l("تصفية بالحالة", "Filter by status"),
+      inactiveValue: "ALL",
+      options: [
+        { value: "ALL", label: l("كل الحالات", "All statuses") },
+        { value: "READY", label: l("منشورة", "Published") },
+        { value: "DRAFT", label: l("مسودات", "Drafts") },
+        { value: "PROCESSING", label: l("قيد المعالجة", "Processing") },
+        { value: "FAILED", label: l("فاشلة", "Failed") },
+      ],
+      values: (tr) => tr.status,
+    },
+    version: { key: "version", type: "number", label: l("تصفية بالإصدار", "Filter by version"), placeholder: "≥ 2", title: numberHint, values: (tr) => tr.version },
+    genre: { key: "genre", type: "text", label: l("تصفية بالتصنيف", "Filter by genre"), placeholder: l("التصنيف", "Genre"), values: (tr) => [tr.genre?.name_ar, tr.genre?.name_en] },
+    performer: { key: "performer", type: "text", label: l("تصفية بالمؤدي", "Filter by performer"), placeholder: l("المؤدي", "Performer"), values: (tr) => (tr.performers || []).flatMap((p) => [p.name_ar, p.name_en]) },
+    duration: { key: "duration", type: "number", label: l("تصفية بالمدة (ثوانٍ أو د:ث)", "Filter by duration (seconds or m:ss)"), placeholder: l("ث أو 5:30", "sec or 5:30"), title: numberHint, values: (tr) => tr.duration_sec },
+    plays: { key: "plays", type: "number", label: l("تصفية بعدد التشغيل", "Filter by plays"), placeholder: "≥ 100", title: numberHint, values: (tr) => tr.play_count },
+    updated: { key: "updated", type: "date", label: l("تصفية بتاريخ التحديث", "Filter by updated date"), placeholder: "YYYY-MM-DD", title: dateHint, values: (tr) => tr.updated_at },
+  };
+  const trackFilterCells: FilterCellDef[] = [
+    trackFilterDefs.title,
+    [trackFilterDefs.status, trackFilterDefs.version],
+    [trackFilterDefs.genre, trackFilterDefs.performer],
+    [trackFilterDefs.duration, trackFilterDefs.plays],
+    trackFilterDefs.updated,
+    null,
+  ];
+  const trackFilterValues: Record<string, string> = { ...filters, status };
+  const activeFilterCount = Object.values(trackFilterDefs).filter((def) => filterActive(def, trackFilterValues[def.key])).length;
+  const changeFilter = (key: string, value: string) => {
+    if (key === "status") {
+      changeStatus(value);
+      return;
+    }
+    setFilters((prev) => ({ ...prev, [key]: value }));
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setFilters({});
+    if (status !== "ALL") changeStatus("ALL");
+    setPage(1);
+  };
+  const selectAllMatching = async () => {
+    if (selectingAll) return;
+    setSelectingAll(true);
+    try {
+      const d = await get(`/api/staff/tracks${qs({ ...filterParams, include_ids: 1, page: 1, per_page: 1 })}`);
+      setSelected(new Set<string>(d.ids || []));
+    } catch (e) {
+      toast(errText(e, locale), "error");
+    } finally {
+      setSelectingAll(false);
+    }
   };
 
   return (
@@ -689,21 +787,34 @@ export function StaffTracksPage() {
         </div>
       </div>
 
-      <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
+      <BulkActionBar
+        count={selectedIds.length}
+        onClear={() => setSelected(new Set())}
+        total={totalMatching}
+        allMatching={allMatchingSelected}
+        onSelectAll={selectAllMatching}
+        selectingAll={selectingAll}
+      >
         <Button size="sm" variant="secondary" onClick={() => bulk("publish")} loading={busy === "publish"} icon={<Send size={14} />}>{l("نشر المحدد", "Publish selected")}</Button>
         <Button size="sm" variant="secondary" onClick={() => bulk("unpublish")} loading={busy === "unpublish"} icon={<XCircle size={14} />}>{l("إلغاء نشر المحدد", "Unpublish selected")}</Button>
         <Button size="sm" variant="secondary" onClick={() => setBulkEditOpen(true)} loading={busy === "edit"} icon={<Edit3 size={14} />}>{l("تعديل البيانات والوسوم", "Edit metadata & tags")}</Button>
         <Button size="sm" variant="secondary" onClick={() => bulk("generate_lyrics")} loading={busy === "generate_lyrics"} icon={<Wand2 size={14} />}>{l("توليد كلمات المحدد", "Generate lyrics")}</Button>
         <Button size="sm" variant="secondary" onClick={() => bulk("retag")} loading={busy === "retag"} icon={<RefreshCw size={14} />}>{l("إعادة وسم المحدد", "Re-tag selected")}</Button>
-        {selectedFailed > 0 && <Button size="sm" variant="danger" onClick={() => bulk("delete_failed")} loading={busy === "delete_failed"} icon={<Trash2 size={14} />}>{l(`حذف الفاشلة المحددة (${num(selectedFailed, locale)})`, `Delete selected failed (${selectedFailed})`)}</Button>}
+        {selectedFailed > 0 && (
+          <Button size="sm" variant="danger" onClick={() => bulk("delete_failed")} loading={busy === "delete_failed"} icon={<Trash2 size={14} />}>
+            {allMatchingSelected && totalMatching > items.length
+              ? l("حذف الفاشلة ضمن المحدد", "Delete failed among selected")
+              : l(`حذف الفاشلة المحددة (${num(selectedFailed, locale)})`, `Delete selected failed (${selectedFailed})`)}
+          </Button>
+        )}
         {staff?.role === "ADMIN" && <Button size="sm" variant="danger" onClick={() => { setBulkDeleteConfirm(""); setBulkDeleteOpen(true); }} icon={<Trash2 size={14} />}>{l("حذف المحدد نهائياً", "Delete selected permanently")}</Button>}
       </BulkActionBar>
 
-      {loading && !data ? <PageLoader /> : !items.length ? (
-        <EmptyState icon={<AudioLines size={28} />} title={l("لا توجد تسجيلات مطابقة", "No matching tracks")} description={l("جرّب حالة أخرى أو غيّر كلمة البحث.", "Try another status tab or change the search query.")} />
+      {loading && !data ? <PageLoader /> : !items.length && activeFilterCount === 0 && !q ? (
+        <EmptyState icon={<AudioLines size={28} />} title={l("لا توجد تسجيلات مطابقة", "No matching tracks")} description={l("جرّب حالة أخرى أو غيّر البحث أو عوامل تصفية الأعمدة.", "Try another status tab, change the search query or clear the column filters.")} />
       ) : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[1040px]">
+          <table className="table-base min-w-[1120px]">
             <thead>
               <tr>
                 <th className="w-8">
@@ -711,7 +822,7 @@ export function StaffTracksPage() {
                     checked={allChecked}
                     indeterminate={someChecked}
                     onChange={(checked) => setSelected(checked ? new Set(items.map((i) => i.id)) : new Set())}
-                    label={l("تحديد الكل", "Select all")}
+                    label={l("تحديد الكل في الصفحة", "Select all on page")}
                   />
                 </th>
                 <SortableTh label={l("التسجيل", "Recording")} sortKey="title" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
@@ -721,8 +832,10 @@ export function StaffTracksPage() {
                 <SortableTh label={l("آخر تحديث", "Updated")} sortKey="updated_at" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <th className="text-end">{l("إجراءات", "Actions")}</th>
               </tr>
+              <ColumnFilterRow cells={trackFilterCells} values={trackFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} />
             </thead>
             <tbody>
+              {!items.length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا توجد تسجيلات مطابقة لعوامل التصفية.", "No tracks match the column filters.")}</td></tr>}
               {items.map((tr) => (
                 <tr key={tr.id} className={cn("cursor-pointer hover:bg-surface2/40", tr.status === "FAILED" && "bg-danger/[0.03]")} onClick={() => openEdit(tr.id)}>
                   <td onClick={(e) => e.stopPropagation()}>

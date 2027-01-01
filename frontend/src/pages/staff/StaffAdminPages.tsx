@@ -41,11 +41,24 @@ import {
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useI18n } from "../../lib/i18n";
 import { useStaffAuth, useToast } from "../../context/AppContexts";
-import { del, errText, get, patch, post, put, uploadWithProgress } from "../../lib/api";
+import { del, errText, get, patch, post, put, qs, uploadWithProgress } from "../../lib/api";
 import { formatBytes, formatDateTime, formatDuration, num, timeAgo, countPhrase, arCount } from "../../lib/format";
-import { prettyJson } from "../../lib/staffUtils";
+import { mergeBulkResponses, postInChunks, prettyJson } from "../../lib/staffUtils";
 import { Avatar, Badge, Button, EmptyState, Field, Modal, PageLoader, Spinner, StatusBadge, Tabs, Toggle, cn } from "../../components/ui";
-import { BulkActionBar, SelectAllCheckbox, SortableTh, useTableSort } from "./StaffTable";
+import {
+  BulkActionBar,
+  ColumnFilterRow,
+  SelectAllCheckbox,
+  SortableTh,
+  applyColumnFilters,
+  filterActive,
+  parseDateFilter,
+  useColumnFilters,
+  useDebouncedValue,
+  useTableSort,
+  type ColumnFilterDef,
+  type FilterCellDef,
+} from "./StaffTable";
 
 function AdminHeader({ title, desc, actions }: { title: string; desc?: string; actions?: React.ReactNode }) {
   return (
@@ -586,7 +599,26 @@ export function StaffPerformersAdminPage() {
     try { await del(`/api/staff/performers/${deleteTarget.id}`); toast(l("حُذف المؤدي.", "Performer deleted."), "success"); setDeleteTarget(null); load(); } catch (e) { toast(errText(e, locale), "error"); setDeleteTarget(null); } finally { setBusy(false); }
   };
   const items = data?.items || [];
-  const { sortKey, order, toggleSort, sorted } = useTableSort(items, {
+  const letterOptions = useMemo(
+    () => Array.from(new Set(items.map((p: any) => p.search_letter).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), "ar")) as string[],
+    [items],
+  );
+  const numberHint = l("أمثلة: 3 أو >3 أو >=3 أو <3 أو 1-5", "Examples: 3, >3, >=3, <3, 1-5");
+  const performerFilterDefs: ColumnFilterDef<any>[] = [
+    { key: "name", type: "text", label: l("تصفية بالمؤدي", "Filter by performer"), placeholder: l("الاسم", "Name"), values: (p) => [p.name_ar, p.name_en] },
+    { key: "role", type: "text", label: l("تصفية بالدور", "Filter by role"), placeholder: l("الدور", "Role"), values: (p) => [p.role_label_ar, p.role_label_en] },
+    {
+      key: "letter",
+      type: "select",
+      label: l("تصفية بالحرف", "Filter by letter"),
+      options: [{ value: "", label: l("كل الحروف", "All letters") }, ...letterOptions.map((x) => ({ value: String(x), label: String(x) }))],
+      values: (p) => p.search_letter,
+    },
+    { key: "tracks", type: "number", label: l("تصفية بإجمالي التسجيلات", "Filter by total recordings"), placeholder: l("العدد ≥ 1", "Total ≥ 1"), title: numberHint, values: (p) => p.track_count },
+    { key: "ready", type: "number", label: l("تصفية بالتسجيلات المنشورة", "Filter by published recordings"), placeholder: l("المنشور ≥ 1", "Published ≥ 1"), title: numberHint, values: (p) => p.ready_track_count },
+  ];
+  const { filters, setFilter, clear: clearFilters, filtered, activeCount } = useColumnFilters(items, performerFilterDefs, () => setSelected(new Set()));
+  const { sortKey, order, toggleSort, sorted } = useTableSort(filtered, {
     name: (p: any) => p.name_ar,
     role: (p: any) => p.role_label_ar,
     letter: (p: any) => p.search_letter,
@@ -606,7 +638,7 @@ export function StaffPerformersAdminPage() {
     }
     setBulkBusy(`bulk-${action}`);
     try {
-      const d = await post("/api/staff/performers/bulk", { action, ids, fields });
+      const d = mergeBulkResponses(await postInChunks("/api/staff/performers/bulk", ids, { action, fields }, 200));
       const failed = (d.results || []).filter((r: any) => !r.ok).length;
       toast(action === "delete"
         ? l(`حُذف ${countPhrase(d.deleted, "ar", "performer")}.${failed ? ` تُخطي ${num(failed, locale)} (مستخدم أو غير موجود).` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "performer")}.${failed ? ` Skipped ${failed} (in use or missing).` : ""}`)
@@ -623,7 +655,7 @@ export function StaffPerformersAdminPage() {
       </BulkActionBar>
       {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مؤدون", "No performers")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[820px]">
+          <table className="table-base min-w-[900px]">
             <thead><tr>
               <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(sorted.map((p: any) => p.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
               <SortableTh label={l("المؤدي", "Performer")} sortKey="name" sort={sortKey} order={order} onSort={toggleSort} />
@@ -631,8 +663,17 @@ export function StaffPerformersAdminPage() {
               <SortableTh label={l("الحرف", "Letter")} sortKey="letter" sort={sortKey} order={order} onSort={toggleSort} />
               <SortableTh label={l("التسجيلات", "Recordings")} sortKey="tracks" sort={sortKey} order={order} onSort={toggleSort} />
               <th className="text-end">{l("إجراءات", "Actions")}</th>
-            </tr></thead>
+            </tr>
+            <ColumnFilterRow
+              cells={[performerFilterDefs[0], performerFilterDefs[1], performerFilterDefs[2], [performerFilterDefs[3], performerFilterDefs[4]], null]}
+              values={filters}
+              onChange={setFilter}
+              onClear={clearFilters}
+              activeCount={activeCount}
+            />
+            </thead>
             <tbody>
+              {!sorted.length && <tr><td colSpan={6} className="py-6 text-center text-sm text-muted">{l("لا يوجد مؤدون مطابقون لعوامل التصفية.", "No performers match the column filters.")}</td></tr>}
               {sorted.map((p: any) => (
                 <tr key={p.id} className={cn("hover:bg-surface2/40", selected.has(p.id) && "bg-gold/[0.06]")}>
                   <td><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={selected.has(p.id)} onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
@@ -757,16 +798,53 @@ export function StaffPlacesAdminPage() {
   const allPlaces = data?.items || [];
   const cats = data?.categories || [];
   const precLabel: Record<string, [string, string]> = { exact: ["دقيق", "Exact"], approximate: ["تقريبي", "Approximate"], city: ["على مستوى المدينة", "City-level"], region: ["على مستوى المنطقة", "Region-level"] };
+  const numberHint = l("أمثلة: 3 أو >3 أو >=3 أو <3 أو 1-5", "Examples: 3, >3, >=3, <3, 1-5");
+  const placeFilterDefs: ColumnFilterDef<any>[] = [
+    { key: "place", type: "text", label: l("تصفية بالمكان", "Filter by place"), placeholder: l("المكان", "Place"), values: (p) => [p.name_ar, p.display_ar, p.display_en] },
+    { key: "city", type: "text", label: l("تصفية بالمدينة أو الدولة", "Filter by city or country"), placeholder: l("المدينة/الدولة", "City / country"), values: (p) => [p.city_ar, p.city_en, p.country_ar, p.country_en] },
+    {
+      key: "category",
+      type: "select",
+      label: l("تصفية بالفئة", "Filter by category"),
+      options: [{ value: "", label: l("كل الفئات", "All categories") }, { value: "__none__", label: l("بدون فئة", "No category") }, ...cats.map((c: any) => ({ value: c.id, label: c.name_ar }))],
+      values: (p) => p.category_id || "__none__",
+    },
+    {
+      key: "precision",
+      type: "select",
+      label: l("تصفية بدقة الموقع", "Filter by location precision"),
+      options: [{ value: "", label: l("كل الدقات", "All precisions") }, ...Object.keys(precLabel).map((k) => ({ value: k, label: l(...precLabel[k]) }))],
+      values: (p) => p.precision || "approximate",
+    },
+    { key: "coordinates", type: "text", label: l("تصفية بالإحداثيات", "Filter by coordinates"), placeholder: "24.46, 39.61", values: (p) => (p.latitude != null && p.longitude != null ? `${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)}` : "") },
+    { key: "tracks", type: "number", label: l("تصفية بإجمالي التسجيلات", "Filter by total recordings"), placeholder: l("العدد ≥ 1", "Total ≥ 1"), title: numberHint, values: (p) => p.track_count },
+    { key: "ready", type: "number", label: l("تصفية بالتسجيلات المنشورة", "Filter by published recordings"), placeholder: l("المنشور ≥ 1", "Published ≥ 1"), title: numberHint, values: (p) => p.ready_track_count },
+  ];
+  const [placeFilters, setPlaceFilters] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setSelected(new Set());
+  }, [q, catFilter]);
   const filteredPlaces = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return allPlaces.filter((p: any) => {
-      if (catFilter === "__none__") { if (p.category_id) return false; }
-      else if (catFilter && p.category_id !== catFilter) return false;
-      if (!needle) return true;
-      return [p.name_ar, p.display_ar, p.display_en, p.city_ar, p.city_en, p.country_ar, p.country_en, p.category?.name_ar, p.category?.name_en].filter(Boolean).join(" ").toLowerCase().includes(needle);
-    });
-  }, [allPlaces, q, catFilter]);
-  const { sortKey, order, toggleSort, sorted: places } = useTableSort(filteredPlaces, {
+    if (!needle) return allPlaces;
+    return allPlaces.filter((p: any) =>
+      [p.name_ar, p.display_ar, p.display_en, p.city_ar, p.city_en, p.country_ar, p.country_en, p.category?.name_ar, p.category?.name_en].filter(Boolean).join(" ").toLowerCase().includes(needle),
+    );
+  }, [allPlaces, q]);
+  const placeFilterValues: Record<string, string> = { ...placeFilters, category: catFilter };
+  const columnFilteredPlaces = applyColumnFilters(filteredPlaces, placeFilterDefs, placeFilterValues);
+  const placeActiveCount = placeFilterDefs.filter((def) => filterActive(def, placeFilterValues[def.key])).length;
+  const changePlaceFilter = (key: string, value: string) => {
+    setSelected(new Set());
+    if (key === "category") setCatFilter(value);
+    else setPlaceFilters((prev) => ({ ...prev, [key]: value }));
+  };
+  const clearPlaceFilters = () => {
+    setSelected(new Set());
+    setPlaceFilters({});
+    setCatFilter("");
+  };
+  const { sortKey, order, toggleSort, sorted: places } = useTableSort(columnFilteredPlaces, {
     name: (p: any) => p.name_ar,
     city: (p: any) => p.city_ar,
     category: (p: any) => p.category?.name_ar || "",
@@ -792,7 +870,7 @@ export function StaffPlacesAdminPage() {
     }
     setBulkBusy(`bulk-${action}`);
     try {
-      const d = await post("/api/staff/places/bulk", { action, ids, fields: action === "update" ? fields : undefined });
+      const d = mergeBulkResponses(await postInChunks("/api/staff/places/bulk", ids, { action, fields: action === "update" ? fields : undefined }, 200));
       const failed = (d.results || []).filter((r: any) => !r.ok).length;
       toast(action === "delete"
         ? l(`حُذف ${countPhrase(d.deleted, "ar", "place")} وفُصل ${countPhrase(d.detached_tracks, "ar", "recording")}؛ أُعيد توقيع ${countPhrase(d.resigned_tracks, "ar", "recording")}.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "place")}, detached ${countPhrase(d.detached_tracks, "en", "recording")} and re-signed ${countPhrase(d.resigned_tracks, "en", "recording")}.${failed ? ` ${failed} failed.` : ""}`)
@@ -819,9 +897,9 @@ export function StaffPlacesAdminPage() {
         <Button size="sm" variant="secondary" onClick={() => setBulkOpen(true)} icon={<Edit3 size={14} />}>{l("تعديل الفئة/الدقة", "Edit category/precision")}</Button>
         <Button size="sm" variant="danger" onClick={() => bulkPlaces("delete")} loading={bulkBusy === "bulk-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد وفصل تسجيلاته", "Delete selected & detach tracks")}</Button>
       </BulkActionBar>
-      {!allPlaces.length ? <EmptyState icon={<MapPin size={28} />} title={l("لا توجد أماكن تسجيل", "No recording places")} /> : !places.length ? <EmptyState icon={<MapPin size={28} />} title={l("لا توجد أماكن مطابقة", "No matching places")} description={l("جرّب تغيير البحث أو الفئة.", "Try changing the search or category filter.")} /> : (
+      {!allPlaces.length ? <EmptyState icon={<MapPin size={28} />} title={l("لا توجد أماكن تسجيل", "No recording places")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[980px]">
+          <table className="table-base min-w-[1060px]">
             <thead><tr>
               <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(places.map((p: any) => p.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
               <SortableTh label={l("المكان", "Place")} sortKey="name" sort={sortKey} order={order} onSort={toggleSort} />
@@ -830,8 +908,17 @@ export function StaffPlacesAdminPage() {
               <SortableTh label={l("الإحداثيات والدقة", "Coordinates & precision")} sortKey="coordinates" sort={sortKey} order={order} onSort={toggleSort} />
               <SortableTh label={l("التسجيلات", "Recordings")} sortKey="tracks" sort={sortKey} order={order} onSort={toggleSort} />
               <th className="text-end">{l("إجراءات", "Actions")}</th>
-            </tr></thead>
+            </tr>
+            <ColumnFilterRow
+              cells={[placeFilterDefs[0], placeFilterDefs[1], placeFilterDefs[2], [placeFilterDefs[3], placeFilterDefs[4]], [placeFilterDefs[5], placeFilterDefs[6]], null]}
+              values={placeFilterValues}
+              onChange={changePlaceFilter}
+              onClear={clearPlaceFilters}
+              activeCount={placeActiveCount}
+            />
+            </thead>
             <tbody>
+              {!places.length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا توجد أماكن مطابقة لعوامل التصفية.", "No places match the column filters.")}</td></tr>}
               {places.map((p: any) => (
                 <tr key={p.id} className={cn("hover:bg-surface2/40", selected.has(p.id) && "bg-gold/[0.06]")}>
                   <td><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={selected.has(p.id)} onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
@@ -967,15 +1054,38 @@ export function StaffUsersPage() {
   const [sort, setSort] = useState("");
   const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [selectingAll, setSelectingAll] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkForm, setBulkForm] = useState({ role: "", locale: "" });
   const [bulkBusy, setBulkBusy] = useState<string | null>(null);
+  const debouncedFilters = useDebouncedValue(filters, 300);
+  const debouncedQ = useDebouncedValue(q, 300);
+
+  // Filter criteria (search, role, column filters) — changing any of them clears the selection.
+  const filterParams = useMemo(() => {
+    const f = debouncedFilters;
+    const params: Record<string, any> = {
+      q: debouncedQ.trim(),
+      role,
+      name: (f.name || "").trim(),
+      locale: f.locale || "",
+      email: f.email || "",
+      uploads: (f.uploads || "").trim(),
+      corrections: (f.corrections || "").trim(),
+    };
+    const range = parseDateFilter(f.created || "");
+    if (range?.from) params.created_from = range.from.toISOString();
+    if (range?.to) params.created_to = range.to.toISOString();
+    return params;
+  }, [debouncedQ, role, debouncedFilters]);
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setData(await get(`/api/staff/users?q=${encodeURIComponent(q.trim())}&role=${role}&page=${page}&per_page=20&sort=${encodeURIComponent(sort)}&order=${order}`)); setSelected(new Set()); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
-  }, [q, role, page, sort, order, toast, locale]);
+    try { setData(await get(`/api/staff/users${qs({ ...filterParams, page, per_page: 20, sort, order })}`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [filterParams, page, sort, order, toast, locale]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { setSelected(new Set()); }, [filterParams]);
 
   const open = (m: { mode: "create" } | { mode: "edit"; user: any }) => {
     setError(null); setModal(m);
@@ -1023,9 +1133,80 @@ export function StaffUsersPage() {
     }
     setPage(1);
   };
+  const totalMatching = typeof data?.total === "number" ? data.total : items.length;
   const selectedIds = Array.from(selected);
   const allSelected = items.length > 0 && items.every((u: any) => selected.has(u.id));
   const someSelected = selected.size > 0 && !allSelected;
+  const allMatchingSelected = totalMatching > 0 && selected.size >= totalMatching && allSelected;
+  const numberHint = l("أمثلة: 3 أو >3 أو >=3 أو <3 أو 1-5", "Examples: 3, >3, >=3, <3, 1-5");
+  const dateHint = l("YYYY-MM-DD أو >=YYYY-MM-DD أو <=YYYY-MM-DD أو A..B", "YYYY-MM-DD, >=YYYY-MM-DD, <=YYYY-MM-DD or A..B");
+  const userFilterDefs: Record<string, ColumnFilterDef<any>> = {
+    name: { key: "name", type: "text", label: l("تصفية بالمستخدم", "Filter by user"), placeholder: l("الاسم/البريد", "Name / email"), values: (u) => [u.name, u.email] },
+    role: {
+      key: "role",
+      type: "select",
+      label: l("تصفية بالدور", "Filter by role"),
+      options: [{ value: "", label: l("كل الأدوار", "All roles") }, ...Object.entries(roleLabels).map(([value, pair]) => ({ value, label: l(...pair) }))],
+      values: (u) => u.role,
+    },
+    locale: {
+      key: "locale",
+      type: "select",
+      label: l("تصفية باللغة", "Filter by locale"),
+      options: [{ value: "", label: l("كل اللغات", "All locales") }, { value: "ar", label: "العربية" }, { value: "en", label: "English" }],
+      values: (u) => u.locale,
+    },
+    email: {
+      key: "email",
+      type: "select",
+      label: l("تصفية بحالة البريد", "Filter by email state"),
+      options: [
+        { value: "", label: l("كل حالات البريد", "All email states") },
+        { value: "verified", label: l("مؤكد", "Verified") },
+        { value: "unverified", label: l("غير مؤكد", "Unverified") },
+        { value: "google", label: l("مرتبط بـ Google", "Google linked") },
+        { value: "password", label: l("بكلمة مرور", "Has password") },
+        { value: "no_password", label: l("بدون كلمة مرور", "No password") },
+      ],
+      values: (u) => [u.email_verified ? "verified" : "unverified", u.google_linked ? "google" : "", u.has_password ? "password" : "no_password"],
+    },
+    uploads: { key: "uploads", type: "number", label: l("تصفية بعدد طلبات الرفع", "Filter by uploads count"), placeholder: l("طلبات الرفع ≥ 1", "Uploads ≥ 1"), title: numberHint, values: (u) => u.uploads_count },
+    corrections: { key: "corrections", type: "number", label: l("تصفية بعدد التصحيحات", "Filter by corrections count"), placeholder: l("تصحيحات ≥ 1", "Corrections ≥ 1"), title: numberHint, values: (u) => u.corrections_count },
+    created: { key: "created", type: "date", label: l("تصفية بتاريخ الإنشاء", "Filter by created date"), placeholder: "YYYY-MM-DD", title: dateHint, values: (u) => u.created_at },
+  };
+  const userFilterCells: FilterCellDef[] = [
+    userFilterDefs.name,
+    userFilterDefs.role,
+    userFilterDefs.locale,
+    userFilterDefs.email,
+    [userFilterDefs.uploads, userFilterDefs.corrections],
+    userFilterDefs.created,
+    null,
+  ];
+  const userFilterValues: Record<string, string> = { ...filters, role };
+  const activeFilterCount = Object.values(userFilterDefs).filter((def) => filterActive(def, userFilterValues[def.key])).length;
+  const changeFilter = (key: string, value: string) => {
+    if (key === "role") {
+      setRole(value);
+      setPage(1);
+      return;
+    }
+    setFilters((prev) => ({ ...prev, [key]: value }));
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setFilters({});
+    if (role !== "") setRole("");
+    setPage(1);
+  };
+  const selectAllMatching = async () => {
+    if (selectingAll) return;
+    setSelectingAll(true);
+    try {
+      const d = await get(`/api/staff/users${qs({ ...filterParams, include_ids: 1, page: 1, per_page: 1 })}`);
+      setSelected(new Set<string>(d.ids || []));
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setSelectingAll(false); }
+  };
   const bulkUsers = async (action: "delete" | "update") => {
     const ids = Array.from(selected);
     if (!ids.length) return;
@@ -1041,7 +1222,7 @@ export function StaffUsersPage() {
     }
     setBulkBusy(`bulk-${action}`);
     try {
-      const d = await post("/api/staff/users/bulk", { action, ids, fields: action === "update" ? fields : undefined });
+      const d = mergeBulkResponses(await postInChunks("/api/staff/users/bulk", ids, { action, fields: action === "update" ? fields : undefined }, 200));
       const failed = (d.results || []).filter((r: any) => !r.ok).length;
       toast(action === "delete"
         ? l(`حُذف ${countPhrase(d.deleted, "ar", "user")}.${failed ? ` تُخطي ${num(failed, locale)} (حساب محمي أو غير موجود).` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "user")}.${failed ? ` Skipped ${failed} (protected or missing).` : ""}`)
@@ -1053,15 +1234,22 @@ export function StaffUsersPage() {
     <div className="space-y-5">
       <AdminHeader title={l("المستخدمون والأدوار", "Users, roles & safeguards")} desc={l("أنشئ مستخدمين بأي دور، غيّر الأدوار، أصدر روابط إعادة تعيين كلمات المرور، واحذف المستخدمين مع ضوابط الحماية: لا حذف للذات، لا تغيير لدور الذات، لا حذف أو تخفيض لآخر مدير، ولا حذف لمستخدم يملك طلبات رفع أو تصحيحات.", "Create users with any role, change roles, issue password reset links and delete users under safeguards: no self-deletion, no self-role change, no deleting/demoting the last admin, and no deleting a user who owns upload or correction records.")} actions={<div className="flex flex-wrap gap-2"><select className="input h-10 w-auto rounded-full py-1.5 text-xs font-semibold" value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }}><option value="">{l("كل الأدوار", "All roles")}</option><option value="REGISTERED">{l(...roleLabels.REGISTERED)}</option><option value="REVIEWER">{l(...roleLabels.REVIEWER)}</option><option value="ADMIN">{l(...roleLabels.ADMIN)}</option></select><div className="relative"><Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالاسم أو البريد…", "Search name or email…")} /></div><Button onClick={() => open({ mode: "create" })} icon={<UserPlus size={16} />}>{l("مستخدم جديد", "New user")}</Button></div>} />
       <DevLinksPanel links={devLinks} onClose={() => setDevLinks(null)} />
-      <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
+      <BulkActionBar
+        count={selectedIds.length}
+        onClear={() => setSelected(new Set())}
+        total={totalMatching}
+        allMatching={allMatchingSelected}
+        onSelectAll={selectAllMatching}
+        selectingAll={selectingAll}
+      >
         <Button size="sm" variant="secondary" onClick={() => setBulkOpen(true)} icon={<Edit3 size={14} />}>{l("تعديل الدور/اللغة", "Edit role/locale")}</Button>
         <Button size="sm" variant="danger" onClick={() => bulkUsers("delete")} loading={bulkBusy === "bulk-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد", "Delete selected")}</Button>
       </BulkActionBar>
-      {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مستخدمون مطابقون", "No matching users")} /> : (
+      {loading && !data ? <PageLoader /> : !items.length && activeFilterCount === 0 && !q.trim() ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مستخدمون مطابقون", "No matching users")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[1100px]">
+          <table className="table-base min-w-[1180px]">
             <thead><tr>
-              <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(items.map((u: any) => u.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
+              <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(items.map((u: any) => u.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} /></th>
               <SortableTh label={l("المستخدم", "User")} sortKey="name" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
               <SortableTh label={l("الدور", "Role")} sortKey="role" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
               <SortableTh label={l("اللغة", "Locale")} sortKey="locale" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
@@ -1069,8 +1257,11 @@ export function StaffUsersPage() {
               <SortableTh label={l("الملكية", "Ownership")} sortKey="uploads" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
               <SortableTh label={l("أُنشئ", "Created")} sortKey="created_at" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
               <th className="text-end">{l("إجراءات", "Actions")}</th>
-            </tr></thead>
+            </tr>
+            <ColumnFilterRow cells={userFilterCells} values={userFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} />
+            </thead>
             <tbody>
+              {!items.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا يوجد مستخدمون مطابقون لعوامل التصفية.", "No users match the column filters.")}</td></tr>}
               {items.map((u: any) => (
                 <tr key={u.id} className={cn("hover:bg-surface2/40", selected.has(u.id) && "bg-gold/[0.06]")}>
                   <td><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={selected.has(u.id)} onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(u.id) ? n.delete(u.id) : n.add(u.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
@@ -1312,6 +1503,7 @@ export function StaffAuditPage() {
   const [action, setAction] = useState("");
   const [entityType, setEntityType] = useState("");
   const [q, setQ] = useState("");
+  const [filters, setFilters] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState("created_at");
   const [order, setOrder] = useState<"asc" | "desc">("desc");
@@ -1319,15 +1511,36 @@ export function StaffAuditPage() {
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [selectingAll, setSelectingAll] = useState(false);
+  const [copyingAll, setCopyingAll] = useState(false);
+  const debouncedFilters = useDebouncedValue(filters, 300);
+
+  // Filter criteria (top panel + column filters) — changing any of them clears the selection.
+  const filterParams = useMemo(() => {
+    const params: Record<string, any> = {
+      actor: actor.trim(),
+      action: action.trim(),
+      entity_type: entityType,
+      q: q.trim(),
+      entity_id: (debouncedFilters.entity_id || "").trim(),
+    };
+    const range = parseDateFilter(debouncedFilters.created || "");
+    if (range?.from) params.created_from = range.from.toISOString();
+    if (range?.to) params.created_to = range.to.toISOString();
+    return params;
+  }, [actor, action, entityType, q, debouncedFilters]);
+
   const load = useCallback(async () => {
     setLoading(true);
-    try { setData(await get(`/api/staff/audit?actor=${encodeURIComponent(actor.trim())}&action=${encodeURIComponent(action.trim())}&entity_type=${encodeURIComponent(entityType)}&q=${encodeURIComponent(q.trim())}&page=${page}&per_page=50&sort=${sort}&order=${order}`)); setSelected(new Set()); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
-  }, [actor, action, entityType, q, page, sort, order, toast, locale]);
+    try { setData(await get(`/api/staff/audit${qs({ ...filterParams, page, per_page: 50, sort, order })}`)); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+  }, [filterParams, page, sort, order, toast, locale]);
   useEffect(() => {
     const tm = window.setTimeout(load, 300);
     return () => window.clearTimeout(tm);
   }, [load]);
+  useEffect(() => { setSelected(new Set()); }, [filterParams]);
   const items = data?.items || [];
+  const totalMatching = typeof data?.total === "number" ? data.total : items.length;
   const sortByHeader = (key: string) => {
     if (sort === key) setOrder(order === "asc" ? "desc" : "asc");
     else {
@@ -1339,8 +1552,73 @@ export function StaffAuditPage() {
   const selectedIds = Array.from(selected);
   const allSelected = items.length > 0 && items.every((a: any) => selected.has(a.id));
   const someSelected = selected.size > 0 && !allSelected;
+  const allMatchingSelected = totalMatching > 0 && selected.size >= totalMatching && allSelected;
+  const entityTypes = ["track", "upload", "correction", "user", "performer", "place", "location_category", "genre", "curated_section", "feedback", "settings", "search", "recommendations", "hadith_corpus", "hadith_entry", "lyrics", "catalog"];
+  const dateHint = l("YYYY-MM-DD أو >=YYYY-MM-DD أو <=YYYY-MM-DD أو A..B (الشهر والسنة مسموحان)", "YYYY-MM-DD, >=YYYY-MM-DD, <=YYYY-MM-DD or A..B (month/year allowed)");
+  const auditFilterDefs: Record<string, ColumnFilterDef<any>> = {
+    created: { key: "created", type: "date", label: l("تصفية بتاريخ السجل", "Filter by time"), placeholder: "YYYY-MM-DD", title: dateHint, values: (a) => a.created_at },
+    actor: { key: "actor", type: "text", label: l("تصفية بالفاعل", "Filter by actor"), placeholder: l("اسم/معرّف/دور", "Name / ID / role"), values: (a) => [a.actor_label, a.actor_id, a.actor_role] },
+    action: { key: "action", type: "text", label: l("تصفية بالإجراء", "Filter by action"), placeholder: l("الإجراء", "Action"), values: (a) => a.action },
+    entity_type: {
+      key: "entity_type",
+      type: "select",
+      label: l("تصفية بنوع الكيان", "Filter by entity type"),
+      options: [{ value: "", label: l("كل الكيانات", "All entities") }, ...entityTypes.map((x) => ({ value: x, label: x }))],
+      values: (a) => a.entity_type,
+    },
+    entity_id: { key: "entity_id", type: "text", label: l("تصفية بمعرّف الكيان", "Filter by entity ID"), placeholder: l("معرّف الكيان", "Entity ID"), values: (a) => a.entity_id },
+    summary: { key: "summary", type: "text", label: l("تصفية بالملخص", "Filter by summary"), placeholder: l("الملخص/المعرّف", "Summary / entity ID"), values: (a) => [a.summary, a.entity_id] },
+  };
+  const auditFilterCells: FilterCellDef[] = [
+    auditFilterDefs.created,
+    auditFilterDefs.actor,
+    auditFilterDefs.action,
+    [auditFilterDefs.entity_type, auditFilterDefs.entity_id],
+    auditFilterDefs.summary,
+    null,
+  ];
+  const auditFilterValues: Record<string, string> = { ...filters, actor, action, entity_type: entityType, summary: q };
+  const activeFilterCount = Object.values(auditFilterDefs).filter((def) => filterActive(def, auditFilterValues[def.key])).length;
+  const changeFilter = (key: string, value: string) => {
+    if (key === "actor") setActor(value);
+    else if (key === "action") setAction(value);
+    else if (key === "entity_type") setEntityType(value);
+    else if (key === "summary") setQ(value);
+    else setFilters((prev) => ({ ...prev, [key]: value }));
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setFilters({});
+    setActor("");
+    setAction("");
+    setEntityType("");
+    setQ("");
+    setPage(1);
+  };
+  const selectAllMatching = async () => {
+    if (selectingAll) return;
+    setSelectingAll(true);
+    try {
+      const d = await get(`/api/staff/audit${qs({ ...filterParams, include_ids: 1, page: 1, per_page: 1 })}`);
+      setSelected(new Set<number>((d.ids || []).map(Number)));
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setSelectingAll(false); }
+  };
   const copySelected = async () => {
-    const rows = items.filter((a: any) => selected.has(a.id));
+    if (!selectedIds.length) return;
+    let rows = items.filter((a: any) => selected.has(a.id));
+    if (rows.length < selectedIds.length) {
+      // Selection spans multiple pages ("select all matching results") — fetch every matching row.
+      setCopyingAll(true);
+      try {
+        const d = await get(`/api/staff/audit${qs({ ...filterParams, all: 1 })}`);
+        rows = (d.items || []).filter((a: any) => selected.has(a.id));
+      } catch (e) {
+        toast(errText(e, locale), "error");
+        setCopyingAll(false);
+        return;
+      }
+      setCopyingAll(false);
+    }
     if (!rows.length) return;
     const text = rows.map((a: any) => [a.created_at, a.actor_label, a.action, a.entity_type || "", a.entity_id || "", a.summary].join("\t")).join("\n");
     try {
@@ -1360,24 +1638,34 @@ export function StaffAuditPage() {
         <label className="min-w-[160px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted">{l("بحث في الملخص/المعرّف", "Search summary/entity id")}</span><input className="input h-9 py-1.5 text-sm" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></label>
         <Button size="sm" variant="secondary" className="h-9" onClick={load} icon={<RefreshCw size={14} />}>{l("تحديث", "Refresh")}</Button>
       </div>
-      <BulkActionBar count={selectedIds.length} onClear={() => setSelected(new Set())}>
-        <Button size="sm" variant="secondary" onClick={copySelected} icon={<Copy size={14} />}>{l("نسخ ملخصات المحدد", "Copy selected summaries")}</Button>
+      <BulkActionBar
+        count={selectedIds.length}
+        onClear={() => setSelected(new Set())}
+        total={totalMatching}
+        allMatching={allMatchingSelected}
+        onSelectAll={selectAllMatching}
+        selectingAll={selectingAll}
+      >
+        <Button size="sm" variant="secondary" onClick={copySelected} loading={copyingAll} icon={<Copy size={14} />}>{l("نسخ ملخصات المحدد", "Copy selected summaries")}</Button>
         <Button size="sm" variant="secondary" onClick={() => setExpanded((prev) => { const n = new Set(prev); selectedIds.forEach((id) => n.add(id)); return n; })} icon={<ArrowDown size={14} />}>{l("توسيع المحدد", "Expand selected")}</Button>
         <Button size="sm" variant="ghost" onClick={() => setExpanded((prev) => { const n = new Set(prev); selectedIds.forEach((id) => n.delete(id)); return n; })} icon={<ArrowUp size={14} />}>{l("طي المحدد", "Collapse selected")}</Button>
       </BulkActionBar>
-      {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<ShieldCheck size={28} />} title={l("لا توجد سجلات مطابقة", "No matching audit entries")} /> : (
+      {loading && !data ? <PageLoader /> : !items.length && activeFilterCount === 0 ? <EmptyState icon={<ShieldCheck size={28} />} title={l("لا توجد سجلات مطابقة", "No matching audit entries")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[1040px]">
+          <table className="table-base min-w-[1160px]">
             <thead><tr>
-              <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(items.map((a: any) => a.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
+              <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(items.map((a: any) => a.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} /></th>
               <SortableTh label={l("الوقت", "Time")} sortKey="created_at" sort={sort} order={order} onSort={sortByHeader} />
               <SortableTh label={l("الفاعل", "Actor")} sortKey="actor" sort={sort} order={order} onSort={sortByHeader} />
               <SortableTh label={l("الإجراء", "Action")} sortKey="action" sort={sort} order={order} onSort={sortByHeader} />
               <SortableTh label={l("الكيان", "Entity")} sortKey="entity_type" sort={sort} order={order} onSort={sortByHeader} />
               <SortableTh label={l("الملخص", "Summary")} sortKey="summary" sort={sort} order={order} onSort={sortByHeader} />
               <th className="w-8" />
-            </tr></thead>
+            </tr>
+            <ColumnFilterRow cells={auditFilterCells} values={auditFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} />
+            </thead>
             <tbody>
+              {!items.length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا توجد سجلات مطابقة لعوامل التصفية.", "No audit entries match the column filters.")}</td></tr>}
               {items.map((a: any) => (
                 <React.Fragment key={a.id}>
                   <tr className={cn("cursor-pointer hover:bg-surface2/40", selected.has(a.id) && "bg-gold/[0.06]")} onClick={() => setExpanded((prev) => { const n = new Set(prev); n.has(a.id) ? n.delete(a.id) : n.add(a.id); return n; })}>
@@ -1424,6 +1712,7 @@ export function StaffRecommendationsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [runQ, setRunQ] = useState("");
   const [runStatus, setRunStatus] = useState("");
+  const [runFilters, setRunFilters] = useState<Record<string, string>>({});
   const [runSelected, setRunSelected] = useState<Set<number>>(new Set());
   const load = useCallback(async () => {
     try {
@@ -1453,14 +1742,38 @@ export function StaffRecommendationsPage() {
     try { const d = await post("/api/staff/recommendations/trending/rebuild", {}); toast(l(`أُضيف إعادة حساب الرواج إلى المهام (${d.job_id}).`, `Trending recompute queued (job ${d.job_id}).`), "success"); load(); } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
   };
   const allRuns = data?.runs || [];
-  const filteredRuns = useMemo(() => {
-    const needle = runQ.trim().toLowerCase();
-    return allRuns.filter((r: any) => {
-      if (runStatus && r.status !== runStatus) return false;
-      if (!needle) return true;
-      return [r.id, r.status, r.detail ? JSON.stringify(r.detail) : "", r.started_at].join(" ").toLowerCase().includes(needle);
-    });
-  }, [allRuns, runQ, runStatus]);
+  const runNumberHint = l("أمثلة: 3 أو >3 أو >=3 أو <3 أو 1-5", "Examples: 3, >3, >=3, <3, 1-5");
+  const runDateHint = l("YYYY-MM-DD أو >=YYYY-MM-DD أو <=YYYY-MM-DD أو A..B (الشهر والسنة مسموحان)", "YYYY-MM-DD, >=YYYY-MM-DD, <=YYYY-MM-DD or A..B (month/year allowed)");
+  const runStatusOptions = [
+    { value: "", label: l("كل الحالات", "All statuses") },
+    { value: "RUNNING", label: l("قيد التشغيل", "Running") },
+    { value: "DONE", label: l("مكتملة", "Done") },
+    { value: "FAILED", label: l("فاشلة", "Failed") },
+  ];
+  const runFilterDefs: ColumnFilterDef<any>[] = [
+    { key: "id", type: "number", label: l("تصفية برقم العملية", "Filter by run #"), placeholder: "#", title: runNumberHint, values: (r) => r.id },
+    { key: "status", type: "select", label: l("تصفية بالحالة", "Filter by status"), options: runStatusOptions, values: (r) => r.status },
+    { key: "started_at", type: "date", label: l("تصفية بتاريخ البدء", "Filter by start date"), placeholder: "YYYY-MM-DD", title: runDateHint, values: (r) => r.started_at },
+    { key: "finished_at", type: "date", label: l("تصفية بتاريخ الانتهاء", "Filter by finish date"), placeholder: "YYYY-MM-DD", title: runDateHint, values: (r) => r.finished_at },
+    { key: "users_count", type: "number", label: l("تصفية بعدد المستخدمين", "Filter by users count"), placeholder: "≥ 1", title: runNumberHint, values: (r) => r.users_count || 0 },
+    { key: "items_count", type: "number", label: l("تصفية بعدد العناصر", "Filter by items count"), placeholder: "≥ 1", title: runNumberHint, values: (r) => r.items_count || 0 },
+    { key: "detail", type: "text", label: l("بحث في التفاصيل", "Search details"), placeholder: l("التفاصيل/المعرّف", "Detail / ID"), values: (r) => [r.id, r.status, r.detail ? JSON.stringify(r.detail) : "", r.started_at] },
+  ];
+  const runFilterValues: Record<string, string> = { ...runFilters, status: runStatus, detail: runQ };
+  const filteredRuns = applyColumnFilters(allRuns, runFilterDefs, runFilterValues);
+  const runActiveFilterCount = runFilterDefs.filter((def) => filterActive(def, runFilterValues[def.key])).length;
+  const changeRunFilter = (key: string, value: string) => {
+    setRunSelected(new Set());
+    if (key === "status") setRunStatus(value);
+    else if (key === "detail") setRunQ(value);
+    else setRunFilters((prev) => ({ ...prev, [key]: value }));
+  };
+  const clearRunFilters = () => {
+    setRunSelected(new Set());
+    setRunFilters({});
+    setRunStatus("");
+    setRunQ("");
+  };
   const { sortKey: runSortKey, order: runOrder, toggleSort: toggleRunSort, sorted: sortedRuns } = useTableSort(filteredRuns, {
     id: (r: any) => r.id,
     status: (r: any) => r.status,
@@ -1541,13 +1854,10 @@ export function StaffRecommendationsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[200px]">
               <Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
-              <input value={runQ} onChange={(e) => setRunQ(e.target.value)} className="input h-9 rounded-full ps-8 text-xs" placeholder={l("ابحث في السجل…", "Search runs…")} />
+              <input value={runQ} onChange={(e) => { setRunQ(e.target.value); setRunSelected(new Set()); }} className="input h-9 rounded-full ps-8 text-xs" placeholder={l("ابحث في السجل…", "Search runs…")} />
             </div>
-            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={runStatus} onChange={(e) => setRunStatus(e.target.value)}>
-              <option value="">{l("كل الحالات", "All statuses")}</option>
-              <option value="RUNNING">{l("قيد التشغيل", "Running")}</option>
-              <option value="DONE">{l("مكتملة", "Done")}</option>
-              <option value="FAILED">{l("فاشلة", "Failed")}</option>
+            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={runStatus} onChange={(e) => { setRunStatus(e.target.value); setRunSelected(new Set()); }}>
+              {runStatusOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
             </select>
           </div>
         </div>
@@ -1556,9 +1866,9 @@ export function StaffRecommendationsPage() {
             <Button size="sm" variant="secondary" onClick={copySelectedRuns} icon={<Copy size={14} />}>{l("نسخ بيانات المحدد", "Copy selected")}</Button>
           </BulkActionBar>
         </div>
-        <table className="table-base min-w-[860px]">
+        <table className="table-base min-w-[1040px]">
           <thead><tr>
-            <th className="w-8"><SelectAllCheckbox checked={allRunsSelected} indeterminate={someRunsSelected} onChange={(c) => setRunSelected(c ? new Set(sortedRuns.map((r: any) => r.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
+            <th className="w-8"><SelectAllCheckbox checked={allRunsSelected} indeterminate={someRunsSelected} onChange={(c) => setRunSelected(c ? new Set(sortedRuns.map((r: any) => r.id)) : new Set())} label={l("تحديد كل النتائج المطابقة", "Select all matching results")} /></th>
             <SortableTh label="#" sortKey="id" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
             <SortableTh label={l("الحالة", "Status")} sortKey="status" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
             <SortableTh label={l("بدأت", "Started")} sortKey="started_at" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
@@ -1566,7 +1876,9 @@ export function StaffRecommendationsPage() {
             <SortableTh label={l("المستخدمون", "Users")} sortKey="users_count" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
             <SortableTh label={l("العناصر", "Items")} sortKey="items_count" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
             <th>{l("التفاصيل", "Detail")}</th>
-          </tr></thead>
+          </tr>
+          <ColumnFilterRow cells={runFilterDefs} values={runFilterValues} onChange={changeRunFilter} onClear={clearRunFilters} activeCount={runActiveFilterCount} />
+          </thead>
           <tbody>
             {sortedRuns.map((r: any) => (
               <tr key={r.id} className={cn(runSelected.has(r.id) && "bg-gold/[0.06]")}>
@@ -1772,42 +2084,135 @@ export function StaffSettingsPage() {
   const [outboxQ, setOutboxQ] = useState("");
   const [outboxStatus, setOutboxStatus] = useState("");
   const [outboxChannel, setOutboxChannel] = useState("");
+  const [outboxFilters, setOutboxFilters] = useState<Record<string, string>>({});
+  const [outboxData, setOutboxData] = useState<any | null>(null);
+  const [outboxLoading, setOutboxLoading] = useState(true);
+  const [outboxPage, setOutboxPage] = useState(1);
+  const [outboxSort, setOutboxSort] = useState("created_at");
+  const [outboxOrder, setOutboxOrder] = useState<"asc" | "desc">("desc");
   const [outboxSelected, setOutboxSelected] = useState<Set<string>>(new Set());
+  const [selectingOutboxAll, setSelectingOutboxAll] = useState(false);
+  const debouncedOutboxFilters = useDebouncedValue(outboxFilters, 300);
+  const debouncedOutboxQ = useDebouncedValue(outboxQ, 300);
   const load = useCallback(async () => {
-    try { const d = await get("/api/staff/settings"); setData(d); setVals(d.values || {}); setOutboxSelected(new Set()); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
+    try { const d = await get("/api/staff/settings"); setData(d); setVals(d.values || {}); } catch (e) { toast(errText(e, locale), "error"); } finally { setLoading(false); }
   }, [toast, locale]);
   useEffect(() => { load(); }, [load]);
-  const outboxRows = data?.recent_outbox || [];
-  const filteredOutbox = useMemo(() => {
-    const needle = outboxQ.trim().toLowerCase();
-    return outboxRows.filter((o: any) => {
-      if (outboxStatus && o.status !== outboxStatus) return false;
-      if (outboxChannel && o.channel !== outboxChannel) return false;
-      if (!needle) return true;
-      return [o.id, o.recipient, o.subject, o.status, o.error].filter(Boolean).join(" ").toLowerCase().includes(needle);
-    });
-  }, [outboxRows, outboxQ, outboxStatus, outboxChannel]);
-  const { sortKey: outboxSortKey, order: outboxOrder, toggleSort: toggleOutboxSort, sorted: sortedOutbox } = useTableSort(filteredOutbox, {
-    channel: (o: any) => o.channel,
-    recipient: (o: any) => o.recipient || "",
-    subject: (o: any) => o.subject || "",
-    status: (o: any) => o.status || "",
-    created_at: (o: any) => o.created_at || "",
-    sent_at: (o: any) => o.sent_at || "",
-  }, "created_at", "desc");
+
+  // Outbox table: server-side pagination, per-column filters and select-all-matching.
+  const outboxFilterParams = useMemo(() => {
+    const f = debouncedOutboxFilters;
+    const params: Record<string, any> = {
+      q: debouncedOutboxQ.trim(),
+      channel: outboxChannel,
+      status: outboxStatus,
+      recipient: (f.recipient || "").trim(),
+      subject: (f.subject || "").trim(),
+      note: (f.note || "").trim(),
+    };
+    const createdRange = parseDateFilter(f.created || "");
+    if (createdRange?.from) params.created_from = createdRange.from.toISOString();
+    if (createdRange?.to) params.created_to = createdRange.to.toISOString();
+    const sentRange = parseDateFilter(f.sent || "");
+    if (sentRange?.from) params.sent_from = sentRange.from.toISOString();
+    if (sentRange?.to) params.sent_to = sentRange.to.toISOString();
+    return params;
+  }, [debouncedOutboxQ, outboxChannel, outboxStatus, debouncedOutboxFilters]);
+  const loadOutbox = useCallback(async () => {
+    setOutboxLoading(true);
+    try {
+      const d = await get(`/api/staff/outbox${qs({ ...outboxFilterParams, sort: outboxSort, order: outboxOrder, page: outboxPage, per_page: 20 })}`);
+      setOutboxData(d);
+      if (d?.pages && outboxPage > d.pages) setOutboxPage(d.pages);
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setOutboxLoading(false); }
+  }, [outboxFilterParams, outboxSort, outboxOrder, outboxPage, toast, locale]);
+  useEffect(() => { loadOutbox(); }, [loadOutbox]);
+  useEffect(() => { setOutboxSelected(new Set()); }, [outboxFilterParams]);
+  const outboxItems = outboxData?.items || [];
+  const outboxTotal = typeof outboxData?.total === "number" ? outboxData.total : outboxItems.length;
   const outboxSelectedIds = Array.from(outboxSelected);
-  const allOutboxSelected = sortedOutbox.length > 0 && sortedOutbox.every((o: any) => outboxSelected.has(o.id));
+  const allOutboxSelected = outboxItems.length > 0 && outboxItems.every((o: any) => outboxSelected.has(o.id));
   const someOutboxSelected = outboxSelected.size > 0 && !allOutboxSelected;
+  const allOutboxMatchingSelected = outboxTotal > 0 && outboxSelected.size >= outboxTotal && allOutboxSelected;
+  const toggleOutboxSort = (key: string) => {
+    if (outboxSort === key) setOutboxOrder((o) => (o === "asc" ? "desc" : "asc"));
+    else {
+      setOutboxSort(key);
+      setOutboxOrder(key === "created_at" || key === "sent_at" ? "desc" : "asc");
+    }
+    setOutboxPage(1);
+  };
+  const outboxDateHint = l("YYYY-MM-DD أو >=YYYY-MM-DD أو <=YYYY-MM-DD أو A..B (الشهر والسنة مسموحان)", "YYYY-MM-DD, >=YYYY-MM-DD, <=YYYY-MM-DD or A..B (month/year allowed)");
+  const outboxFilterDefs: Record<string, ColumnFilterDef<any>> = {
+    channel: {
+      key: "channel",
+      type: "select",
+      label: l("تصفية بالقناة", "Filter by channel"),
+      options: [{ value: "", label: l("كل القنوات", "All channels") }, { value: "email", label: l("بريد", "Email") }, { value: "sms", label: "SMS" }],
+      values: (o) => o.channel,
+    },
+    recipient: { key: "recipient", type: "text", label: l("تصفية بالمستلم", "Filter by recipient"), placeholder: l("المستلم", "Recipient"), values: (o) => o.recipient },
+    subject: { key: "subject", type: "text", label: l("تصفية بالموضوع", "Filter by subject"), placeholder: l("الموضوع", "Subject"), values: (o) => o.subject },
+    status: {
+      key: "status",
+      type: "select",
+      label: l("تصفية بالحالة", "Filter by status"),
+      options: [
+        { value: "", label: l("كل الحالات", "All statuses") },
+        { value: "QUEUED", label: l("بالانتظار", "Queued") },
+        { value: "SENT", label: l("مرسلة", "Sent") },
+        { value: "SKIPPED", label: l("متخطاة", "Skipped") },
+        { value: "FAILED", label: l("فاشلة", "Failed") },
+      ],
+      values: (o) => o.status,
+    },
+    created: { key: "created", type: "date", label: l("تصفية بتاريخ الإنشاء", "Filter by created date"), placeholder: "YYYY-MM-DD", title: outboxDateHint, values: (o) => o.created_at },
+    sent: { key: "sent", type: "date", label: l("تصفية بتاريخ الإرسال", "Filter by sent date"), placeholder: "YYYY-MM-DD", title: outboxDateHint, values: (o) => o.sent_at },
+    note: { key: "note", type: "text", label: l("تصفية بملاحظة الخطأ", "Filter by note"), placeholder: l("الملاحظة/الخطأ", "Note / error"), values: (o) => o.error },
+  };
+  const outboxFilterCells: FilterCellDef[] = [
+    outboxFilterDefs.channel,
+    outboxFilterDefs.recipient,
+    outboxFilterDefs.subject,
+    outboxFilterDefs.status,
+    outboxFilterDefs.created,
+    outboxFilterDefs.sent,
+    outboxFilterDefs.note,
+  ];
+  const outboxFilterValues: Record<string, string> = { ...outboxFilters, channel: outboxChannel, status: outboxStatus };
+  const outboxActiveFilterCount = Object.values(outboxFilterDefs).filter((def) => filterActive(def, outboxFilterValues[def.key])).length;
+  const changeOutboxFilter = (key: string, value: string) => {
+    if (key === "channel") setOutboxChannel(value);
+    else if (key === "status") setOutboxStatus(value);
+    else setOutboxFilters((prev) => ({ ...prev, [key]: value }));
+    setOutboxPage(1);
+  };
+  const clearOutboxFilters = () => {
+    setOutboxFilters({});
+    setOutboxChannel("");
+    setOutboxStatus("");
+    setOutboxPage(1);
+  };
+  const selectAllOutboxMatching = async () => {
+    if (selectingOutboxAll) return;
+    setSelectingOutboxAll(true);
+    try {
+      const d = await get(`/api/staff/outbox${qs({ ...outboxFilterParams, include_ids: 1, page: 1, per_page: 1 })}`);
+      setOutboxSelected(new Set<string>(d.ids || []));
+    } catch (e) { toast(errText(e, locale), "error"); } finally { setSelectingOutboxAll(false); }
+  };
   const bulkDeleteOutbox = async () => {
     const ids = Array.from(outboxSelected);
     if (!ids.length) return;
     if (!window.confirm(l(`حذف ${countPhrase(ids.length, "ar", "message")} من سجل صندوق الصادر؟`, `Delete ${countPhrase(ids.length, "en", "message")} from the outbox history?`))) return;
     setBusy("outbox-delete");
     try {
-      const d = await post("/api/staff/outbox/bulk", { action: "delete", ids });
+      const d = mergeBulkResponses(await postInChunks("/api/staff/outbox/bulk", ids, { action: "delete" }, 200));
       const failed = (d.results || []).filter((r: any) => !r.ok).length;
       toast(l(`حُذفت ${countPhrase(d.deleted, "ar", "message")} من صندوق الصادر.${failed ? ` فشل ${num(failed, locale)}.` : ""}`, `Deleted ${countPhrase(d.deleted, "en", "message")} from the outbox.${failed ? ` ${failed} failed.` : ""}`), failed ? "info" : "success");
+      setOutboxSelected(new Set());
       load();
+      loadOutbox();
     } catch (e) { toast(errText(e, locale), "error"); } finally { setBusy(null); }
   };
   const set = (k: string, v: any) => setVals((prev) => ({ ...prev, [k]: v }));
@@ -1899,44 +2304,47 @@ export function StaffSettingsPage() {
       </div>
       <section className="panel overflow-x-auto p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-5 py-3.5">
-          <div className="font-display text-lg font-bold">{l("آخر رسائل صندوق الصادر (بريد/SMS)", "Recent outbox messages (email/SMS)")}</div>
+          <div className="font-display text-lg font-bold">{l("رسائل صندوق الصادر (بريد/SMS)", "Outbox messages (email/SMS)")}</div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[180px]">
               <Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
-              <input value={outboxQ} onChange={(e) => setOutboxQ(e.target.value)} className="input h-9 rounded-full ps-8 text-xs" placeholder={l("ابحث في المستلم أو الموضوع…", "Search recipient or subject…")} />
+              <input value={outboxQ} onChange={(e) => { setOutboxQ(e.target.value); setOutboxPage(1); }} className="input h-9 rounded-full ps-8 text-xs" placeholder={l("ابحث في المستلم أو الموضوع…", "Search recipient or subject…")} />
             </div>
-            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={outboxChannel} onChange={(e) => setOutboxChannel(e.target.value)}>
-              <option value="">{l("كل القنوات", "All channels")}</option>
-              <option value="email">{l("بريد", "Email")}</option>
-              <option value="sms">{l("SMS", "SMS")}</option>
+            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={outboxChannel} onChange={(e) => { setOutboxChannel(e.target.value); setOutboxPage(1); }}>
+              {(outboxFilterDefs.channel.options || []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
             </select>
-            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={outboxStatus} onChange={(e) => setOutboxStatus(e.target.value)}>
-              <option value="">{l("كل الحالات", "All statuses")}</option>
-              <option value="QUEUED">{l("بالانتظار", "Queued")}</option>
-              <option value="SENT">{l("مرسلة", "Sent")}</option>
-              <option value="SKIPPED">{l("متخطاة", "Skipped")}</option>
-              <option value="FAILED">{l("فاشلة", "Failed")}</option>
+            <select className="input h-9 w-auto rounded-full py-1.5 text-xs font-semibold" value={outboxStatus} onChange={(e) => { setOutboxStatus(e.target.value); setOutboxPage(1); }}>
+              {(outboxFilterDefs.status.options || []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
             </select>
           </div>
         </div>
         <div className="p-3">
-          <BulkActionBar count={outboxSelectedIds.length} onClear={() => setOutboxSelected(new Set())}>
+          <BulkActionBar
+            count={outboxSelectedIds.length}
+            onClear={() => setOutboxSelected(new Set())}
+            total={outboxTotal}
+            allMatching={allOutboxMatchingSelected}
+            onSelectAll={selectAllOutboxMatching}
+            selectingAll={selectingOutboxAll}
+          >
             <Button size="sm" variant="danger" onClick={bulkDeleteOutbox} loading={busy === "outbox-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد من السجل", "Delete selected from history")}</Button>
           </BulkActionBar>
         </div>
-        <table className="table-base min-w-[920px]">
+        <table className="table-base min-w-[1120px]">
           <thead><tr>
-            <th className="w-8"><SelectAllCheckbox checked={allOutboxSelected} indeterminate={someOutboxSelected} onChange={(c) => setOutboxSelected(c ? new Set(sortedOutbox.map((o: any) => o.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
-            <SortableTh label={l("القناة", "Channel")} sortKey="channel" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
-            <SortableTh label={l("المستلم", "Recipient")} sortKey="recipient" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
-            <SortableTh label={l("الموضوع", "Subject")} sortKey="subject" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
-            <SortableTh label={l("الحالة", "Status")} sortKey="status" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
-            <SortableTh label={l("أُنشئ", "Created")} sortKey="created_at" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
-            <SortableTh label={l("أُرسل", "Sent")} sortKey="sent_at" sort={outboxSortKey} order={outboxOrder} onSort={toggleOutboxSort} />
+            <th className="w-8"><SelectAllCheckbox checked={allOutboxSelected} indeterminate={someOutboxSelected} onChange={(c) => setOutboxSelected(c ? new Set(outboxItems.map((o: any) => o.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} /></th>
+            <SortableTh label={l("القناة", "Channel")} sortKey="channel" sort={outboxSort} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("المستلم", "Recipient")} sortKey="recipient" sort={outboxSort} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("الموضوع", "Subject")} sortKey="subject" sort={outboxSort} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("الحالة", "Status")} sortKey="status" sort={outboxSort} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("أُنشئ", "Created")} sortKey="created_at" sort={outboxSort} order={outboxOrder} onSort={toggleOutboxSort} />
+            <SortableTh label={l("أُرسل", "Sent")} sortKey="sent_at" sort={outboxSort} order={outboxOrder} onSort={toggleOutboxSort} />
             <th>{l("ملاحظة", "Note")}</th>
-          </tr></thead>
+          </tr>
+          <ColumnFilterRow cells={outboxFilterCells} values={outboxFilterValues} onChange={changeOutboxFilter} onClear={clearOutboxFilters} activeCount={outboxActiveFilterCount} />
+          </thead>
           <tbody>
-            {sortedOutbox.map((o: any) => (
+            {outboxItems.map((o: any) => (
               <tr key={o.id} className={cn(outboxSelected.has(o.id) && "bg-gold/[0.06]")}>
                 <td><input type="checkbox" className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-brand))]" checked={outboxSelected.has(o.id)} onChange={() => setOutboxSelected((prev) => { const n = new Set(prev); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n; })} aria-label={l("تحديد", "Select")} /></td>
                 <td><Badge tone={o.channel === "sms" ? "gold" : "brand"}>{o.channel.toUpperCase()}</Badge></td>
@@ -1948,9 +2356,22 @@ export function StaffSettingsPage() {
                 <td className="max-w-[220px] truncate text-[11px] text-muted ltr" title={o.error || ""}>{o.error || "—"}</td>
               </tr>
             ))}
-            {!sortedOutbox.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا رسائل مطابقة في صندوق الصادر.", "No matching outbox messages.")}</td></tr>}
+            {!outboxItems.length && (
+              <tr>
+                <td colSpan={8} className="py-6 text-center text-sm text-muted">
+                  {outboxLoading ? l("جارٍ تحميل الرسائل…", "Loading messages…") : l("لا رسائل مطابقة في صندوق الصادر.", "No matching outbox messages.")}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
+        {outboxData && outboxData.pages > 1 && (
+          <div className="flex items-center justify-center gap-2 border-t border-line/70 p-3">
+            <Button size="sm" variant="secondary" disabled={outboxPage <= 1} onClick={() => setOutboxPage((p) => p - 1)}>{t("previous")}</Button>
+            <span className="text-xs text-muted">{l(`صفحة ${num(outboxPage, locale)} من ${num(outboxData.pages, locale)} • الإجمالي ${num(outboxTotal, locale)}`, `Page ${outboxPage} of ${outboxData.pages} • ${outboxTotal} total`)}</span>
+            <Button size="sm" variant="secondary" disabled={outboxPage >= outboxData.pages} onClick={() => setOutboxPage((p) => p + 1)}>{t("next")}</Button>
+          </div>
+        )}
       </section>
     </div>
   );

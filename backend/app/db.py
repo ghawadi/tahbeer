@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 from .config import settings
+from .table_filters import normalize_filter_text
 from .utils import new_id  # re-exported for convenience
 
 _local = threading.local()
@@ -28,6 +29,8 @@ def connect() -> sqlite3.Connection:
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(settings.db_path), timeout=40.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
+    # Arabic-aware text normalisation used by the staff table column filters.
+    conn.create_function("norm_text", 1, normalize_filter_text, deterministic=True)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.execute("PRAGMA synchronous = NORMAL")

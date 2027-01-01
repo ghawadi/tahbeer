@@ -52,6 +52,7 @@ from ..security import (
     verify_password,
 )
 from ..serializers import serialize_track
+from ..table_filters import date_bounds_sql, number_sql, text_match_sql, wants_ids
 from ..tagging import read_tags_and_provenance
 from ..track_service import (
     APPROVED_MAQAMAT,
@@ -387,20 +388,21 @@ STAFF_UPLOAD_SORTS = {
 
 @router.get("/uploads")
 def staff_list_uploads(request: Request, response: Response, staff: dict = Depends(require_staff)):
-    status_filter = (request.query_params.get("status") or "PENDING").upper()
+    qp = request.query_params
+    status_filter = (qp.get("status") or "PENDING").upper()
     if status_filter not in ("PENDING", "APPROVED", "REJECTED", "CANCELLED", "ALL"):
         status_filter = "PENDING"
-    q = (request.query_params.get("q") or "").strip()[:100]
-    sort = request.query_params.get("sort") or "created_at"
+    q = (qp.get("q") or "").strip()[:100]
+    sort = qp.get("sort") or "created_at"
     if sort not in STAFF_UPLOAD_SORTS:
         sort = "created_at"
     default_order = "asc" if (sort == "created_at" and status_filter == "PENDING") else ("asc" if sort in ("title", "uploader", "status") else "desc")
-    order = (request.query_params.get("order") or default_order).lower()
+    order = (qp.get("order") or default_order).lower()
     if order not in ("asc", "desc"):
         order = default_order
     try:
-        page = max(1, int(request.query_params.get("page") or 1))
-        per_page = max(1, min(100, int(request.query_params.get("per_page") or 20)))
+        page = max(1, int(qp.get("page") or 1))
+        per_page = max(1, min(100, int(qp.get("per_page") or 20)))
     except ValueError:
         page, per_page = 1, 20
     conn = connect()
@@ -414,13 +416,40 @@ def staff_list_uploads(request: Request, response: Response, staff: dict = Depen
             where += " AND (u.title LIKE ? OR u.id LIKE ? OR COALESCE(us.email,'') LIKE ? OR COALESCE(us.name,'') LIKE ? OR COALESCE(u.contact_email,'') LIKE ?)"
             pat = f"%{q}%"
             params += [pat, pat, pat, pat, pat]
+        # Per-column filters (see table_filters.py for the accepted syntax).
+        pred, extra = text_match_sql(["u.title", "u.id"], qp.get("title"))
+        if pred:
+            where += f" AND {pred}"
+            params += extra
+        pred, extra = text_match_sql(["us.name", "us.email", "u.contact_email"], qp.get("uploader"))
+        if pred:
+            where += f" AND {pred}"
+            params += extra
+        pred, extra = text_match_sql(["u.original_filename", "u.real_format"], qp.get("file"))
+        if pred:
+            where += f" AND {pred}"
+            params += extra
+        sql, extra = number_sql("u.file_size", qp.get("file_size"))
+        where += sql
+        params += extra
+        analysis_filter = (qp.get("analysis") or "").upper()
+        if analysis_filter in ("QUEUED", "READY", "FAILED"):
+            where += " AND u.analysis_status = ?"
+            params.append(analysis_filter)
+        sql, extra = date_bounds_sql("u.created_at", qp.get("submitted_from"), qp.get("submitted_to"))
+        where += sql
+        params += extra
         base = "FROM upload_requests u LEFT JOIN users us ON us.id = u.user_id"
         total = one(conn, f"SELECT COUNT(*) AS c {base} WHERE {where}", params)["c"]
         direction = "ASC" if order == "asc" else "DESC"
-        ups = rows(conn, f"SELECT u.* {base} WHERE {where} ORDER BY {STAFF_UPLOAD_SORTS[sort]} {direction}, u.id LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
+        order_by = f"{STAFF_UPLOAD_SORTS[sort]} {direction}, u.id"
+        ups = rows(conn, f"SELECT u.* {base} WHERE {where} ORDER BY {order_by} LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
         counts = {r["status"]: int(r["c"]) for r in rows(conn, "SELECT status, COUNT(*) AS c FROM upload_requests GROUP BY status")}
         items = [_upload_detail(conn, u, include_analysis=False) for u in ups]
-        return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "counts": counts, "status": status_filter, "sort": sort, "order": order}
+        data = {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "counts": counts, "status": status_filter, "sort": sort, "order": order}
+        if wants_ids(qp):
+            data["ids"] = [r["id"] for r in rows(conn, f"SELECT u.id {base} WHERE {where} ORDER BY {order_by}", params)]
+        return data
     finally:
         conn.close()
 
@@ -712,19 +741,20 @@ STAFF_SORTS = {
 
 @router.get("/tracks")
 def staff_list_tracks(request: Request, response: Response, staff: dict = Depends(require_staff)):
-    status_filter = (request.query_params.get("status") or "ALL").upper()
+    qp = request.query_params
+    status_filter = (qp.get("status") or "ALL").upper()
     if status_filter not in ("ALL", "READY", "DRAFT", "PROCESSING", "FAILED"):
         status_filter = "ALL"
-    q = (request.query_params.get("q") or "").strip()[:120]
-    sort = request.query_params.get("sort") or "upload_date"
+    q = (qp.get("q") or "").strip()[:120]
+    sort = qp.get("sort") or "upload_date"
     if sort not in STAFF_SORTS:
         sort = "upload_date"
-    order = (request.query_params.get("order") or ("asc" if sort in ("title", "status") else "desc")).lower()
+    order = (qp.get("order") or ("asc" if sort in ("title", "status") else "desc")).lower()
     if order not in ("asc", "desc"):
         order = "desc"
     try:
-        page = max(1, int(request.query_params.get("page") or 1))
-        per_page = max(1, min(100, int(request.query_params.get("per_page") or 20)))
+        page = max(1, int(qp.get("page") or 1))
+        per_page = max(1, min(100, int(qp.get("per_page") or 20)))
     except ValueError:
         page, per_page = 1, 20
     conn = connect()
@@ -738,18 +768,45 @@ def staff_list_tracks(request: Request, response: Response, staff: dict = Depend
             pat = f"%{q}%"
             where += " AND (t.title LIKE ? OR t.id LIKE ? OR t.slug LIKE ? OR t.place_display LIKE ? OR t.subtitle_ref LIKE ? OR t.hadith_book LIKE ? OR EXISTS (SELECT 1 FROM track_performers tp JOIN performers p ON p.id = tp.performer_id WHERE tp.track_id = t.id AND (p.name_ar LIKE ? OR p.name_en LIKE ?)))"
             params += [pat] * 8
+        # Per-column filters (see table_filters.py for the accepted syntax).
+        pred, extra = text_match_sql(["t.title", "t.id", "t.slug"], qp.get("title"))
+        if pred:
+            where += f" AND {pred}"
+            params += extra
+        genre_pred, extra = text_match_sql(
+            ["(SELECT name_ar FROM genres WHERE id = t.genre_id)", "(SELECT name_en FROM genres WHERE id = t.genre_id)"],
+            qp.get("genre"),
+        )
+        if genre_pred:
+            where += f" AND {genre_pred}"
+            params += extra
+        performer_pred, extra = text_match_sql(["p.name_ar", "p.name_en"], qp.get("performer"))
+        if performer_pred:
+            where += f" AND EXISTS (SELECT 1 FROM track_performers tp JOIN performers p ON p.id = tp.performer_id WHERE tp.track_id = t.id AND {performer_pred})"
+            params += extra
+        for column_sql, key in (("t.version", "version"), ("t.duration_sec", "duration"), ("t.play_count", "plays")):
+            sql, extra = number_sql(column_sql, qp.get(key))
+            where += sql
+            params += extra
+        sql, extra = date_bounds_sql("t.updated_at", qp.get("updated_from"), qp.get("updated_to"))
+        where += sql
+        params += extra
         total = one(conn, f"SELECT COUNT(*) AS c FROM tracks t WHERE {where}", params)["c"]
         direction = "ASC" if order == "asc" else "DESC"
-        tracks = rows(conn, f"SELECT t.* FROM tracks t WHERE {where} ORDER BY {STAFF_SORTS[sort]} {direction}, t.id LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
+        order_by = f"{STAFF_SORTS[sort]} {direction}, t.id"
+        tracks = rows(conn, f"SELECT t.* FROM tracks t WHERE {where} ORDER BY {order_by} LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
         counts = {"ALL": 0, "READY": 0, "DRAFT": 0, "PROCESSING": 0, "FAILED": 0}
         for r in rows(conn, "SELECT status, COUNT(*) AS c FROM tracks GROUP BY status"):
             counts[r["status"]] = int(r["c"])
             counts["ALL"] += int(r["c"])
-        return {
+        data = {
             "items": [serialize_track(conn, t, staff=True) for t in tracks],
             "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page),
             "counts": counts, "status": status_filter, "sort": sort, "order": order,
         }
+        if wants_ids(qp):
+            data["ids"] = [r["id"] for r in rows(conn, f"SELECT t.id FROM tracks t WHERE {where} ORDER BY {order_by}", params)]
+        return data
     finally:
         conn.close()
 

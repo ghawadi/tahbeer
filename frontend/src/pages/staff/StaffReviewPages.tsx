@@ -40,13 +40,23 @@ import {
 } from "lucide-react";
 import { useI18n } from "../../lib/i18n";
 import { useStaffAuth, useToast } from "../../context/AppContexts";
-import { del, errText, get, patch, post, put, type LyricSegment, type Track } from "../../lib/api";
+import { del, errText, get, patch, post, put, qs, type LyricSegment, type Track } from "../../lib/api";
 import { countPhrase, formatBytes, formatDateTime, formatDuration, num, timeAgo } from "../../lib/format";
-import { compactTags, prettyJson } from "../../lib/staffUtils";
+import { compactTags, mergeBulkResponses, postInChunks, prettyJson } from "../../lib/staffUtils";
 import { Badge, Button, Cover, Drawer, EmptyState, Field, Modal, PageLoader, Spinner, StatusBadge, Tabs, Waveform, cn } from "../../components/ui";
 import { PerformersInput, PlaceInput, RecordingDateInput, TagsInput } from "../../components/inputs";
 import { HadithRefsEditor, QuranRefsEditor, type HadithRef, type QuranRef } from "./StaffWidgets";
-import { BulkActionBar, SelectAllCheckbox, SortableTh } from "./StaffTable";
+import {
+  BulkActionBar,
+  ColumnFilterRow,
+  SelectAllCheckbox,
+  SortableTh,
+  filterActive,
+  parseDateFilter,
+  useDebouncedValue,
+  type ColumnFilterDef,
+  type FilterCellDef,
+} from "./StaffTable";
 import { QuranRefs, formatQuranRefText } from "../../components/QuranRefs";
 import { tagLabel } from "../../lib/tagLabels";
 
@@ -235,22 +245,46 @@ export function StaffUploadsQueue() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [selectingAll, setSelectingAll] = useState(false);
+  const debouncedFilters = useDebouncedValue(filters, 300);
+  const debouncedQ = useDebouncedValue(q, 300);
+
+  // Filter criteria (status tab, global search, column filters) — changing any of them clears the selection.
+  const filterParams = useMemo(() => {
+    const f = debouncedFilters;
+    const params: Record<string, any> = {
+      status,
+      q: debouncedQ.trim(),
+      title: (f.title || "").trim(),
+      uploader: (f.uploader || "").trim(),
+      file: (f.file || "").trim(),
+      file_size: (f.file_size || "").trim(),
+      analysis: f.analysis || "",
+    };
+    const range = parseDateFilter(f.submitted || "");
+    if (range?.from) params.submitted_from = range.from.toISOString();
+    if (range?.to) params.submitted_to = range.to.toISOString();
+    return params;
+  }, [status, debouncedQ, debouncedFilters]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const d = await get(`/api/staff/uploads?status=${status}&page=${page}&per_page=20&q=${encodeURIComponent(q.trim())}&sort=${sort}&order=${order}`);
+      const d = await get(`/api/staff/uploads${qs({ ...filterParams, sort, order, page, per_page: 20 })}`);
       setData(d);
-      setSelected(new Set());
     } catch (e) {
       toast(errText(e, locale), "error");
     } finally {
       setLoading(false);
     }
-  }, [status, page, q, sort, order, toast, locale]);
+  }, [filterParams, page, sort, order, toast, locale]);
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    setSelected(new Set());
+  }, [filterParams]);
 
   const sortByHeader = (key: string) => {
     if (sort === key) setOrder(order === "asc" ? "desc" : "asc");
@@ -271,13 +305,14 @@ export function StaffUploadsQueue() {
     if (action === "delete" && !window.confirm(l(`حذف ${countPhrase(ids.length, "ar", "request")} من طلبات الرفع غير المرتبطة بتسجيلات؟`, `Delete ${countPhrase(ids.length, "en", "request")} upload requests not linked to tracks?`))) return;
     setBusy(action);
     try {
-      const d = await post("/api/staff/uploads/bulk", { ids, action, reason: reason.trim() });
+      const d = mergeBulkResponses(await postInChunks("/api/staff/uploads/bulk", ids, { action, reason: reason.trim() }, 100));
       if (action === "delete") {
         toast(l(`حُذف ${countPhrase(d.deleted ?? d.count, "ar", "request")}.${d.skipped?.length ? ` تم تخطي ${num(d.skipped.length, locale)}.` : ""}`, `Deleted ${countPhrase(d.deleted ?? d.count, "en", "request")}.${d.skipped?.length ? ` Skipped ${d.skipped.length}.` : ""}`), "success");
       } else {
         toast(l(`تم ${action === "cancel" ? "إلغاء" : "رفض"} ${countPhrase(d.count, "ar", "request")}.${d.skipped.length ? ` تم تخطي ${num(d.skipped.length, locale)}.` : ""}`, `${action === "cancel" ? "Cancelled" : "Rejected"} ${countPhrase(d.count, "en", "request")}.${d.skipped.length ? ` Skipped ${d.skipped.length}.` : ""}`), "success");
       }
       setReason("");
+      setSelected(new Set());
       load();
     } catch (e) {
       toast(errText(e, locale), "error");
@@ -288,6 +323,7 @@ export function StaffUploadsQueue() {
 
   const items = data?.items || [];
   const counts = data?.counts || {};
+  const totalMatching = typeof data?.total === "number" ? data.total : items.length;
   const tabs = [
     { id: "PENDING", label: l("قيد الانتظار", "Pending"), count: counts.PENDING || 0 },
     { id: "APPROVED", label: l("المعتمدة", "Approved"), count: counts.APPROVED || 0 },
@@ -297,6 +333,80 @@ export function StaffUploadsQueue() {
   ];
   const allSelected = items.length > 0 && items.every((i: any) => selected.has(i.id));
   const someSelected = selected.size > 0 && !allSelected;
+  const allMatchingSelected = totalMatching > 0 && selected.size >= totalMatching && allSelected;
+
+  const numberHint = l("أمثلة: 3 أو >3 أو >=3 أو <3 أو 1-5", "Examples: 3, >3, >=3, <3, 1-5");
+  const dateHint = l("YYYY-MM-DD أو >=YYYY-MM-DD أو <=YYYY-MM-DD أو A..B", "YYYY-MM-DD, >=YYYY-MM-DD, <=YYYY-MM-DD or A..B");
+  const uploadFilterDefs: Record<string, ColumnFilterDef<any>> = {
+    title: { key: "title", type: "text", label: l("تصفية بالعنوان أو المعرّف", "Filter by title or ID"), placeholder: l("العنوان/المعرّف", "Title / ID"), values: (u) => [u.title, u.id] },
+    uploader: { key: "uploader", type: "text", label: l("تصفية بمقدّم الطلب", "Filter by uploader"), placeholder: l("الاسم/البريد", "Name / email"), values: (u) => [u.uploader?.name, u.uploader?.email, u.contact_email] },
+    submitted: { key: "submitted", type: "date", label: l("تصفية بتاريخ الإرسال", "Filter by submitted date"), placeholder: "YYYY-MM-DD", title: dateHint, values: (u) => u.created_at },
+    file: { key: "file", type: "text", label: l("تصفية باسم الملف أو الصيغة", "Filter by filename or format"), placeholder: l("اسم الملف/الصيغة", "Filename / format"), values: (u) => [u.original_filename, u.real_format] },
+    file_size: { key: "file_size", type: "number", label: l("تصفية بحجم الملف بالبايت", "Filter by file size in bytes"), placeholder: l("الحجم ≥ بايت", "Size ≥ bytes"), title: numberHint, values: (u) => u.file_size },
+    analysis: {
+      key: "analysis",
+      type: "select",
+      label: l("تصفية بحالة التحليل", "Filter by analysis status"),
+      options: [
+        { value: "", label: l("كل حالات التحليل", "All analysis") },
+        { value: "QUEUED", label: l("قيد الانتظار", "Queued") },
+        { value: "READY", label: l("جاهز", "Ready") },
+        { value: "FAILED", label: l("فشل", "Failed") },
+      ],
+      values: (u) => u.analysis_status,
+    },
+    status: {
+      key: "status",
+      type: "select",
+      label: l("تصفية بحالة الطلب", "Filter by request status"),
+      inactiveValue: "ALL",
+      options: [
+        { value: "ALL", label: l("كل الحالات", "All statuses") },
+        { value: "PENDING", label: l("قيد الانتظار", "Pending") },
+        { value: "APPROVED", label: l("المعتمدة", "Approved") },
+        { value: "REJECTED", label: l("المرفوضة", "Rejected") },
+        { value: "CANCELLED", label: l("الملغاة", "Cancelled") },
+      ],
+      values: (u) => u.status,
+    },
+  };
+  const uploadFilterCells: FilterCellDef[] = [
+    uploadFilterDefs.title,
+    uploadFilterDefs.uploader,
+    uploadFilterDefs.submitted,
+    [uploadFilterDefs.file, uploadFilterDefs.file_size],
+    uploadFilterDefs.analysis,
+    uploadFilterDefs.status,
+    null,
+  ];
+  const uploadFilterValues: Record<string, string> = { ...filters, status };
+  const activeFilterCount = Object.values(uploadFilterDefs).filter((def) => filterActive(def, uploadFilterValues[def.key])).length;
+  const changeFilter = (key: string, value: string) => {
+    if (key === "status") {
+      setStatus(value);
+      setPage(1);
+      return;
+    }
+    setFilters((prev) => ({ ...prev, [key]: value }));
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setFilters({});
+    if (status !== "ALL") setStatus("ALL");
+    setPage(1);
+  };
+  const selectAllMatching = async () => {
+    if (selectingAll) return;
+    setSelectingAll(true);
+    try {
+      const d = await get(`/api/staff/uploads${qs({ ...filterParams, include_ids: 1, page: 1, per_page: 1 })}`);
+      setSelected(new Set<string>(d.ids || []));
+    } catch (e) {
+      toast(errText(e, locale), "error");
+    } finally {
+      setSelectingAll(false);
+    }
+  };
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -304,7 +414,7 @@ export function StaffUploadsQueue() {
           <h1 className="font-display text-2xl font-bold">{l("مراجعة طلبات الرفع", "Upload review queue")}</h1>
           <p className="mt-1 max-w-3xl text-sm leading-7 text-muted">{l("تصل الملفات إلى حجر خاص، ويحللها النظام تلقائياً (فحص، موجة، نسخ أولي، اقتراحات سور ومقامات). راجع بيانات التسجيل ثم اعتمد النسخة الأولى أو ارفض مع سبب إلزامي.", "Files arrive in private quarantine and are analysed automatically (probe, waveform, draft transcription, surah/maqam suggestions). Review the recording metadata, then approve version 1 or reject with a required reason.")}</p>
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); setPage(1); load(); }} className="relative min-w-[220px]">
+        <form onSubmit={(e) => { e.preventDefault(); setPage(1); }} className="relative min-w-[220px]">
           <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} className="input h-10 rounded-full ps-9 text-sm" placeholder={l("ابحث بالعنوان أو مقدّم الطلب…", "Search title or uploader…")} />
         </form>
@@ -318,7 +428,14 @@ export function StaffUploadsQueue() {
         )}
       </div>
 
-      <BulkActionBar count={selected.size} onClear={() => setSelected(new Set())}>
+      <BulkActionBar
+        count={selected.size}
+        onClear={() => setSelected(new Set())}
+        total={totalMatching}
+        allMatching={allMatchingSelected}
+        onSelectAll={selectAllMatching}
+        selectingAll={selectingAll}
+      >
         <input value={reason} onChange={(e) => setReason(e.target.value)} className="input h-9 min-w-[220px] flex-1 rounded-full py-1.5 text-xs" placeholder={l("سبب الرفض (مطلوب للرفض الجماعي)", "Rejection reason (required for bulk reject)")} maxLength={1000} />
         <Button size="sm" variant="secondary" onClick={() => bulk("cancel")} loading={busy === "cancel"} icon={<XCircle size={14} />}>{l("إلغاء الطلبات المعلّقة", "Cancel pending requests")}</Button>
         <Button size="sm" variant="danger" onClick={() => bulk("reject")} loading={busy === "reject"} icon={<X size={14} />}>{l("رفض مع السبب", "Reject with reason")}</Button>
@@ -327,15 +444,15 @@ export function StaffUploadsQueue() {
 
       {loading && !data ? (
         <PageLoader />
-      ) : !items.length ? (
+      ) : !items.length && activeFilterCount === 0 && !q.trim() ? (
         <EmptyState icon={<ClipboardCheck size={28} />} title={l("لا توجد طلبات في هذه الحالة", "No requests with this status")} description={l("ستظهر هنا طلبات الرفع الجديدة فور وصولها.", "New upload requests appear here as soon as they arrive.")} />
       ) : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[860px]">
+          <table className="table-base min-w-[960px]">
             <thead>
               <tr>
                 <th className="w-8">
-                  <SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(checked) => setSelected(checked ? new Set(items.map((i: any) => i.id)) : new Set())} label={l("تحديد الكل", "Select all")} />
+                  <SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(checked) => setSelected(checked ? new Set(items.map((i: any) => i.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} />
                 </th>
                 <SortableTh label={l("التسجيل", "Recording")} sortKey="title" sort={sort} order={order} onSort={sortByHeader} />
                 <SortableTh label={l("مقدّم الطلب", "Uploader")} sortKey="uploader" sort={sort} order={order} onSort={sortByHeader} />
@@ -345,8 +462,10 @@ export function StaffUploadsQueue() {
                 <SortableTh label={l("الحالة", "Status")} sortKey="status" sort={sort} order={order} onSort={sortByHeader} />
                 <th className="text-end">{l("إجراء", "Action")}</th>
               </tr>
+              <ColumnFilterRow cells={uploadFilterCells} values={uploadFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} />
             </thead>
             <tbody>
+              {!items.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا توجد طلبات مطابقة لعوامل التصفية.", "No upload requests match the column filters.")}</td></tr>}
               {items.map((u: any) => (
                 <tr key={u.id} className={cn("hover:bg-surface2/40", selected.has(u.id) && "bg-gold/[0.06]")}>
                   <td>

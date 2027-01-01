@@ -28,6 +28,7 @@ from ..search import index_track, remove_from_index
 from ..notifications import create_notification, queue_contact_message, send_auth_email
 from ..security import hash_password, hash_token, public_user_dict, random_token, require_admin, revoke_user_sessions, validate_password_strength
 from ..serializers import serialize_track
+from ..table_filters import date_bounds_sql, number_sql, text_match_sql, wants_ids
 from ..tagging import public_key_info
 from ..track_service import (
     APPROVED_MAQAMAT,
@@ -914,17 +915,18 @@ STAFF_USER_SORTS = {
 
 @router.get("/users")
 def admin_list_users(request: Request, response: Response, admin: dict = Depends(require_admin)):
-    q = (request.query_params.get("q") or "").strip()[:120]
-    role = (request.query_params.get("role") or "").upper()
-    sort = (request.query_params.get("sort") or "").lower()
+    qp = request.query_params
+    q = (qp.get("q") or "").strip()[:120]
+    role = (qp.get("role") or "").upper()
+    sort = (qp.get("sort") or "").lower()
     if sort not in STAFF_USER_SORTS:
         sort = ""
-    order = (request.query_params.get("order") or ("desc" if sort == "created_at" else "asc")).lower()
+    order = (qp.get("order") or ("desc" if sort == "created_at" else "asc")).lower()
     if order not in ("asc", "desc"):
         order = "asc"
     try:
-        page = max(1, int(request.query_params.get("page") or 1))
-        per_page = max(1, min(100, int(request.query_params.get("per_page") or 20)))
+        page = max(1, int(qp.get("page") or 1))
+        per_page = max(1, min(100, int(qp.get("per_page") or 20)))
     except ValueError:
         page, per_page = 1, 20
     conn = connect()
@@ -938,6 +940,36 @@ def admin_list_users(request: Request, response: Response, admin: dict = Depends
             where += " AND (email LIKE ? OR name LIKE ? OR phone LIKE ?)"
             pat = f"%{q}%"
             params += [pat, pat, pat]
+        # Per-column filters (see table_filters.py for the accepted syntax).
+        pred, extra = text_match_sql(["users.name", "users.email"], qp.get("name"))
+        if pred:
+            where += f" AND {pred}"
+            params += extra
+        locale_filter = (qp.get("locale") or "").lower()
+        if locale_filter in ("ar", "en"):
+            where += " AND locale = ?"
+            params.append(locale_filter)
+        email_state = (qp.get("email") or "").lower()
+        if email_state == "verified":
+            where += " AND email_verified_at IS NOT NULL AND email_verified_at != ''"
+        elif email_state == "unverified":
+            where += " AND (email_verified_at IS NULL OR email_verified_at = '')"
+        elif email_state == "google":
+            where += " AND google_sub IS NOT NULL AND google_sub != ''"
+        elif email_state == "password":
+            where += " AND password_hash IS NOT NULL AND password_hash != ''"
+        elif email_state == "no_password":
+            where += " AND (password_hash IS NULL OR password_hash = '')"
+        for column_sql, key in (
+            ("(SELECT COUNT(*) FROM upload_requests WHERE user_id = users.id)", "uploads"),
+            ("(SELECT COUNT(*) FROM corrections WHERE user_id = users.id)", "corrections"),
+        ):
+            sql, extra = number_sql(column_sql, qp.get(key))
+            where += sql
+            params += extra
+        sql, extra = date_bounds_sql("users.created_at", qp.get("created_from"), qp.get("created_to"))
+        where += sql
+        params += extra
         total = one(conn, f"SELECT COUNT(*) AS c FROM users WHERE {where}", params)["c"]
         if sort:
             direction = "ASC" if order == "asc" else "DESC"
@@ -953,7 +985,10 @@ def admin_list_users(request: Request, response: Response, admin: dict = Depends
             d["is_self"] = u["id"] == admin["id"]
             d["deletable"] = u["id"] != admin["id"] and not (u["role"] == "ADMIN" and admin_count <= 1) and d["uploads_count"] == 0 and d["corrections_count"] == 0
             items.append(d)
-        return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "role_counts": role_counts, "admin_count": admin_count, "sort": sort, "order": order}
+        data = {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "role_counts": role_counts, "admin_count": admin_count, "sort": sort, "order": order}
+        if wants_ids(qp):
+            data["ids"] = [r["id"] for r in rows(conn, f"SELECT id FROM users WHERE {where} {order_sql}", params)]
+        return data
     finally:
         conn.close()
 
@@ -1331,21 +1366,23 @@ STAFF_AUDIT_SORTS = {
 
 @router.get("/audit")
 def admin_audit(request: Request, response: Response, admin: dict = Depends(require_admin)):
-    actor = (request.query_params.get("actor") or "").strip()[:120]
-    action = (request.query_params.get("action") or "").strip()[:120]
-    entity_type = (request.query_params.get("entity_type") or "").strip()[:80]
-    q = (request.query_params.get("q") or "").strip()[:120]
-    sort = (request.query_params.get("sort") or "created_at").lower()
+    qp = request.query_params
+    actor = (qp.get("actor") or "").strip()[:120]
+    action = (qp.get("action") or "").strip()[:120]
+    entity_type = (qp.get("entity_type") or "").strip()[:80]
+    q = (qp.get("q") or "").strip()[:120]
+    sort = (qp.get("sort") or "created_at").lower()
     if sort not in STAFF_AUDIT_SORTS:
         sort = "created_at"
-    order = (request.query_params.get("order") or "desc").lower()
+    order = (qp.get("order") or "desc").lower()
     if order not in ("asc", "desc"):
         order = "desc"
     try:
-        page = max(1, int(request.query_params.get("page") or 1))
-        per_page = max(1, min(100, int(request.query_params.get("per_page") or 50)))
+        page = max(1, int(qp.get("page") or 1))
+        per_page = max(1, min(100, int(qp.get("per_page") or 50)))
     except ValueError:
         page, per_page = 1, 50
+    fetch_all = str(qp.get("all") or "").strip().lower() in ("1", "true", "yes", "on")
     conn = connect()
     try:
         where = "1=1"
@@ -1362,14 +1399,33 @@ def admin_audit(request: Request, response: Response, admin: dict = Depends(requ
         if q:
             where += " AND (summary LIKE ? OR entity_id LIKE ?)"
             params += [f"%{q}%", f"%{q}%"]
+        # Per-column filters (see table_filters.py for the accepted syntax).
+        sql, extra = date_bounds_sql("created_at", qp.get("created_from"), qp.get("created_to"))
+        where += sql
+        params += extra
+        pred, extra = text_match_sql(["entity_id"], qp.get("entity_id"))
+        if pred:
+            where += f" AND {pred}"
+            params += extra
         total = one(conn, f"SELECT COUNT(*) AS c FROM audit_log WHERE {where}", params)["c"]
         direction = "ASC" if order == "asc" else "DESC"
-        items = rows(conn, f"SELECT * FROM audit_log WHERE {where} ORDER BY {STAFF_AUDIT_SORTS[sort]} {direction}, id DESC LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
+        order_by = f"{STAFF_AUDIT_SORTS[sort]} {direction}, id DESC"
+        if fetch_all:
+            items = rows(conn, f"SELECT * FROM audit_log WHERE {where} ORDER BY {order_by}", params)
+        else:
+            items = rows(conn, f"SELECT * FROM audit_log WHERE {where} ORDER BY {order_by} LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
         for it in items:
             it["before"] = pj(it.pop("before_json", None), None)
             it["after"] = pj(it.pop("after_json", None), None)
         action_prefixes = [r["prefix"] for r in rows(conn, "SELECT DISTINCT substr(action, 1, instr(action || '.', '.') - 1) AS prefix FROM audit_log ORDER BY prefix")]
-        return {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "action_prefixes": action_prefixes, "sort": sort, "order": order}
+        data = {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "action_prefixes": action_prefixes, "sort": sort, "order": order}
+        if fetch_all:
+            data["page"] = 1
+            data["pages"] = 1
+            data["per_page"] = len(items)
+        if wants_ids(qp):
+            data["ids"] = [r["id"] for r in rows(conn, f"SELECT id FROM audit_log WHERE {where} ORDER BY {order_by}", params)]
+        return data
     finally:
         conn.close()
 
@@ -1774,6 +1830,75 @@ def admin_patch_settings(request: Request, response: Response, payload: dict = B
         after = _settings_state(conn)["values"]
         audit("settings.update", admin, "settings", "system", f"Updated system settings: {', '.join(sorted(updates.keys()))}", before=before, after=after, conn=conn)
         return {"ok": True, "settings": _settings_state(conn)}
+
+
+STAFF_OUTBOX_SORTS = {
+    "created_at": "created_at",
+    "sent_at": "COALESCE(sent_at, '')",
+    "channel": "channel",
+    "recipient": "recipient COLLATE NOCASE",
+    "status": "status",
+    "subject": "subject COLLATE NOCASE",
+}
+
+
+@router.get("/outbox")
+def admin_list_outbox(request: Request, response: Response, admin: dict = Depends(require_admin)):
+    qp = request.query_params
+    q = (qp.get("q") or "").strip()[:120]
+    channel = (qp.get("channel") or "").lower()
+    if channel not in ("email", "sms"):
+        channel = ""
+    status = (qp.get("status") or "").upper()
+    if status not in ("QUEUED", "SENT", "SKIPPED", "FAILED"):
+        status = ""
+    sort = (qp.get("sort") or "created_at").lower()
+    if sort not in STAFF_OUTBOX_SORTS:
+        sort = "created_at"
+    order = (qp.get("order") or "desc").lower()
+    if order not in ("asc", "desc"):
+        order = "desc"
+    try:
+        page = max(1, int(qp.get("page") or 1))
+        per_page = max(1, min(100, int(qp.get("per_page") or 20)))
+    except ValueError:
+        page, per_page = 1, 20
+    conn = connect()
+    try:
+        where = "1=1"
+        params: list = []
+        if channel:
+            where += " AND channel = ?"
+            params.append(channel)
+        if status:
+            where += " AND status = ?"
+            params.append(status)
+        if q:
+            pred, extra = text_match_sql(["id", "recipient", "subject", "error"], q)
+            if pred:
+                where += f" AND {pred}"
+                params += extra
+        for columns, key in ((["recipient"], "recipient"), (["subject"], "subject"), (["error"], "note")):
+            pred, extra = text_match_sql(columns, qp.get(key))
+            if pred:
+                where += f" AND {pred}"
+                params += extra
+        sql, extra = date_bounds_sql("created_at", qp.get("created_from"), qp.get("created_to"))
+        where += sql
+        params += extra
+        sql, extra = date_bounds_sql("sent_at", qp.get("sent_from"), qp.get("sent_to"))
+        where += sql
+        params += extra
+        total = one(conn, f"SELECT COUNT(*) AS c FROM notification_outbox WHERE {where}", params)["c"]
+        direction = "ASC" if order == "asc" else "DESC"
+        order_by = f"{STAFF_OUTBOX_SORTS[sort]} {direction}, id"
+        items = rows(conn, f"SELECT id, channel, recipient, subject, status, error, created_at, sent_at FROM notification_outbox WHERE {where} ORDER BY {order_by} LIMIT ? OFFSET ?", params + [per_page, (page - 1) * per_page])
+        data = {"items": items, "total": int(total), "page": page, "per_page": per_page, "pages": max(1, (int(total) + per_page - 1) // per_page), "sort": sort, "order": order}
+        if wants_ids(qp):
+            data["ids"] = [r["id"] for r in rows(conn, f"SELECT id FROM notification_outbox WHERE {where} ORDER BY {order_by}", params)]
+        return data
+    finally:
+        conn.close()
 
 
 @router.post("/outbox/bulk")

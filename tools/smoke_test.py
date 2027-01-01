@@ -514,6 +514,39 @@ def main():
         rr = a.post(BASE + "/api/staff/places/bulk", json={"action": "delete", "ids": [bulk_plid]})
         check("admin bulk delete places", rr.status_code == 200 and rr.json().get("deleted") == 1, rr.text[:300])
 
+    # ---- staff table column filters + select-all-matching (include_ids) ----
+    rr = a.get(BASE + "/api/staff/tracks", params={"title": "الفاتحه", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: tracks title (Arabic-normalised) + ids", rr.status_code == 200 and j.get("total", 0) >= 1 and fatiha["id"] in (j.get("ids") or []) and len(j.get("ids") or []) == j["total"], rr.text[:300])
+    rr = a.get(BASE + "/api/staff/tracks", params={"performer": "الحصري", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: tracks performer + ids", rr.status_code == 200 and j.get("total", 0) >= 1 and len(j.get("ids") or []) == j["total"], rr.text[:300])
+    rr = a.get(BASE + "/api/staff/tracks", params={"plays": "<0"})
+    check("column filter: tracks numeric expression", rr.status_code == 200 and rr.json().get("total") == 0, rr.text[:200])
+    rr = a.get(BASE + "/api/staff/tracks", params={"duration": ">0", "updated_from": "2000-01-01", "updated_to": "2999-12-31", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: tracks duration + date range + ids", rr.status_code == 200 and j.get("total", 0) >= 15 and len(j.get("ids") or []) == j["total"], rr.text[:300])
+    rr = a.get(BASE + "/api/staff/uploads", params={"status": "ALL", "submitted_from": "2000-01-01", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: uploads date range + ids", rr.status_code == 200 and up_id in (j.get("ids") or []) and len(j.get("ids") or []) == j.get("total", -1), rr.text[:300])
+    rr = a.get(BASE + "/api/staff/uploads", params={"status": "ALL", "uploader": "guest.uploader", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: uploads uploader + ids", rr.status_code == 200 and (not guest_up_id or guest_up_id in (j.get("ids") or [])) and len(j.get("ids") or []) == j.get("total", -1), rr.text[:300])
+    rr = a.get(BASE + "/api/staff/users", params={"role": "ADMIN", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: users role + ids", rr.status_code == 200 and me["id"] in (j.get("ids") or []) and len(j.get("ids") or []) == j.get("total", -1), rr.text[:300])
+    rr = a.get(BASE + "/api/staff/users", params={"name": "smoke.bulk", "include_ids": 1})
+    check("column filter: users name (deleted user absent)", rr.status_code == 200 and rr.json().get("total") == 0, rr.text[:200])
+    rr = a.get(BASE + "/api/staff/audit", params={"created_from": "2000-01-01", "entity_type": "track", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: audit date + entity type + ids", rr.status_code == 200 and j.get("total", 0) >= 1 and len(j.get("ids") or []) == j["total"], rr.text[:300])
+    rr = a.get(BASE + "/api/staff/audit", params={"action": "track.", "all": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: audit all=1 (copy across pages)", rr.status_code == 200 and j.get("total", 0) >= 1 and len(j.get("items") or []) == j.get("total") and all("track." in x["action"] for x in j.get("items") or []), rr.text[:300])
+    rr = a.get(BASE + "/api/staff/outbox", params={"status": "SKIPPED", "include_ids": 1})
+    j = rr.json() if rr.status_code == 200 else {}
+    check("column filter: outbox status + ids", rr.status_code == 200 and len(j.get("ids") or []) == j.get("total", -1) and all(o["status"] == "SKIPPED" for o in j.get("items") or []), rr.text[:300])
+
     # admin reads
     for path, key in [("/api/staff/analytics?days=30", "totals"), ("/api/staff/errors?status=all", "items"), ("/api/staff/audit", "items"), ("/api/staff/recommendations", "stats"), ("/api/staff/hadith/corpora", "items"), ("/api/staff/settings", "values"), ("/api/staff/sections", "items"), ("/api/staff/performers", "items"), ("/api/staff/places", "items")]:
         rr = a.get(BASE + path)
