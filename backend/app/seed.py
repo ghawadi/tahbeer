@@ -677,6 +677,10 @@ def seed_all() -> None:
             if scalar(conn, "SELECT COUNT(*) FROM tracks", default=0) > 0:
                 enqueue_job(conn, "refresh_default_artwork", {"trigger": "content_update"}, max_attempts=1, dedupe=True)
             set_setting("default_artwork_v2_done", True, conn)
+        if not get_setting("default_artwork_v3_done", False, conn):
+            if scalar(conn, "SELECT COUNT(*) FROM tracks", default=0) > 0:
+                enqueue_job(conn, "refresh_default_artwork", {"trigger": "artwork_v3_logo_harakat"}, max_attempts=1, dedupe=True)
+            set_setting("default_artwork_v3_done", True, conn)
         if not get_setting("analysis_v2_done", False, conn):
             if scalar(conn, "SELECT COUNT(*) FROM upload_requests WHERE analysis_json IS NOT NULL", default=0) > 0:
                 enqueue_job(conn, "refresh_upload_analysis", {"trigger": "v2"}, max_attempts=1, dedupe=True)

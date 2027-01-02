@@ -681,11 +681,11 @@ def refresh_default_artwork(payload: dict | None = None) -> dict:
                     cover = default_artwork_png(conn, track)
                     res = store_track_artwork(
                         conn, track, cover, actor=actor, change_kind="default_artwork",
-                        summary="Default artwork refreshed (corrected Arabic text, optimized JPEG) — re-signed",
+                        summary="Default artwork refreshed (Tahbeer logo, harakat, layout) — re-signed",
                     )
                     audit(
                         "track.default_artwork", actor, "track", tid,
-                        "Refreshed default artwork with corrected Arabic text (re-signed)",
+                        "Refreshed default artwork with Tahbeer logo, harakat and improved layout (re-signed)",
                         after={"version": res.get("version"), "bumped": bool(res.get("bumped"))}, conn=conn,
                     )
                     ok += 1

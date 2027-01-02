@@ -51,7 +51,7 @@ Role-based access: `REGISTERED` (listener), `REVIEWER`, `ADMIN`.
 - **Triple embedding**: container tags + private provenance envelope (ID3 `PRIV` / FLAC `APPLICATION` / MP4 `uuid` box / OGG comment / WAV chunk) + trailing provenance record (`TBPR1` footer), so stripped tags can still be detected.
 - **Content fingerprint**: SHA-256 of decoded PCM (16 kHz mono signed 16-bit LE). **Acoustic fingerprint**: Chromaprint `fpcalc` when available, spectral fallback otherwise.
 - Immutable `provenance_registry` of every signed master version; per-user signed download copies cached by private-tag state.
-- **Generated cover art**: tracks without uploaded artwork get an info-rich 800×800 JPEG cover (type, title, performer, place, explicit Arabic shaping) before signing, embedded in the master like any other artwork; artwork URLs are versioned and long-cached.
+- **Generated cover art**: tracks without uploaded artwork get an info-rich 800×800 JPEG cover (type, title, performer, place, explicit Arabic shaping with harakat/tashkeel preserved; transparent palette-tinted Tahbeer logo replacing the old geometric ornament; lower title/content divider omitted when both performer and place are empty) before signing, embedded in the master like any other artwork; artwork URLs are versioned and long-cached. Existing generated covers regenerate automatically through the `refresh_default_artwork` startup migration while custom artwork stays untouched.
 - Verdicts: `authentic`, `tampered` (with reason: `altered_embedded_field`, `stripped_provenance`, `invalid_signature`, `unknown_key`, …), `not_tahbeer`.
 - New masters use the `TAHBEER-EMBEDDED-PAYLOAD-V1` payload header; masters signed before the 2026-12 terminology update remain verifiable through a legacy-header fallback.
 
@@ -140,7 +140,7 @@ The seed data covers:
 - **20 riwayat** (all ten readings with both transmitters each), **8 maqamat**, **17 genres** (hierarchical: recitations, studio, taraweeh, tahajjud, events, adhan, nasheeds, hidaa, duaa, hadith, …), **11 performers**, places across Saudi Arabia/Egypt/Yemen and location categories.
 - **4 hadith entries** from Al-Nawawi's Forty in a browsable corpus (book → chapter → number).
 - **Curated sections** including "Editors' Picks" and seasonal "نفحات رجب / Rajab Reflections" (seasonal titles follow the «نفحات {month} / {month} Reflections» pattern).
-- **18 demo tracks** covering every audio type: 8 real Quran recitations (everyayah.com), 1 adhan (islamcan.com) and 9 Arabic TTS demo clips (nasheed, hidaa, duaa, hadith). Each is processed end-to-end: analyzed, mastered, HLS-packaged, waveforms generated, tagged and signed, with generated info-rich JPEG cover art (type, title, performer, place) and seeded approved lyrics (Quran ayah timings, hadith alignment, adhan phrases, planned lines).
+- **18 demo tracks** covering every audio type: 8 real Quran recitations (everyayah.com), 1 adhan (islamcan.com) and 9 Arabic TTS demo clips (nasheed, hidaa, duaa, hadith). Each is processed end-to-end: analyzed, mastered, HLS-packaged, waveforms generated, tagged and signed, with generated info-rich JPEG cover art (Tahbeer logo, type, title, performer, place, harakat-aware Arabic) and seeded approved lyrics (Quran ayah timings, hadith alignment, adhan phrases, planned lines).
 - Demo playlists, favorites, ratings and comments are created on demand by the seed logic; smoke-test fixtures are **not** part of the seed.
 
 Set `TAHBEER_SEED_DEMO=0` before first boot to skip the demo catalog (reference data and accounts are still created).
@@ -255,7 +255,7 @@ $env:SMOKE_BASE="http://127.0.0.1:8000"
 .\.venv\Scripts\python tools\smoke_test.py
 ```
 
-- `tools/fetch_seed_assets.py` generates the seed audio manifest and downloads the Quran JSON. Generated cover art is produced at runtime by `backend/app/artwork.py` (Pillow BASIC layout + Arabic reshaping, bundled IBM Plex Sans Arabic TTFs under `backend/app/assets/fonts/`), Quran text uses **Amiri Quran** bundled via `@fontsource/amiri-quran`, and the brand SVG/icon assets live in `frontend/public/`.
+- `tools/fetch_seed_assets.py` generates the seed audio manifest and downloads the Quran JSON. Generated cover art is produced at runtime by `backend/app/artwork.py` (Pillow BASIC layout + Arabic base-letter reshaping with harakat anchored over their letters, bundled IBM Plex Sans Arabic TTFs under `backend/app/assets/fonts/`, and transparent two-layer logo mask rasters at `backend/app/assets/tahbeer-logo-primary.png` and `backend/app/assets/tahbeer-logo-secondary.png` tinted from each cover palette), Quran text uses **Amiri Quran** bundled via `@fontsource/amiri-quran`, and the brand SVG/icon assets live in `frontend/public/`. Recording cards on the home/browse grids group favorite, playlist, rating, download and staff-edit actions inside a 3-dot menu.
 
 ---
 

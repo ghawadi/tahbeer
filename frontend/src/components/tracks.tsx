@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import {
   Check,
   Download,
+  Edit3,
   Heart,
   ListMusic,
   MapPin,
@@ -51,8 +52,8 @@ export function trackPlace(track: Track, locale: "ar" | "en"): string {
 // ---------------------------------------------------------------------------
 // Favorite
 // ---------------------------------------------------------------------------
-export function FavoriteButton({ track, onChanged, className, withLabel }: { track: Track; onChanged?: (fav: boolean) => void; className?: string; withLabel?: boolean }) {
-  const { t, l, to, locale } = useI18n();
+function useFavoriteAction(track: Track, onChanged?: (fav: boolean) => void) {
+  const { l, to, locale } = useI18n();
   const { user } = useAuth();
   const { toast } = useToast();
   const nav = useNavigate();
@@ -63,7 +64,7 @@ export function FavoriteButton({ track, onChanged, className, withLabel }: { tra
     e.preventDefault();
     e.stopPropagation();
     if (!user) {
-      toast(l("سجّل الدخول لإضافة التسجيلات إلى مفضلتك.", "Sign in to save recordings to your favorites."), "info");
+      toast(l("سجّل الدخول لحفظ التسجيلات في المفضلة.", "Sign in to save recordings to your favorites."), "info");
       nav(`${to("/login")}?next=${encodeURIComponent(location.pathname + location.search)}`);
       return;
     }
@@ -83,6 +84,12 @@ export function FavoriteButton({ track, onChanged, className, withLabel }: { tra
       setBusy(false);
     }
   };
+  return { fav, busy, toggle };
+}
+
+export function FavoriteButton({ track, onChanged, className, withLabel }: { track: Track; onChanged?: (fav: boolean) => void; className?: string; withLabel?: boolean }) {
+  const { t } = useI18n();
+  const { fav, busy, toggle } = useFavoriteAction(track, onChanged);
   if (withLabel) {
     return (
       <Button variant="secondary" onClick={toggle as any} loading={busy} icon={<Heart size={16} className={fav ? "fill-gold text-gold" : ""} />}>
@@ -394,7 +401,7 @@ export function ShareButton({ track, className, withLabel }: { track: Track; cla
   );
 }
 
-export function DownloadButton({ track, className, withLabel }: { track: Track; className?: string; withLabel?: boolean }) {
+function useTrackDownload(track: Track) {
   const { l, locale, to } = useI18n();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -416,7 +423,7 @@ export function DownloadButton({ track, className, withLabel }: { track: Track; 
     async (tries = 0) => {
       if (tries > 80) {
         setStatus("error");
-        toast(l("استغرق تجهيز النسخة وقتاً أطول من المتوقع. حاول مجدداً.", "Preparing your copy took too long. Please try again."), "error");
+        toast(l("استغرق إعداد نسختك وقتاً أطول من المتوقع. حاول مرة أخرى.", "Preparing your copy took too long. Please try again."), "error");
         return;
       }
       try {
@@ -424,13 +431,13 @@ export function DownloadButton({ track, className, withLabel }: { track: Track; 
         if (d.status === "READY" && d.download_url) {
           setStatus("ready");
           window.location.href = d.download_url;
-          toast(l("نسختك الخاصة جاهزة — بدأ التنزيل. الرابط صالح لفترة محدودة.", "Your private copy is ready — download started. The link is time-limited."), "success");
+          toast(l("نسختك الخاصة جاهزة — بدأ التنزيل. الرابط مؤقت.", "Your private copy is ready — download started. The link is time-limited."), "success");
           window.setTimeout(() => setStatus("idle"), 4000);
           return;
         }
         if (d.status === "FAILED" || d.status === "STALE" || d.status === "NONE") {
           setStatus("error");
-          toast(l("تعذر تجهيز نسخة التنزيل. أعد المحاولة.", "Could not prepare your download copy. Please try again."), "error");
+          toast(l("تعذّر إعداد نسخة التنزيل. حاول مرة أخرى.", "Could not prepare your download copy. Please try again."), "error");
           return;
         }
         timerRef.current = window.setTimeout(() => poll(tries + 1), 1300);
@@ -453,14 +460,11 @@ export function DownloadButton({ track, className, withLabel }: { track: Track; 
     if (status === "queued") return;
     setStatus("queued");
     try {
-      if (track.version) {
-        // Ensure we don't use a stale cached viewer rating; the backend resolves the latest private data.
-      }
       const d = await post(`/api/downloads/${track.id}`, {});
       if (d.status === "READY" && d.download_url) {
         setStatus("ready");
         window.location.href = d.download_url;
-        toast(l("نسختك الخاصة جاهزة — بدأ التنزيل. الرابط صالح لفترة محدودة.", "Your private copy is ready — download started. The link is time-limited."), "success");
+        toast(l("نسختك الخاصة جاهزة — بدأ التنزيل. الرابط مؤقت.", "Your private copy is ready — download started. The link is time-limited."), "success");
         window.setTimeout(() => setStatus("idle"), 4000);
       } else {
         poll(0);
@@ -471,7 +475,12 @@ export function DownloadButton({ track, className, withLabel }: { track: Track; 
     }
   };
 
-  const label = status === "queued" ? l("جارٍ تجهيز نسختك…", "Preparing your copy…") : status === "ready" ? l("بدأ التنزيل", "Download started") : l("تنزيل", "Download");
+  const label = status === "queued" ? l("تجهيز نسختك…", "Preparing your copy…") : status === "ready" ? l("بدأ التنزيل", "Download started") : l("تنزيل", "Download");
+  return { status, start, label };
+}
+
+export function DownloadButton({ track, className, withLabel }: { track: Track; className?: string; withLabel?: boolean }) {
+  const { status, start, label } = useTrackDownload(track);
   if (withLabel) {
     return (
       <Button variant="secondary" onClick={start as any} icon={status === "queued" ? <Spinner size={15} /> : <Download size={16} />} disabled={status === "queued"}>
@@ -503,6 +512,155 @@ export function TrackActions({ track, onChanged, compact, className }: { track: 
       <DownloadButton track={track} className={compact ? "h-8 w-8" : ""} />
       {!compact && <ShareButton track={track} />}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Track card 3-dot actions menu
+// ---------------------------------------------------------------------------
+function TrackCardMenu({
+  track,
+  onChanged,
+  staff,
+  onEdit,
+}: {
+  track: Track;
+  onChanged?: () => void;
+  staff?: boolean;
+  onEdit?: (track: Track) => void;
+}) {
+  const { t, l, to } = useI18n();
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [playlistOpen, setPlaylistOpen] = useState(false);
+  const [rateOpen, setRateOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const { fav, busy: favBusy, toggle: toggleFavorite } = useFavoriteAction(track, onChanged);
+  const { status: downloadStatus, start: startDownload, label: downloadLabel } = useTrackDownload(track);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const needLogin = (messageAr: string, messageEn: string) => {
+    toast(l(messageAr, messageEn), "info");
+    nav(`${to("/login")}?next=${encodeURIComponent(location.pathname + location.search)}`);
+  };
+  const itemCls =
+    "flex w-full items-center gap-2 rounded-xl px-3 py-2 text-start text-xs font-semibold text-ink transition hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-50";
+
+  return (
+    <>
+      <div ref={menuRef} className="relative" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          className="btn-icon h-8 w-8"
+          onClick={() => setOpen((v) => !v)}
+          aria-label={l("خيارات التسجيل", "Recording actions")}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          title={l("خيارات التسجيل", "Recording actions")}
+        >
+          <MoreHorizontal size={16} />
+        </button>
+        {open && (
+          <div
+            role="menu"
+            aria-label={l("خيارات التسجيل", "Recording actions")}
+            className="absolute bottom-full end-0 z-40 mb-1.5 w-48 rounded-2xl border border-line bg-surface p-1 shadow-lift"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className={itemCls}
+              disabled={favBusy}
+              onClick={async (e) => {
+                await toggleFavorite(e);
+                setOpen(false);
+              }}
+            >
+              <Heart size={15} className={fav ? "fill-gold text-gold" : "text-muted"} />
+              {fav ? t("unfavorite") : t("favorite")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={itemCls}
+              onClick={() => {
+                setOpen(false);
+                if (!user) {
+                  needLogin("سجّل الدخول لإضافة التسجيلات إلى قوائم التشغيل.", "Sign in to add recordings to playlists.");
+                  return;
+                }
+                setPlaylistOpen(true);
+              }}
+            >
+              <ListMusic size={15} className="text-muted" />
+              {l("إضافة إلى قائمة تشغيل", "Add to playlist")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={itemCls}
+              onClick={() => {
+                setOpen(false);
+                if (!user) {
+                  needLogin("سجّل الدخول لتقييم التسجيلات بشكل خاص.", "Sign in to rate recordings privately.");
+                  return;
+                }
+                setRateOpen(true);
+              }}
+            >
+              <Star size={15} className="text-muted" />
+              {l("تقييم التسجيل", "Rate recording")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={itemCls}
+              disabled={downloadStatus === "queued"}
+              onClick={(e) => {
+                void startDownload(e);
+                setOpen(false);
+              }}
+            >
+              {downloadStatus === "queued" ? <Spinner size={14} /> : <Download size={15} className="text-muted" />}
+              {downloadLabel}
+            </button>
+            {staff && onEdit && (
+              <button
+                type="button"
+                role="menuitem"
+                className={itemCls}
+                onClick={() => {
+                  setOpen(false);
+                  onEdit(track);
+                }}
+              >
+                <Edit3 size={15} className="text-muted" />
+                {t("edit")}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {playlistOpen && <AddToPlaylistModal open={playlistOpen} onClose={() => setPlaylistOpen(false)} track={track} onChanged={onChanged} />}
+      {rateOpen && <RateModal open={rateOpen} onClose={() => setRateOpen(false)} track={track} onChanged={onChanged} />}
+    </>
   );
 }
 
@@ -650,14 +808,7 @@ export function TrackCard({
             {date.long && <span className="mx-1.5 text-line">•</span>}
             {date.long && <span title={date.long}>{date.hijri || date.gregorian}</span>}
           </div>
-          <div className="flex items-center gap-1">
-            <TrackActions track={track} onChanged={onChanged} compact />
-            {staff && onEdit && (
-              <button type="button" onClick={() => onEdit(track)} className="btn-icon h-8 w-8" title={t("edit")} aria-label={t("edit")}>
-                <MoreHorizontal size={16} />
-              </button>
-            )}
-          </div>
+          <TrackCardMenu track={track} onChanged={onChanged} staff={staff} onEdit={onEdit} />
         </div>
       </div>
     </motion.article>
