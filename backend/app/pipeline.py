@@ -2,6 +2,7 @@
 lyrics draft generation, per-user download copies, reconciliation."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -671,7 +672,9 @@ def refresh_default_artwork(payload: dict | None = None) -> dict:
     for tid in ids:
         try:
             with resource_locks(f"track:{tid}"):
-                with db(write=True) as conn:
+                # Render the cover outside the write transaction so large
+                # catalogs do not hold the SQLite write lock during drawing.
+                with db() as conn:
                     track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
                     if not track:
                         continue
@@ -679,9 +682,22 @@ def refresh_default_artwork(payload: dict | None = None) -> dict:
                         skipped += 1
                         continue
                     cover = default_artwork_png(conn, track)
+                cover_sha = hashlib.sha256(cover).hexdigest()
+                existing_art = _abs(track.get("artwork_path"))
+                if track.get("artwork_sha256") == cover_sha and existing_art and existing_art.exists():
+                    skipped += 1
+                    continue
+                with db(write=True) as conn:
+                    fresh = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
+                    if not fresh:
+                        continue
+                    if not _is_generated_default_artwork(conn, fresh):
+                        skipped += 1
+                        continue
                     res = store_track_artwork(
-                        conn, track, cover, actor=actor, change_kind="default_artwork",
+                        conn, fresh, cover, actor=actor, change_kind="default_artwork",
                         summary="Default artwork refreshed (Tahbeer logo, harakat, layout) — re-signed",
+                        verify_fingerprint=False,
                     )
                     audit(
                         "track.default_artwork", actor, "track", tid,

@@ -701,7 +701,7 @@ def _master_abs(path: str | None) -> Path:
     return p if p.is_absolute() else settings.data_dir / p
 
 
-def _write_master_from_fields(conn, track: dict, fields: dict, acoustic_fp: str | None = None) -> dict:
+def _write_master_from_fields(conn, track: dict, fields: dict, acoustic_fp: str | None = None, *, verify_fingerprint: bool = True) -> dict:
     master = _master_abs(track.get("master_path"))
     if not master.exists():
         raise RuntimeError("master_missing")
@@ -710,9 +710,10 @@ def _write_master_from_fields(conn, track: dict, fields: dict, acoustic_fp: str 
     tmp = master.with_name(master.name + f".tmp-{new_id(6)}.{ext}")
     try:
         env = tagging.write_tagged_file(master, tmp, fields, engine=engine, dst_ext=ext)
-        fp = tagging.content_fingerprint(tmp)
-        if track.get("content_fingerprint") and fp != track["content_fingerprint"]:
-            raise RuntimeError("content_fingerprint_changed_during_retag")
+        if verify_fingerprint:
+            fp = tagging.content_fingerprint(tmp)
+            if track.get("content_fingerprint") and fp != track["content_fingerprint"]:
+                raise RuntimeError("content_fingerprint_changed_during_retag")
         os.replace(tmp, master)
     finally:
         try:
@@ -734,6 +735,7 @@ def finalize_signed_change(
     summary: str,
     force_retag: bool = False,
     invalidate_copies: bool = True,
+    verify_fingerprint: bool = True,
 ) -> dict:
     """Re-sign the master after DB/artwork/lyrics changes.
 
@@ -763,7 +765,7 @@ def finalize_signed_change(
         conn.execute("UPDATE tracks SET version = ?, updated_at = ? WHERE id = ?", (new_version, now_iso(), track_id))
         track["version"] = new_version
         final_fields = build_signed_fields(conn, track_id)
-        envelope = _write_master_from_fields(conn, track, final_fields)
+        envelope = _write_master_from_fields(conn, track, final_fields, verify_fingerprint=verify_fingerprint)
         conn.execute(
             "INSERT INTO track_versions(track_id, version, change_kind, summary, actor_id, created_at) VALUES (?,?,?,?,?,?)",
             (track_id, new_version, change_kind[:60], summary[:400], actor.get("id") if actor else None, now_iso()),
@@ -774,7 +776,7 @@ def finalize_signed_change(
     else:
         # Force retag with no signed-content change: refresh tags + signature, no version bump.
         final_fields = build_signed_fields(conn, track_id)
-        envelope = _write_master_from_fields(conn, track, final_fields)
+        envelope = _write_master_from_fields(conn, track, final_fields, verify_fingerprint=verify_fingerprint)
         if invalidate_copies:
             invalidate_download_copies(conn, track_id)
         return {"changed": False, "version": track["version"], "retagged": True, "bumped": False, "bump": 0, "envelope": envelope}
@@ -844,7 +846,7 @@ def persist_artwork_only(conn, track: dict, data: bytes | None, *, source_url: s
     return {"path": new_path, "mime": new_mime, "sha256": new_sha, "old_path": old_path}
 
 
-def store_track_artwork(conn, track: dict, data: bytes | None, *, actor: dict | None, source_url: str | None = None, change_kind: str = "artwork", summary: str = "Artwork changed") -> dict:
+def store_track_artwork(conn, track: dict, data: bytes | None, *, actor: dict | None, source_url: str | None = None, change_kind: str = "artwork", summary: str = "Artwork changed", verify_fingerprint: bool = True) -> dict:
     """Persist validated artwork bytes unchanged, then re-sign if digest changed."""
     track_id = track["id"]
     old_fields = build_signed_fields(conn, track_id) if track.get("master_path") and _master_abs(track["master_path"]).exists() else None
@@ -856,7 +858,7 @@ def store_track_artwork(conn, track: dict, data: bytes | None, *, actor: dict | 
             pass
     updated = one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,))
     if updated.get("master_path") and _master_abs(updated["master_path"]).exists() and updated.get("content_fingerprint"):
-        result = finalize_signed_change(conn, track_id, old_fields, actor, change_kind=change_kind, summary=summary)
+        result = finalize_signed_change(conn, track_id, old_fields, actor, change_kind=change_kind, summary=summary, verify_fingerprint=verify_fingerprint)
     else:
         result = {"changed": bool(old_fields is None), "version": updated["version"], "retagged": False, "bumped": False}
     return result
