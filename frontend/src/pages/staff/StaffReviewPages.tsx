@@ -51,6 +51,7 @@ import {
   ColumnFilterRow,
   SelectAllCheckbox,
   SortableTh,
+  StaffResizableTable,
   TableFilterToggle,
   filterActive,
   parseDateFilter,
@@ -473,7 +474,7 @@ export function StaffUploadsQueue() {
         <EmptyState icon={<ClipboardCheck size={28} />} title={l("لا توجد طلبات في هذه الحالة", "No requests with this status")} description={l("ستظهر هنا طلبات الرفع الجديدة فور وصولها.", "New upload requests appear here as soon as they arrive.")} />
       ) : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[960px]">
+          <StaffResizableTable tableId="staff-uploads" minWidth={960} className="table-base">
             <thead>
               <tr>
                 <th className="w-8">
@@ -516,7 +517,7 @@ export function StaffUploadsQueue() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StaffResizableTable>
         </div>
       )}
       {data && data.pages > 1 && (

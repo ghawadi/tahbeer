@@ -42,6 +42,7 @@ import {
   ColumnFilterRow,
   SelectAllCheckbox,
   SortableTh,
+  StaffResizableTable,
   TableFilterToggle,
   filterActive,
   parseDateFilter,
@@ -625,10 +626,12 @@ export function StaffTracksPage() {
   };
   const trackFilterCells: FilterCellDef[] = [
     trackFilterDefs.title,
-    [trackFilterDefs.status, trackFilterDefs.version],
+    trackFilterDefs.status,
+    trackFilterDefs.version,
     trackFilterDefs.genre,
     trackFilterDefs.performer,
-    [trackFilterDefs.duration, trackFilterDefs.plays],
+    trackFilterDefs.duration,
+    trackFilterDefs.plays,
     trackFilterDefs.updated,
     null,
   ];
@@ -720,7 +723,7 @@ export function StaffTracksPage() {
         <EmptyState icon={<AudioLines size={28} />} title={l("لا توجد تسجيلات مطابقة", "No matching tracks")} description={l("جرّب حالة أخرى أو غيّر البحث أو عوامل تصفية الأعمدة.", "Try another status tab, change the search query or clear the column filters.")} />
       ) : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[1240px]">
+          <StaffResizableTable tableId="staff-tracks" minWidth={1340} className="table-base">
             <thead>
               <tr>
                 <th className="w-8">
@@ -732,17 +735,19 @@ export function StaffTracksPage() {
                   />
                 </th>
                 <SortableTh label={l("التسجيل", "Recording")} sortKey="title" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
-                <SortableTh label={l("الحالة / الإصدار", "Status / version")} sortKey="status" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("الحالة", "Status")} sortKey="status" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("الإصدار", "Version")} sortKey="version" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <SortableTh label={l("التصنيف", "Genre")} sortKey="genre" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <SortableTh label={l("المؤدون", "Performers")} sortKey="performer" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
-                <SortableTh label={l("المدة والاستماع", "Duration & plays")} sortKey="duration" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("المدة", "Duration")} sortKey="duration" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("مرات التشغيل", "Plays")} sortKey="plays" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <SortableTh label={l("آخر تحديث", "Updated")} sortKey="updated_at" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <th className="text-end">{l("إجراءات", "Actions")}</th>
               </tr>
               <ColumnFilterRow cells={trackFilterCells} values={trackFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} visible={showFilters} />
             </thead>
             <tbody>
-              {!items.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا توجد تسجيلات مطابقة لعوامل التصفية.", "No tracks match the column filters.")}</td></tr>}
+              {!items.length && <tr><td colSpan={10} className="py-6 text-center text-sm text-muted">{l("لا توجد تسجيلات مطابقة لعوامل التصفية.", "No tracks match the column filters.")}</td></tr>}
               {items.map((tr) => (
                 <tr key={tr.id} className={cn("cursor-pointer hover:bg-surface2/40", tr.status === "FAILED" && "bg-danger/[0.03]")} onClick={() => openEdit(tr.id)}>
                   <td onClick={(e) => e.stopPropagation()}>
@@ -759,8 +764,11 @@ export function StaffTracksPage() {
                     </div>
                   </td>
                   <td>
-                    <div className="flex flex-wrap items-center gap-1.5"><StatusBadge status={tr.status} staff /><span className="rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-bold text-gold">v{num(tr.version, locale)}</span></div>
+                    <StatusBadge status={tr.status} staff />
                     {tr.lyrics_status && <div className="mt-1 text-[10px] text-muted">{l("الكلمات", "Lyrics")}: {tr.lyrics_status === "APPROVED" ? l("معتمدة", "Approved") : l("مسودة", "Draft")}</div>}
+                  </td>
+                  <td className="whitespace-nowrap text-xs">
+                    <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-bold text-gold">v{num(tr.version, locale)}</span>
                   </td>
                   <td>
                     <div className="text-xs font-semibold">{tr.genre ? tr.genre.name_ar : "—"}</div>
@@ -768,7 +776,8 @@ export function StaffTracksPage() {
                   <td>
                     <div className="max-w-[220px] line-clamp-1 text-xs text-muted" title={(tr.performers || []).map((p) => p.name_ar).join("، ")}>{(tr.performers || []).map((p) => p.name_ar).join("، ") || l("بدون مؤدٍ", "No performer")}</div>
                   </td>
-                  <td className="whitespace-nowrap text-xs"><span className="ltr">{formatDuration(tr.duration_sec, locale)}</span><div className="text-[10px] text-muted">{num(tr.play_count, locale)} {l("تشغيل", "plays")}</div></td>
+                  <td className="whitespace-nowrap text-xs"><span className="ltr">{formatDuration(tr.duration_sec, locale)}</span></td>
+                  <td className="whitespace-nowrap text-xs">{num(tr.play_count, locale)} <span className="text-[10px] text-muted">{l("تشغيل", "plays")}</span></td>
                   <td className="whitespace-nowrap text-xs">{timeAgo(tr.updated_at, locale)}<div className="text-[10px] text-muted">{formatDateTime(tr.updated_at, locale)}</div></td>
                   <td className="text-end" onClick={(e) => e.stopPropagation()}>
                     <div className="flex flex-wrap items-center justify-end gap-1">
@@ -783,7 +792,7 @@ export function StaffTracksPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StaffResizableTable>
         </div>
       )}
       {data && data.pages > 1 && (

@@ -196,6 +196,26 @@
   .table-base td {
     @apply select-text border-b border-line/60 px-3 py-2.5 align-middle;
   }
+  .staff-resizable-table > thead > tr:first-child > th {
+    position: relative;
+  }
+  .staff-resizable-table > thead > tr:first-child > th::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    inset-inline-end: -2px;
+    width: 8px;
+    z-index: 3;
+    cursor: col-resize;
+    touch-action: none;
+    border-inline-end: 2px solid transparent;
+    transition: border-color 0.15s ease;
+  }
+  .staff-resizable-table > thead > tr:first-child > th:hover::after,
+  .staff-resizable-table > thead > tr:first-child > th:focus-within::after {
+    border-inline-end-color: rgb(var(--c-gold) / 0.55);
+  }
   .skeleton {
     @apply animate-pulse rounded-2xl bg-surface2;
   }

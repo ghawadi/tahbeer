@@ -50,6 +50,7 @@ import {
   ColumnFilterRow,
   SelectAllCheckbox,
   SortableTh,
+  StaffResizableTable,
   TableFilterToggle,
   applyColumnFilters,
   filterActive,
@@ -667,7 +668,7 @@ export function StaffPerformersAdminPage() {
       </BulkActionBar>
       {loading && !data ? <PageLoader /> : !items.length ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مؤدون", "No performers")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[900px]">
+          <StaffResizableTable tableId="staff-performers" minWidth={900} className="table-base">
             <thead><tr>
               <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(sorted.map((p: any) => p.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
               <SortableTh label={l("المؤدي", "Performer")} sortKey="name" sort={sortKey} order={order} onSort={toggleSort} />
@@ -698,7 +699,7 @@ export function StaffPerformersAdminPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StaffResizableTable>
         </div>
       )}
       <Modal open={bulkOpen} onClose={() => setBulkOpen(false)} title={l(`تعديل بيانات المحدد (${num(selectedIds.length, locale)})`, `Bulk edit selected (${selectedIds.length})`)} size="md" footer={<><Button variant="secondary" onClick={() => setBulkOpen(false)} disabled={!!bulkBusy}>{t("cancel")}</Button><Button onClick={() => bulkPerformers("update")} loading={bulkBusy === "bulk-update"} icon={<Save size={16} />}>{l("تطبيق التعديل", "Apply changes")}</Button></>}>
@@ -930,7 +931,7 @@ export function StaffPlacesAdminPage() {
       </BulkActionBar>
       {!allPlaces.length ? <EmptyState icon={<MapPin size={28} />} title={l("لا توجد أماكن تسجيل", "No recording places")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[1060px]">
+          <StaffResizableTable tableId="staff-places" minWidth={1060} className="table-base">
             <thead><tr>
               <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(places.map((p: any) => p.id)) : new Set())} label={l("تحديد الكل", "Select all")} /></th>
               <SortableTh label={l("المكان", "Place")} sortKey="name" sort={sortKey} order={order} onSort={toggleSort} />
@@ -963,7 +964,7 @@ export function StaffPlacesAdminPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StaffResizableTable>
         </div>
       )}
       <Modal open={bulkOpen} onClose={() => setBulkOpen(false)} title={l(`تعديل بيانات المحدد (${num(selectedIds.length, locale)})`, `Bulk edit selected (${selectedIds.length})`)} size="md" footer={<><Button variant="secondary" onClick={() => setBulkOpen(false)} disabled={!!bulkBusy}>{t("cancel")}</Button><Button onClick={() => bulkPlaces("update")} loading={bulkBusy === "bulk-update"} icon={<Save size={16} />}>{l("تطبيق التعديل", "Apply changes")}</Button></>}>
@@ -1280,7 +1281,7 @@ export function StaffUsersPage() {
       </BulkActionBar>
       {loading && !data ? <PageLoader /> : !items.length && activeFilterCount === 0 && !q.trim() ? <EmptyState icon={<Users size={28} />} title={l("لا يوجد مستخدمون مطابقون", "No matching users")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[1180px]">
+          <StaffResizableTable tableId="staff-users" minWidth={1180} className="table-base">
             <thead><tr>
               <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(items.map((u: any) => u.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} /></th>
               <SortableTh label={l("المستخدم", "User")} sortKey="name" sort={sort || "default"} order={effectiveOrder} onSort={sortByHeader} />
@@ -1308,7 +1309,7 @@ export function StaffUsersPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StaffResizableTable>
         </div>
       )}
       {data && data.pages > 1 && <div className="flex items-center justify-center gap-2"><Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t("previous")}</Button><span className="text-xs text-muted">{num(page, locale)} / {num(data.pages, locale)}</span><Button size="sm" variant="secondary" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)}>{t("next")}</Button></div>}
@@ -1696,7 +1697,7 @@ export function StaffAuditPage() {
       </BulkActionBar>
       {loading && !data ? <PageLoader /> : !items.length && activeFilterCount === 0 ? <EmptyState icon={<ShieldCheck size={28} />} title={l("لا توجد سجلات مطابقة", "No matching audit entries")} /> : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[1160px]">
+          <StaffResizableTable tableId="staff-audit" minWidth={1160} className="table-base">
             <thead><tr>
               <th className="w-8"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={(c) => setSelected(c ? new Set(items.map((a: any) => a.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} /></th>
               <SortableTh label={l("الوقت", "Time")} sortKey="created_at" sort={sort} order={order} onSort={sortByHeader} />
@@ -1734,7 +1735,7 @@ export function StaffAuditPage() {
                 </React.Fragment>
               ))}
             </tbody>
-          </table>
+          </StaffResizableTable>
         </div>
       )}
       {data && data.pages > 1 && <div className="flex items-center justify-center gap-2"><Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t("previous")}</Button><span className="text-xs text-muted">{l(`صفحة ${num(page, locale)} من ${num(data.pages, locale)} • الإجمالي ${num(data.total, locale)}`, `Page ${page} of ${data.pages} • ${data.total} total`)}</span><Button size="sm" variant="secondary" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)}>{t("next")}</Button></div>}
@@ -1903,7 +1904,7 @@ export function StaffRecommendationsPage() {
             <Button size="sm" variant="secondary" onClick={copySelectedRuns} icon={<Copy size={14} />}>{l("نسخ بيانات المحدد", "Copy selected")}</Button>
           </BulkActionBar>
         </div>
-        <table className="table-base min-w-[1040px]">
+        <StaffResizableTable tableId="staff-rec-runs" minWidth={1040} className="table-base">
           <thead><tr>
             <th className="w-8"><SelectAllCheckbox checked={allRunsSelected} indeterminate={someRunsSelected} onChange={(c) => setRunSelected(c ? new Set(sortedRuns.map((r: any) => r.id)) : new Set())} label={l("تحديد كل النتائج المطابقة", "Select all matching results")} /></th>
             <SortableTh label="#" sortKey="id" sort={runSortKey} order={runOrder} onSort={toggleRunSort} />
@@ -1925,7 +1926,7 @@ export function StaffRecommendationsPage() {
             ))}
             {!sortedRuns.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا عمليات إعادة بناء مطابقة.", "No matching rebuild runs.")}</td></tr>}
           </tbody>
-        </table>
+        </StaffResizableTable>
       </section>
     </div>
   );
@@ -2354,7 +2355,7 @@ export function StaffSettingsPage() {
             <Button size="sm" variant="danger" onClick={bulkDeleteOutbox} loading={busy === "outbox-delete"} icon={<Trash2 size={14} />}>{l("حذف المحدد من السجل", "Delete selected from history")}</Button>
           </BulkActionBar>
         </div>
-        <table className="table-base min-w-[1120px]">
+        <StaffResizableTable tableId="staff-outbox" minWidth={1120} className="table-base">
           <thead><tr>
             <th className="w-8"><SelectAllCheckbox checked={allOutboxSelected} indeterminate={someOutboxSelected} onChange={(c) => setOutboxSelected(c ? new Set(outboxItems.map((o: any) => o.id)) : new Set())} label={l("تحديد الكل في الصفحة", "Select all on page")} /></th>
             <SortableTh label={l("القناة", "Channel")} sortKey="channel" sort={outboxSort} order={outboxOrder} onSort={toggleOutboxSort} />
@@ -2388,7 +2389,7 @@ export function StaffSettingsPage() {
               </tr>
             )}
           </tbody>
-        </table>
+        </StaffResizableTable>
         {outboxData && outboxData.pages > 1 && (
           <div className="flex items-center justify-center gap-2 border-t border-line/70 p-3">
             <Button size="sm" variant="secondary" disabled={outboxPage <= 1} onClick={() => setOutboxPage((p) => p - 1)}>{t("previous")}</Button>

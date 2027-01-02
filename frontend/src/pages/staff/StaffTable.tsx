@@ -15,6 +15,178 @@ function compareValues(a: any, b: any): number {
   return String(a).localeCompare(String(b), "ar", { numeric: true, sensitivity: "base" });
 }
 
+const WIDTH_STORAGE_PREFIX = "tb-staff-table-widths:";
+
+function loadStoredWidths(tableId: string): number[] | null {
+  try {
+    const raw = window.localStorage.getItem(WIDTH_STORAGE_PREFIX + tableId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0 && parsed.every((n) => typeof n === "number" && Number.isFinite(n) && n > 0)) {
+      return parsed.map((n: number) => Math.round(n));
+    }
+  } catch {
+    /* ignore storage/parse failures */
+  }
+  return null;
+}
+
+/**
+ * Staff list table with draggable column-width handles. Column widths are
+ * stored per table in localStorage; double-clicking a header boundary resets
+ * the table to auto widths. Works in both RTL and LTR.
+ */
+export function StaffResizableTable({
+  tableId,
+  minWidth,
+  className,
+  style,
+  children,
+  ...rest
+}: {
+  tableId: string;
+  minWidth?: number;
+} & React.TableHTMLAttributes<HTMLTableElement>) {
+  const storageKey = WIDTH_STORAGE_PREFIX + tableId;
+  const [widths, setWidths] = useState<number[] | null>(() => loadStoredWidths(tableId));
+  const widthsRef = useRef<number[] | null>(widths);
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  widthsRef.current = widths;
+
+  useEffect(() => {
+    setWidths(loadStoredWidths(tableId));
+  }, [tableId]);
+
+  useEffect(() => {
+    const table = tableRef.current;
+    if (!table || !widthsRef.current) return;
+    const headerCount = table.tHead?.rows[0]?.children.length ?? 0;
+    if (headerCount > 0 && widthsRef.current.length !== headerCount) {
+      widthsRef.current = null;
+      setWidths(null);
+      try {
+        window.localStorage.removeItem(storageKey);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [tableId, storageKey, widths]);
+
+  useEffect(() => () => dragCleanupRef.current?.(), []);
+
+  const columnIndexFromEvent = (e: React.PointerEvent<HTMLTableElement> | React.MouseEvent<HTMLTableElement>) => {
+    const table = tableRef.current;
+    const th = (e.target as HTMLElement | null)?.closest?.("th") as HTMLTableCellElement | null;
+    if (!table || !th || th.parentElement !== table.tHead?.rows[0]) return null;
+    const rect = th.getBoundingClientRect();
+    const rtl = getComputedStyle(table).direction === "rtl";
+    const x = e.clientX;
+    const nearEdge = rtl
+      ? x >= rect.left - 4 && x <= rect.left + 9
+      : x >= rect.right - 9 && x <= rect.right + 4;
+    if (!nearEdge) return null;
+    const cells = Array.from(table.tHead?.rows[0]?.children || []) as HTMLTableCellElement[];
+    const index = cells.indexOf(th);
+    return index >= 0 ? { index, cells, rtl } : null;
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLTableElement>) => {
+    if (e.button !== 0) return;
+    const hit = columnIndexFromEvent(e);
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const { index, cells, rtl } = hit;
+    const baseWidths = widthsRef.current && widthsRef.current.length === cells.length
+      ? [...widthsRef.current]
+      : cells.map((cell) => Math.max(1, Math.round(cell.getBoundingClientRect().width)));
+    const startX = e.clientX;
+    const startWidth = baseWidths[index];
+    const minW = index === 0 ? 36 : 64;
+    const maxW = 1200;
+    let latest = [...baseWidths];
+    widthsRef.current = latest;
+    setWidths(latest);
+
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      dragCleanupRef.current = null;
+    };
+    const onMove = (ev: PointerEvent) => {
+      const delta = rtl ? startX - ev.clientX : ev.clientX - startX;
+      const next = Math.max(minW, Math.min(maxW, Math.round(startWidth + delta)));
+      if (latest[index] === next) return;
+      latest = [...latest];
+      latest[index] = next;
+      widthsRef.current = latest;
+      setWidths(latest);
+    };
+    const onUp = () => {
+      cleanup();
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(latest));
+      } catch {
+        /* ignore */
+      }
+    };
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = cleanup;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLTableElement>) => {
+    if (!columnIndexFromEvent(e)) return;
+    e.preventDefault();
+    widthsRef.current = null;
+    setWidths(null);
+    try {
+      window.localStorage.removeItem(storageKey);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const totalWidth = widths ? widths.reduce((sum, w) => sum + w, 0) : undefined;
+  return (
+    <table
+      {...rest}
+      ref={tableRef}
+      className={cn("staff-resizable-table", className)}
+      style={{
+        ...(widths && totalWidth
+          ? { tableLayout: "fixed", width: totalWidth, minWidth: totalWidth }
+          : minWidth
+            ? { minWidth }
+            : undefined),
+        ...style,
+      }}
+      onPointerDown={handlePointerDown}
+      onDoubleClick={handleDoubleClick}
+    >
+      {widths && (
+        <colgroup>
+          {widths.map((w, i) => (
+            <col key={i} style={{ width: w }} />
+          ))}
+        </colgroup>
+      )}
+      {children}
+    </table>
+  );
+}
+
 export function sortRows<T>(rows: T[], sortKey: string, order: SortOrder, getters: Record<string, (row: T) => any>): T[] {
   const getter = getters[sortKey];
   if (!getter) return rows;
