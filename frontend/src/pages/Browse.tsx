@@ -26,6 +26,7 @@ import { useAuth, useStaffAuth, useToast } from "../context/AppContexts";
 import { del, errText, get, patch, post, qs, type Track } from "../lib/api";
 import { num, countPhrase, arCount } from "../lib/format";
 import { ActiveChips, FiltersPanel, readBrowseState } from "../components/filters";
+import { BulkTrackEditModal } from "./staff/BulkTrackEditModal";
 import { TrackCard, Stars } from "../components/tracks";
 import { Button, Drawer, EmptyState, Field, Modal, Pagination, Spinner, cn } from "../components/ui";
 
@@ -116,97 +117,6 @@ function BulkRateModal({ open, onClose, selectedIds, onDone }: { open: boolean; 
   );
 }
 
-function BulkEditModal({ open, onClose, selectedIds, onDone }: { open: boolean; onClose: () => void; selectedIds: string[]; onDone: (results?: any) => void }) {
-  const { t, l, locale } = useI18n();
-  const { toast } = useToast();
-  const [options, setOptions] = useState<any>(null);
-  const [genre, setGenre] = useState("");
-  const [place, setPlace] = useState("");
-  const [recDate, setRecDate] = useState("");
-  const [addTags, setAddTags] = useState("");
-  const [removeTags, setRemoveTags] = useState("");
-  const [addMaq, setAddMaq] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    get("/api/options").then(setOptions).catch(() => undefined);
-    setGenre(""); setPlace(""); setRecDate(""); setAddTags(""); setRemoveTags(""); setAddMaq([]);
-  }, [open]);
-  const apply = async () => {
-    const fields: any = {};
-    if (genre) fields.genre_id = genre;
-    if (place) fields.place_id = place === "__unknown__" ? null : place;
-    if (recDate) fields.recording_date = recDate;
-    if (addTags.trim()) fields.add_tags = addTags.split(/[,،]/).map((s) => s.trim()).filter(Boolean);
-    if (removeTags.trim()) fields.remove_tags = removeTags.split(/[,،]/).map((s) => s.trim()).filter(Boolean);
-    if (addMaq.length) fields.add_maqamat = addMaq;
-    if (!Object.keys(fields).length) {
-      toast(l("اختر حقلاً واحداً على الأقل للتعديل الجماعي.", "Choose at least one field to bulk edit."), "info");
-      return;
-    }
-    setBusy(true);
-    try {
-      const d = await post("/api/staff/tracks/bulk", { action: "edit", ids: selectedIds, fields });
-      const failed = (d.results || []).filter((r: any) => !r.ok);
-      toast(l(`تم تحديث ${countPhrase(d.changed, "ar", "recording")}.${failed.length ? ` تعذر تعديل ${countPhrase(failed.length, "ar", "recording")}.` : ""}`, `Updated ${countPhrase(d.changed, "en", "recording")}.${failed.length ? ` ${failed.length} failed.` : ""}`), failed.length ? "info" : "success");
-      onDone(d.results);
-      onClose();
-    } catch (e) {
-      toast(errText(e, locale), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal open={open} onClose={onClose} title={l(`تعديل جماعي: ${countPhrase(selectedIds.length, "ar", "recording")}`, `Bulk edit: ${countPhrase(selectedIds.length, "en", "recording")}`)} size="lg" footer={<><Button variant="secondary" onClick={onClose}>{t("cancel")}</Button><Button onClick={apply} loading={busy}>{t("apply")}</Button></>}>
-      <div className="space-y-4">
-        <p className="rounded-2xl bg-surface2/70 p-3 text-xs leading-6 text-muted">{l("الحقول الفارغة لن تُغيَّر. أي تعديل يغيّر البيانات المضمّنة الموقّعة سيعيد توقيع الملف الرئيسي ويزيد إصداره بمقدار 1 لكل تسجيل.", "Empty fields are left unchanged. Any change to signed embedded metadata re-signs the master and increments each affected recording’s version by exactly 1.")}</p>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={l("نوع الصوت / التصنيف", "Audio type / genre")}>
-            <select className="input" value={genre} onChange={(e) => setGenre(e.target.value)}>
-              <option value="">{l("بدون تغيير", "No change")}</option>
-              {(options?.genres || []).map((g: any) => (
-                <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label={l("مكان التسجيل", "Recording place")}>
-            <select className="input" value={place} onChange={(e) => setPlace(e.target.value)}>
-              <option value="">{l("بدون تغيير", "No change")}</option>
-              <option value="__unknown__">{l("إلغاء المكان (غير معروف)", "Clear place (unknown)")}</option>
-              {(options?.places || []).map((p: any) => (
-                <option key={p.id} value={p.id}>{p.display_ar}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label={l("تاريخ التسجيل (YYYY أو YYYY-MM أو YYYY-MM-DD)", "Recording date (YYYY, YYYY-MM or YYYY-MM-DD)")}>
-            <input className="input" dir="ltr" placeholder="2024-03-15" value={recDate} onChange={(e) => setRecDate(e.target.value.trim())} />
-          </Field>
-          <Field label={l("إضافة وسوم (مفصولة بفاصلة)", "Add custom tags (comma-separated)")}>
-            <input className="input" value={addTags} onChange={(e) => setAddTags(e.target.value)} placeholder={l("تراويح، رمضان", "taraweeh, ramadan")} />
-          </Field>
-          <Field label={l("إزالة وسوم (مفصولة بفاصلة)", "Remove custom tags (comma-separated)")}>
-            <input className="input" value={removeTags} onChange={(e) => setRemoveTags(e.target.value)} />
-          </Field>
-          <Field label={l("إضافة مقامات", "Add maqamat")}>
-            <div className="flex flex-wrap gap-1.5">
-              {(options?.maqamat || []).map((m: any) => {
-                const val = m.name_ar;
-                const active = addMaq.includes(val);
-                return (
-                  <button key={val} type="button" onClick={() => setAddMaq((prev) => (active ? prev.filter((x) => x !== val) : [...prev, val]))} className={cn("chip py-1.5", active && "chip-active")}>
-                    {val}
-                  </button>
-                );
-              })}
-            </div>
-          </Field>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
 function BulkBar({ selectedIds, staff, onClear, onChanged }: { selectedIds: string[]; staff: boolean; onClear: () => void; onChanged: () => void }) {
   const { t, l, locale, to } = useI18n();
   const { user } = useAuth();
@@ -271,7 +181,7 @@ function BulkBar({ selectedIds, staff, onClear, onChanged }: { selectedIds: stri
       </div>
       {playlistOpen && <BulkPlaylistModal open onClose={() => setPlaylistOpen(false)} selectedIds={selectedIds} onDone={onChanged} />}
       {rateOpen && <BulkRateModal open onClose={() => setRateOpen(false)} selectedIds={selectedIds} onDone={onChanged} />}
-      {editOpen && <BulkEditModal open onClose={() => setEditOpen(false)} selectedIds={selectedIds} onDone={onChanged} />}
+      {editOpen && <BulkTrackEditModal ids={selectedIds} onClose={() => setEditOpen(false)} onDone={onChanged} />}
     </>
   );
 }

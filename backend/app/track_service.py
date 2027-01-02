@@ -163,9 +163,11 @@ def find_or_create_performer(conn, raw_name: str, root: str | None = None) -> st
     return pid
 
 
-def find_or_create_place(conn, raw_name: str) -> str | None:
+def find_or_create_place(conn, raw_name: str, category_id: str | None = None) -> str | None:
     """Match an existing recording place by any of its display names, or create
-    a new place row (without coordinates) from free-text input."""
+    a new place row (without coordinates) from free-text input. When a location
+    category is supplied from the file tags it is attached to the place if the
+    place has no category yet (or on creation)."""
     name = re.sub(r"\s+", " ", clean_str(raw_name, 200)).strip()
     if not name:
         return None
@@ -173,16 +175,44 @@ def find_or_create_place(conn, raw_name: str) -> str | None:
     for pl in rows(conn, "SELECT * FROM places"):
         candidates = {pl.get("name_ar"), pl.get("name_en"), place_display(pl), place_display_en(pl)}
         if any((c or "").strip().casefold() == key for c in candidates if c):
+            if category_id and not pl.get("category_id"):
+                conn.execute("UPDATE places SET category_id = ?, updated_at = ? WHERE id = ?", (category_id, now_iso(), pl["id"]))
             return pl["id"]
     pid = "pl-" + new_id(6)
     now = now_iso()
     conn.execute(
         "INSERT INTO places(id, name_ar, district_ar, city_ar, city_en, country_ar, country_en, latitude, longitude, precision, category_id, created_at, updated_at) "
         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (pid, name, None, "", None, "", None, None, None, "approximate", None, now, now),
+        (pid, name, None, "", None, "", None, None, None, "approximate", category_id, now, now),
     )
-    audit("place.auto_create", None, "place", pid, f"Created recording place «{name}» from free-text input", after={"name_ar": name}, conn=conn)
+    audit("place.auto_create", None, "place", pid, f"Created recording place «{name}» from free-text input", after={"name_ar": name, "category_id": category_id}, conn=conn)
     return pid
+
+
+def resolve_location_category_id(conn, raw: Any, *, allow_create: bool = True) -> str | None:
+    """Resolve a location category by id, Arabic or English name. Free-text
+    values from embedded tags may create a missing category automatically."""
+    if raw is None:
+        return None
+    if isinstance(raw, dict):
+        raw = raw.get("id") or raw.get("name_ar") or raw.get("name_en") or ""
+    text = re.sub(r"\s+", " ", clean_str(raw, 120)).strip()
+    if not text:
+        return None
+    key = text.casefold()
+    for c in rows(conn, "SELECT id, name_ar, name_en FROM location_categories"):
+        if (c["id"] or "").casefold() == key or (c.get("name_ar") or "").strip().casefold() == key or (c.get("name_en") or "").strip().casefold() == key:
+            return c["id"]
+    if not allow_create:
+        raise TrackValidationError("فئة المكان غير موجودة / Location category does not exist", "invalid_location_category")
+    cid = "lc-" + new_id(6)
+    now = now_iso()
+    conn.execute(
+        "INSERT INTO location_categories(id, name_ar, name_en, created_at, updated_at) VALUES (?,?,?,?,?)",
+        (cid, text, None, now, now),
+    )
+    audit("location_category.auto_create", None, "location_category", cid, f"Created location category «{text}» from tag/input", after={"name_ar": text}, conn=conn)
+    return cid
 
 
 # ---------------------------------------------------------------------------
@@ -299,9 +329,21 @@ def resolve_track_payload(conn, payload: dict, current: dict | None = None) -> d
         if not one(conn, "SELECT id FROM performers WHERE id = ?", (pid,)):
             raise TrackValidationError("أحد المؤدين غير موجود / One of the performers does not exist", "invalid_performer")
 
+    explicit_category = has("location_category_id") or has("location_category")
+    location_category_id: str | None = None
+    if explicit_category:
+        raw_cat_id = payload.get("location_category_id") if has("location_category_id") else None
+        raw_cat_name = payload.get("location_category") if has("location_category") else None
+        if raw_cat_id not in (None, ""):
+            location_category_id = resolve_location_category_id(conn, raw_cat_id, allow_create=False)
+        elif raw_cat_name not in (None, ""):
+            location_category_id = resolve_location_category_id(conn, raw_cat_name, allow_create=True)
+        else:
+            location_category_id = None
+
     if has("place_name"):
         raw_place_name = clean_str(payload.get("place_name") or "", 200)
-        place_id = find_or_create_place(conn, raw_place_name) if raw_place_name else None
+        place_id = find_or_create_place(conn, raw_place_name, location_category_id if explicit_category else None) if raw_place_name else None
         place = one(conn, "SELECT * FROM places WHERE id = ?", (place_id,)) if place_id else None
         if place_id and not place:
             raise TrackValidationError("مكان التسجيل غير موجود / Recording place does not exist", "invalid_place")
@@ -313,7 +355,17 @@ def resolve_track_payload(conn, payload: dict, current: dict | None = None) -> d
             place = one(conn, "SELECT * FROM places WHERE id = ?", (place_id,))
             if not place:
                 raise TrackValidationError("مكان التسجيل غير موجود / Recording place does not exist", "invalid_place")
-    location_category_id = place.get("category_id") if place else None
+    if not explicit_category:
+        place_changed = has("place_id") or has("place_name")
+        if current is not None:
+            # Preserve an explicit track-level category unless the place was
+            # changed to a place that defines one.
+            if place_changed and place and place.get("category_id"):
+                location_category_id = place.get("category_id")
+            else:
+                location_category_id = current.get("location_category_id")
+        else:
+            location_category_id = place.get("category_id") if place else None
     place_name = place_display(place)
 
     maq_raw = payload.get("maqamat") if has("maqamat") else pj(current.get("maqamat_json"), []) if current is not None else []

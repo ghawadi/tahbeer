@@ -50,6 +50,7 @@ import {
   type FilterCellDef,
 } from "./StaffTable";
 import { QuranRefs } from "../../components/QuranRefs";
+import { BulkTrackEditModal } from "./BulkTrackEditModal";
 
 const TRACK_SORTS = [
   { value: "upload_date", ar: "تاريخ الإضافة", en: "Upload date" },
@@ -90,6 +91,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
   const [genreId, setGenreId] = useState("");
   const [performerNames, setPerformerNames] = useState<string[]>([]);
   const [placeName, setPlaceName] = useState("");
+  const [locationCategoryId, setLocationCategoryId] = useState("");
   const [maqamat, setMaqamat] = useState<string[]>([]);
   const [lyricists, setLyricists] = useState("");
   const [recDate, setRecDate] = useState("");
@@ -112,6 +114,7 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
     setGenreId(tr.genre?.id || "");
     setPerformerNames((tr.performers || []).map((p: any) => p.name_ar));
     setPlaceName(tr.place ? (locale === "ar" ? tr.place.display_ar || tr.place.name_ar : tr.place.display_en || tr.place.name_ar) : "");
+    setLocationCategoryId(tr.location_category?.id || "");
     setMaqamat(tr.maqamat || []);
     setLyricists((tr.lyricists || []).join("، "));
     const rec = tr.recording || {};
@@ -154,7 +157,8 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
     setError(null);
     if (!track) return;
     const payload: any = {
-      title: title.trim(), genre_id: genreId, performer_names: performerNames, place_name: placeName.trim(), maqamat,
+      title: title.trim(), genre_id: genreId, performer_names: performerNames, place_name: placeName.trim(),
+      location_category_id: locationCategoryId || null, maqamat,
       lyricists: isLyricist ? lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : [],
       custom_tags: tags, recording_date: recDate.trim(),
     };
@@ -265,6 +269,14 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
               <Field group label={l("مكان التسجيل", "Recording place")}>
                 <PlaceInput value={placeName} onChange={setPlaceName} options={options?.places || []} />
               </Field>
+              <Field label={l("فئة المكان", "Location category")}>
+                <select className="input" value={locationCategoryId} onChange={(e) => setLocationCategoryId(e.target.value)}>
+                  <option value="">{l("بدون فئة", "No category")}</option>
+                  {(options?.location_categories || []).map((c: any) => (
+                    <option key={c.id} value={c.id}>{locale === "ar" ? c.name_ar : c.name_en || c.name_ar}</option>
+                  ))}
+                </select>
+              </Field>
             </div>
             <Field group label={l("المؤدون (بالترتيب)", "Performers (ordered)")}>
               <PerformersInput value={performerNames} onChange={setPerformerNames} options={options?.performers || []} />
@@ -369,140 +381,6 @@ function StaffTrackEditModal({ trackId, onClose, onSaved }: { trackId: string; o
         <div className="mt-2 rounded-2xl bg-surface2 px-3.5 py-2.5 text-center font-display text-lg font-bold">{track?.title}</div>
         <input className="input mt-3" value={confirmTitle} onChange={(e) => setConfirmTitle(e.target.value)} placeholder={l("اكتب العنوان هنا…", "Type the title here…")} autoFocus />
       </Modal>
-    </Modal>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Bulk metadata editor
-// ---------------------------------------------------------------------------
-function BulkTrackEditModal({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
-  const { t, l, locale } = useI18n();
-  const { toast } = useToast();
-  const [options, setOptions] = useState<any | null>(null);
-  const [genreId, setGenreId] = useState("");
-  const [placeId, setPlaceId] = useState("");
-  const [addPerformers, setAddPerformers] = useState<string[]>([]);
-  const [removePerformers, setRemovePerformers] = useState<string[]>([]);
-  const [addMaqamat, setAddMaqamat] = useState<string[]>([]);
-  const [removeMaqamat, setRemoveMaqamat] = useState<string[]>([]);
-  const [addTags, setAddTags] = useState<string[]>([]);
-  const [removeTags, setRemoveTags] = useState<string[]>([]);
-  const [recDate, setRecDate] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    get("/api/options").then(setOptions).catch(() => undefined);
-  }, []);
-
-  const toggleMaqam = (list: string[], setList: (v: string[]) => void, name: string) => {
-    setList(list.includes(name) ? list.filter((x) => x !== name) : [...list, name]);
-  };
-
-  const save = async () => {
-    setError(null);
-    const fields: Record<string, any> = {};
-    if (genreId) fields.genre_id = genreId;
-    if (placeId === "__clear__") fields.place_id = null;
-    else if (placeId) fields.place_id = placeId;
-    if (addPerformers.length) fields.add_performer_names = addPerformers;
-    if (removePerformers.length) fields.remove_performer_names = removePerformers;
-    if (addMaqamat.length) fields.add_maqamat = addMaqamat;
-    if (removeMaqamat.length) fields.remove_maqamat = removeMaqamat;
-    if (addTags.length) fields.add_tags = addTags;
-    if (removeTags.length) fields.remove_tags = removeTags;
-    if (recDate.trim()) fields.recording_date = recDate.trim();
-    if (!Object.keys(fields).length) {
-      setError(l("اختر حقلاً واحداً على الأقل للتعديل الجماعي.", "Choose at least one field to bulk edit."));
-      return;
-    }
-    setBusy(true);
-    try {
-      const d = mergeBulkResponses(await postInChunks("/api/staff/tracks/bulk", ids, { action: "edit", fields }, 100));
-      const failed = (d.results || []).filter((r: any) => !r.ok).length;
-      toast(
-        l(
-          `عُدّلت بيانات ${arCount(d.changed, "recording")}.${failed ? ` فشل ${num(failed, locale)}.` : ""}`,
-          `Updated metadata for ${countPhrase(d.changed, "en", "recording")}.${failed ? ` ${failed} failed.` : ""}`,
-        ),
-        failed ? "info" : "success",
-      );
-      onDone();
-      onClose();
-    } catch (e) {
-      setError(errText(e, locale));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const maqamatAll: any[] = options?.maqamat || [];
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={l(`تعديل بيانات المحدد (${num(ids.length, locale)})`, `Bulk edit selected (${ids.length})`)}
-      size="lg"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>{t("cancel")}</Button>
-          <Button onClick={save} loading={busy} icon={<Save size={16} />}>{l("تطبيق التعديل", "Apply changes")}</Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        {error && <p className="flex items-start gap-2 rounded-2xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs leading-6 text-danger"><AlertTriangle size={15} className="mt-1 shrink-0" /> {error}</p>}
-        <p className="text-xs leading-6 text-muted">{l("اترك أي حقل فارغاً لعدم تغييره. الحقول الموقّعة المعدّلة تعيد وسم الملف الرئيسي وتوقيعه وترفع الإصدار بمقدار 1.", "Leave any field empty to keep it unchanged. Edited signed fields re-tag and re-sign the master and increment its version by 1.")}</p>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={l("نوع التسجيل", "Recording type")}>
-            <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
-              <option value="">{l("بدون تغيير", "No change")}</option>
-              {(options?.genres || []).map((g: any) => <option key={g.id} value={g.id}>{locale === "ar" ? g.name_ar : g.name_en || g.name_ar}</option>)}
-            </select>
-          </Field>
-          <Field label={l("مكان التسجيل", "Recording place")}>
-            <select className="input" value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
-              <option value="">{l("بدون تغيير", "No change")}</option>
-              <option value="__clear__">{l("إزالة المكان", "Clear place")}</option>
-              {(options?.places || []).map((p: any) => <option key={p.id} value={p.id}>{locale === "ar" ? p.display_ar || p.name_ar : p.display_en || p.name_ar}</option>)}
-            </select>
-          </Field>
-        </div>
-        <Field group label={l("إضافة مؤدين", "Add performers")}>
-          <PerformersInput value={addPerformers} onChange={setAddPerformers} options={options?.performers || []} />
-        </Field>
-        <Field group label={l("إزالة مؤدين (اكتب أسماءهم كما هي)", "Remove performers (type exact names)")}>
-          <TagsInput value={removePerformers} onChange={setRemovePerformers} placeholder={l("اسم المؤدي ثم Enter…", "Performer name then Enter…")} />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={l("إضافة مقامات", "Add maqamat")}>
-            <div className="flex flex-wrap gap-1.5">
-              {maqamatAll.map((m: any) => (
-                <button key={m.name_ar} type="button" onClick={() => toggleMaqam(addMaqamat, setAddMaqamat, m.name_ar)} className={cn("chip py-1.5 transition", addMaqamat.includes(m.name_ar) && "chip-active")}>{m.name_ar}</button>
-              ))}
-            </div>
-          </Field>
-          <Field label={l("إزالة مقامات", "Remove maqamat")}>
-            <div className="flex flex-wrap gap-1.5">
-              {maqamatAll.map((m: any) => (
-                <button key={m.name_ar} type="button" onClick={() => toggleMaqam(removeMaqamat, setRemoveMaqamat, m.name_ar)} className={cn("chip py-1.5 transition", removeMaqamat.includes(m.name_ar) && "chip-active")}>{m.name_ar}</button>
-              ))}
-            </div>
-          </Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field group label={l("إضافة وسوم", "Add tags")}>
-            <TagsInput value={addTags} onChange={setAddTags} placeholder={l("وسم ثم Enter…", "Tag then Enter…")} />
-          </Field>
-          <Field group label={l("إزالة وسوم (اكتبها كما هي)", "Remove tags (exact text)")}>
-            <TagsInput value={removeTags} onChange={setRemoveTags} placeholder={l("وسم ثم Enter…", "Tag then Enter…")} />
-          </Field>
-        </div>
-        <Field group label={l("تاريخ التسجيل (فارغ = بدون تغيير)", "Recording date (empty = no change)")}>
-          <RecordingDateInput value={recDate} onChange={setRecDate} locale={locale} />
-        </Field>
-      </div>
     </Modal>
   );
 }
@@ -748,7 +626,8 @@ export function StaffTracksPage() {
   const trackFilterCells: FilterCellDef[] = [
     trackFilterDefs.title,
     [trackFilterDefs.status, trackFilterDefs.version],
-    [trackFilterDefs.genre, trackFilterDefs.performer],
+    trackFilterDefs.genre,
+    trackFilterDefs.performer,
     [trackFilterDefs.duration, trackFilterDefs.plays],
     trackFilterDefs.updated,
     null,
@@ -841,7 +720,7 @@ export function StaffTracksPage() {
         <EmptyState icon={<AudioLines size={28} />} title={l("لا توجد تسجيلات مطابقة", "No matching tracks")} description={l("جرّب حالة أخرى أو غيّر البحث أو عوامل تصفية الأعمدة.", "Try another status tab, change the search query or clear the column filters.")} />
       ) : (
         <div className="panel overflow-x-auto">
-          <table className="table-base min-w-[1120px]">
+          <table className="table-base min-w-[1240px]">
             <thead>
               <tr>
                 <th className="w-8">
@@ -854,7 +733,8 @@ export function StaffTracksPage() {
                 </th>
                 <SortableTh label={l("التسجيل", "Recording")} sortKey="title" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <SortableTh label={l("الحالة / الإصدار", "Status / version")} sortKey="status" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
-                <SortableTh label={l("التصنيف والمؤدون", "Genre & performers")} sortKey="genre" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("التصنيف", "Genre")} sortKey="genre" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
+                <SortableTh label={l("المؤدون", "Performers")} sortKey="performer" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <SortableTh label={l("المدة والاستماع", "Duration & plays")} sortKey="duration" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <SortableTh label={l("آخر تحديث", "Updated")} sortKey="updated_at" sort={sort} order={effectiveOrder} onSort={sortByHeader} />
                 <th className="text-end">{l("إجراءات", "Actions")}</th>
@@ -862,7 +742,7 @@ export function StaffTracksPage() {
               <ColumnFilterRow cells={trackFilterCells} values={trackFilterValues} onChange={changeFilter} onClear={clearFilters} activeCount={activeFilterCount} visible={showFilters} />
             </thead>
             <tbody>
-              {!items.length && <tr><td colSpan={7} className="py-6 text-center text-sm text-muted">{l("لا توجد تسجيلات مطابقة لعوامل التصفية.", "No tracks match the column filters.")}</td></tr>}
+              {!items.length && <tr><td colSpan={8} className="py-6 text-center text-sm text-muted">{l("لا توجد تسجيلات مطابقة لعوامل التصفية.", "No tracks match the column filters.")}</td></tr>}
               {items.map((tr) => (
                 <tr key={tr.id} className={cn("cursor-pointer hover:bg-surface2/40", tr.status === "FAILED" && "bg-danger/[0.03]")} onClick={() => openEdit(tr.id)}>
                   <td onClick={(e) => e.stopPropagation()}>
@@ -884,7 +764,9 @@ export function StaffTracksPage() {
                   </td>
                   <td>
                     <div className="text-xs font-semibold">{tr.genre ? tr.genre.name_ar : "—"}</div>
-                    <div className="mt-0.5 line-clamp-1 text-[11px] text-muted">{(tr.performers || []).map((p) => p.name_ar).join("، ") || l("بدون مؤدٍ", "No performer")}</div>
+                  </td>
+                  <td>
+                    <div className="max-w-[220px] line-clamp-1 text-xs text-muted" title={(tr.performers || []).map((p) => p.name_ar).join("، ")}>{(tr.performers || []).map((p) => p.name_ar).join("، ") || l("بدون مؤدٍ", "No performer")}</div>
                   </td>
                   <td className="whitespace-nowrap text-xs"><span className="ltr">{formatDuration(tr.duration_sec, locale)}</span><div className="text-[10px] text-muted">{num(tr.play_count, locale)} {l("تشغيل", "plays")}</div></td>
                   <td className="whitespace-nowrap text-xs">{timeAgo(tr.updated_at, locale)}<div className="text-[10px] text-muted">{formatDateTime(tr.updated_at, locale)}</div></td>
@@ -972,6 +854,7 @@ export function StaffAddPage() {
   const [genreId, setGenreId] = useState("");
   const [performerNames, setPerformerNames] = useState<string[]>([]);
   const [placeName, setPlaceName] = useState("");
+  const [locationCategoryId, setLocationCategoryId] = useState("");
   const [maqamat, setMaqamat] = useState<string[]>([]);
   const [lyricists, setLyricists] = useState("");
   const [recDate, setRecDate] = useState("");
@@ -1032,6 +915,7 @@ export function StaffAddPage() {
       lyricists: isLyricist ? lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : [],
       custom_tags: tags, auto_lyrics: autoLyrics,
     };
+    if (locationCategoryId) payload.location_category_id = locationCategoryId;
     if (recDate.trim()) payload.recording_date = recDate.trim();
     if (remoteArt.trim()) payload.artwork_remote_url = remoteArt.trim();
     if (isQuran) { payload.riwaya_id = riwayaId; payload.quran_refs = quranRefs; }
@@ -1046,7 +930,7 @@ export function StaffAddPage() {
       const d = await uploadWithProgress("/api/staff/direct-add", form, (p) => setProgress(p));
       setLastResult(d);
       toast(l(`أُضيف التسجيل «${d.track?.title}» بالإصدار 1 وجدولت معالجته. سيظهر منشوراً بعد نجاح المعالجة والتوقيع.`, `Track “${d.track?.title}” added at version 1 and queued for processing. It will publish once processing and signing succeed.`), "success");
-      replaceFile(null); setTitle(""); setGenreId(""); setPerformerNames([]); setPlaceName(""); setMaqamat([]); setLyricists(""); setRecDate(""); setRiwayaId("hafs"); setQuranRefs([]); setHadithRefs([]); setHadithBook(""); setTags([]); setArtFile(null); setRemoteArt("");
+      replaceFile(null); setTitle(""); setGenreId(""); setPerformerNames([]); setPlaceName(""); setLocationCategoryId(""); setMaqamat([]); setLyricists(""); setRecDate(""); setRiwayaId("hafs"); setQuranRefs([]); setHadithRefs([]); setHadithBook(""); setTags([]); setArtFile(null); setRemoteArt("");
       if (fileRef.current) fileRef.current.value = "";
       if (artRef.current) artRef.current.value = "";
     } catch (err) {
@@ -1180,6 +1064,14 @@ export function StaffAddPage() {
                   <PlaceInput value={placeName} onChange={setPlaceName} options={options?.places || []} />
                 </Field>
               </div>
+              <Field label={l("فئة المكان", "Location category")}>
+                <select className="input" value={locationCategoryId} onChange={(e) => setLocationCategoryId(e.target.value)}>
+                  <option value="">{l("تلقائي من المكان / بدون", "Automatic from place / none")}</option>
+                  {(options?.location_categories || []).map((c: any) => (
+                    <option key={c.id} value={c.id}>{locale === "ar" ? c.name_ar : c.name_en || c.name_ar}</option>
+                  ))}
+                </select>
+              </Field>
               <Field group label={l("المؤدون (بالترتيب)", "Performers (ordered)")}>
                 <PerformersInput value={performerNames} onChange={setPerformerNames} options={options?.performers || []} />
               </Field>

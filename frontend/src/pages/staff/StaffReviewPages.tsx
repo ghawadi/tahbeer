@@ -546,6 +546,7 @@ export function StaffUploadDetail() {
   const [genreId, setGenreId] = useState("");
   const [performerNames, setPerformerNames] = useState<string[]>([]);
   const [placeName, setPlaceName] = useState("");
+  const [locationCategoryId, setLocationCategoryId] = useState("");
   const [maqamat, setMaqamat] = useState<string[]>([]);
   const [lyricists, setLyricists] = useState("");
   const [hadithBook, setHadithBook] = useState("");
@@ -643,6 +644,7 @@ export function StaffUploadDetail() {
       title: title.trim(), genre_id: genreId, performer_names: performerNames, place_name: placeName.trim(), maqamat, lyricists: isLyricist ? lyricists.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : [],
       custom_tags: tags, generate_lyrics: generateLyrics, recording_date: recDate.trim(),
     };
+    if (locationCategoryId) payload.location_category_id = locationCategoryId;
     if (remoteArt.trim()) payload.artwork_remote_url = remoteArt.trim();
     if (isQuran) {
       payload.riwaya_id = riwayaId;
@@ -699,6 +701,7 @@ export function StaffUploadDetail() {
     mappedRows.push({ label: l("المرجع", "Reference"), value: String(mappedFields.riwaya_or_conductor || "") });
   }
   mappedRows.push({ label: l("مكان التسجيل", "Recording place"), value: String(mappedFields.place || "") });
+  mappedRows.push({ label: l("فئة المكان", "Location category"), value: String(mappedFields.location_category || "") });
   mappedRows.push({ label: l("تاريخ التسجيل", "Recording date"), value: String(mappedFields.recording_date || "") });
   return (
     <div className="space-y-5">
@@ -856,6 +859,11 @@ export function StaffUploadDetail() {
                     if (tagsug.lyricists?.length) setLyricists(tagsug.lyricists.join("، "));
                     if (tagsug.performers?.length) setPerformerNames(tagsug.performers.map((x: any) => String(x).trim()).filter(Boolean));
                     if (tagsug.place) setPlaceName(String(tagsug.place).trim());
+                    if (tagsug.location_category) {
+                      const needle = String(tagsug.location_category).trim().toLowerCase();
+                      const cat = (options?.location_categories || []).find((c: any) => String(c.name_ar || "").trim().toLowerCase() === needle || String(c.name_en || "").trim().toLowerCase() === needle || String(c.id || "").toLowerCase() === needle);
+                      if (cat) setLocationCategoryId(cat.id);
+                    }
                     if (tagsug.maqamat?.length) {
                       const valid = tagsug.maqamat.filter((m: string) => maqamatAll.some((x: any) => x.name_ar === m));
                       if (valid.length) setMaqamat(valid);
@@ -889,6 +897,14 @@ export function StaffUploadDetail() {
                 </Field>
                 <Field group label={l("مكان التسجيل", "Recording place")}>
                   <PlaceInput value={placeName} onChange={setPlaceName} options={options?.places || []} />
+                </Field>
+                <Field label={l("فئة المكان (اختيارية — تُشتق من المكان إن وُجدت)", "Location category (optional — inherited from place when set)")}>
+                  <select className="input" value={locationCategoryId} onChange={(e) => setLocationCategoryId(e.target.value)}>
+                    <option value="">{l("تلقائي من المكان / بدون", "Automatic from place / none")}</option>
+                    {(options?.location_categories || []).map((c: any) => (
+                      <option key={c.id} value={c.id}>{locale === "ar" ? c.name_ar : c.name_en || c.name_ar}</option>
+                    ))}
+                  </select>
                 </Field>
                 <Field group label={l("تاريخ التسجيل", "Recording date")}>
                   <RecordingDateInput value={recDate} onChange={setRecDate} locale={locale} />

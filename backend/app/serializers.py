@@ -82,12 +82,12 @@ def serialize_track(
             "category": ({"id": place["category_id"], "name_ar": place["category_name_ar"], "name_en": place.get("category_name_en") or place["category_name_ar"]} if place.get("category_id") else None),
         }
     category = None
-    if place_obj and place_obj.get("category"):
-        category = place_obj["category"]
-    elif track.get("location_category_id"):
+    if track.get("location_category_id"):
         c = one(conn, "SELECT id, name_ar, name_en FROM location_categories WHERE id = ?", (track["location_category_id"],))
         if c:
             category = c
+    if not category and place_obj and place_obj.get("category"):
+        category = place_obj["category"]
     riwaya = one(conn, "SELECT id, name_ar, edition FROM riwayat WHERE id = ?", (track["riwaya_id"],)) if track.get("riwaya_id") else None
     tags = [r["tag"] for r in rows(conn, "SELECT tag FROM track_tags WHERE track_id = ? ORDER BY tag COLLATE NOCASE", (tid,))]
     lyr = one(conn, "SELECT status, updated_at, approved_at FROM lyrics WHERE track_id = ?", (tid,))

@@ -3,6 +3,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -470,21 +471,97 @@ def main():
         rr.text[:400],
     )
 
-    # wait for direct-add tracks to reach a terminal state before bulk actions
-    for _ in range(40):
+    # batch-add: embedded TPE2 is mapped to the location category (never a performer)
+    from mutagen.id3 import ID3, TALB, TCON, TDRC, TIT2, TPE1, TPE2
+    src_file = Path(__file__).resolve().parents[1] / "seed_assets" / "audio" / "quran_alafasy_ikhlas.mp3"
+    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tf:
+        tf.write(src_file.read_bytes())
+        tpe2_tmp = tf.name
+    try:
+        idtags = ID3()
+        idtags.add(TIT2(encoding=3, text=["تلاوة اختبار TPE2"]))
+        idtags.add(TPE1(encoding=3, text=["قارئ اختبار TPE2"]))
+        idtags.add(TPE2(encoding=3, text=["استوديوهات"]))
+        idtags.add(TALB(encoding=3, text=["استوديو اختبار TPE2"]))
+        idtags.add(TCON(encoding=3, text=["تلاوات الاستوديو"]))
+        idtags.add(TDRC(encoding=3, text=["2024-05-01"]))
+        idtags.save(tpe2_tmp, v2_version=4)
+        tagged_bytes = Path(tpe2_tmp).read_bytes()
+    finally:
+        Path(tpe2_tmp).unlink(missing_ok=True)
+    rr = a.post(BASE + "/api/staff/batch-add", files={"files": ("tpe2_batch.mp3", tagged_bytes, "audio/mpeg")})
+    bj = rr.json() if rr.status_code == 200 else {}
+    bres = (bj.get("results") or [{}])[0]
+    batch_tid = bres.get("track_id")
+    check("batch-add accepts tagged TPE2 file", rr.status_code == 200 and bj.get("accepted") == 1 and batch_tid, rr.text[:400])
+    if batch_tid:
+        td_b = a.get(BASE + f"/api/staff/tracks/{batch_tid}").json().get("track", {})
+        check("batch-add TPE2 maps to location category", (td_b.get("location_category") or {}).get("id") == "studios", json.dumps(td_b.get("location_category"), ensure_ascii=False))
+        check(
+            "batch-add TPE2 not used as performer",
+            all(p.get("name_ar") != "استوديوهات" for p in (td_b.get("performers") or []))
+            and any(p.get("name_ar") == "قارئ اختبار TPE2" for p in (td_b.get("performers") or [])),
+            json.dumps(td_b.get("performers"), ensure_ascii=False)[:300],
+        )
+        check(
+            "batch-add new place inherits TPE2 category",
+            (td_b.get("place") or {}).get("name_ar") == "استوديو اختبار TPE2"
+            and ((td_b.get("place") or {}).get("category") or {}).get("id") == "studios",
+            json.dumps(td_b.get("place"), ensure_ascii=False)[:300],
+        )
+
+    # wait for direct-add/batch-add tracks to reach a terminal state before bulk actions
+    expected_tracks = [tid for tid in (direct_track.get("id"), had_track.get("id"), batch_tid) if tid]
+    for _ in range(60):
         states = []
-        for tid in [direct_track.get("id"), had_track.get("id")]:
-            if not tid:
-                continue
+        for tid in expected_tracks:
             tr_row = a.get(BASE + f"/api/staff/tracks/{tid}").json().get("track", {})
             states.append(tr_row.get("status"))
-        if len(states) == 2 and all(s in ("READY", "FAILED") for s in states):
+        if len(states) == len(expected_tracks) and all(s in ("READY", "FAILED") for s in states):
             break
         time.sleep(1)
-    rr = a.post(BASE + "/api/staff/tracks/bulk", json={"action": "edit", "ids": [direct_track.get("id")], "fields": {"add_tags": ["وسم جماعي"]}})
-    check("bulk track edit metadata/tags", rr.status_code == 200 and rr.json()["results"][0]["ok"], rr.text[:400])
+    if batch_tid:
+        pub_b = requests.get(BASE + f"/api/tracks/{batch_tid}")
+        check(
+            "batch-add TPE2 category reflected on public track",
+            pub_b.status_code == 200 and (pub_b.json().get("track", {}).get("location_category") or {}).get("id") == "studios",
+            pub_b.text[:300],
+        )
+
+    # comprehensive bulk metadata edit mirrors single-track editor fields
+    bulk_fields = {
+        "title": "تلاوة اختبار جماعي محدثة",
+        "genre_id": "studio",
+        "place_name": "مكان جماعي جديد",
+        "location_category_id": "mosques",
+        "add_performer_names": ["مؤدٍ جماعي جديد"],
+        "remove_performer_names": ["مؤدٍ افتراضي جديد"],
+        "add_maqamat": ["صبا"],
+        "recording_date": "2024-06-15",
+        "riwaya_id": "shubah",
+        "quran_refs": [{"surah": 112, "ayahs": [1, 2]}],
+        "add_tags": ["وسم جماعي"],
+    }
+    rr = a.post(BASE + "/api/staff/tracks/bulk", json={"action": "edit", "ids": [direct_track.get("id")], "fields": bulk_fields})
+    check("bulk track edit comprehensive fields", rr.status_code == 200 and rr.json()["results"][0]["ok"], rr.text[:500])
     td = a.get(BASE + f"/api/staff/tracks/{direct_track.get('id')}")
-    check("bulk track edit tag persisted", td.status_code == 200 and "وسم جماعي" in (td.json().get("track", {}).get("tags") or []), td.text[:300])
+    tdb = td.json().get("track", {}) if td.status_code == 200 else {}
+    check(
+        "bulk track edit persisted metadata",
+        tdb.get("title") == "تلاوة اختبار جماعي محدثة"
+        and (tdb.get("place") or {}).get("name_ar") == "مكان جماعي جديد"
+        and (tdb.get("location_category") or {}).get("id") == "mosques"
+        and any(p.get("name_ar") == "مؤدٍ جماعي جديد" for p in (tdb.get("performers") or []))
+        and "صبا" in (tdb.get("maqamat") or [])
+        and (tdb.get("recording") or {}).get("date") == "2024-06-15"
+        and (tdb.get("riwaya") or {}).get("id") == "shubah"
+        and tdb.get("quran_refs")
+        and "وسم جماعي" in (tdb.get("tags") or []),
+        td.text[:700],
+    )
+    rr = a.post(BASE + "/api/staff/tracks/bulk", json={"action": "edit", "ids": [direct_track.get("id")], "fields": {"recording_date": ""}})
+    td_clear = a.get(BASE + f"/api/staff/tracks/{direct_track.get('id')}").json().get("track", {}) if rr.status_code == 200 else {}
+    check("bulk track edit can clear date", rr.status_code == 200 and rr.json()["results"][0]["ok"] and not (td_clear.get("recording") or {}).get("year"), rr.text[:300])
     if had_track.get("id"):
         rr = rv.post(BASE + "/api/staff/tracks/bulk", json={"action": "delete", "ids": [had_track["id"]], "confirm": True})
         check("reviewer forbidden from bulk permanent delete", rr.status_code == 403, f"{rr.status_code} {rr.text[:150]}")

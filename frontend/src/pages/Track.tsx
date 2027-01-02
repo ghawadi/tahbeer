@@ -519,16 +519,14 @@ export default function TrackPage() {
               )}
             </div>
 
-            <div className="mt-5 grid gap-3 sm:grid-cols-3">
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
               <div className="rounded-2xl border border-line/80 bg-bg/45 p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-muted"><CalendarDays size={14} className="text-gold" /> {l("تاريخ التسجيل — هجري (أم القرى)", "Recording date — Hijri (Umm al-Qura)")}</div>
-                <div className="mt-1 text-sm font-bold leading-6">{date.hijri || l("غير محدد", "Unspecified")}</div>
-                <div className="mt-0.5 text-[10px] text-muted">{l("الدقة", "Precision")}: {l(...precision)}</div>
-              </div>
-              <div className="rounded-2xl border border-line/80 bg-bg/45 p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-muted"><CalendarDays size={14} className="text-gold" /> {l("تاريخ التسجيل — ميلادي", "Recording date — Gregorian")}</div>
-                <div className="mt-1 text-sm font-bold leading-6">{date.gregorian || l("غير محدد", "Unspecified")}</div>
-                <div className="mt-0.5 text-[10px] text-muted">{track.recording?.date || "—"}</div>
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-muted"><CalendarDays size={14} className="text-gold" /> {l("تاريخ التسجيل (هجري / ميلادي)", "Recording date (Hijri / Gregorian)")}</div>
+                <div className="mt-1 space-y-0.5 text-sm font-bold leading-6">
+                  <div><span className="text-[11px] font-bold text-muted">{l("هجري (أم القرى)", "Hijri (Umm al-Qura)")}:</span> {date.hijri || l("غير محدد", "Unspecified")}</div>
+                  <div><span className="text-[11px] font-bold text-muted">{l("ميلادي", "Gregorian")}:</span> {date.gregorian || l("غير محدد", "Unspecified")}</div>
+                </div>
+                <div className="mt-0.5 text-[10px] text-muted">{l("الدقة", "Precision")}: {l(...precision)}{track.recording?.date ? ` • ${track.recording.date}` : ""}</div>
               </div>
               <div className="rounded-2xl border border-line/80 bg-bg/45 p-3.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-muted"><Clock3 size={14} className="text-gold" /> {l("المدة والتشغيل", "Duration & plays")}</div>
@@ -544,19 +542,11 @@ export default function TrackPage() {
                     <Link to={to(`/browse?genre=${track.genre.id}`)} className="font-semibold text-brand hover:underline">{genreName}</Link>
                   ) : "—"}
                 </InfoRow>
-                <InfoRow label={l("مكان التسجيل", "Recording place")}>
-                  {track.place ? (
-                    <span>
-                      <Link to={mapHref} className="link inline-flex items-center gap-1 font-semibold" title={l("عرض المكان على الخريطة", "Show place on map")}>
-                        <MapPin size={13} /> {placeName}
-                      </Link>
-                      {track.location_category && <span className="mt-1 block text-xs text-muted">{l("فئة المكان", "Location category")}: {locale === "ar" ? track.location_category.name_ar : track.location_category.name_en || track.location_category.name_ar}</span>}
-                      {track.location_link && <a href={track.location_link} target="_blank" rel="noreferrer noopener" className="link mt-1 flex items-center gap-1 text-xs"><MapPin size={12} />{l("فتح رابط الموقع الخارجي", "Open external location link")}</a>}
-                    </span>
-                  ) : (
-                    <span className="text-muted">{l("غير معروف", "Unknown")}</span>
-                  )}
-                </InfoRow>
+                {track.location_category && (
+                  <InfoRow label={l("فئة المكان", "Location category")}>
+                    {locale === "ar" ? track.location_category.name_ar : track.location_category.name_en || track.location_category.name_ar}
+                  </InfoRow>
+                )}
                 <InfoRow label={l("المقامات", "Maqamat")}>{track.maqamat?.length ? track.maqamat.join("، ") : "—"}</InfoRow>
                 {(track.lyricists || []).length > 0 && <InfoRow label={l("كاتب الكلمات", "Lyricist")}>{track.lyricists.join("، ")}</InfoRow>}
                 {track.riwaya_or_conductor && <InfoRow label={condLabel}>{track.riwaya_or_conductor}</InfoRow>}
@@ -581,7 +571,7 @@ export default function TrackPage() {
               {(track.performers || []).slice(0, 3).map((p) => (
                 <Link key={p.id} to={to(`/browse?performer=${p.id}`)} className="chip hover:border-gold/60 hover:text-gold">{l("تسجيلات", "Recordings by")} {locale === "ar" ? p.name_ar : p.name_en || p.name_ar}</Link>
               ))}
-              {track.place && <Link to={to(`/browse?city=${encodeURIComponent(track.place.city_ar)}`)} className="chip hover:border-gold/60 hover:text-gold">{l("تسجيلات من", "Recordings from")} {locale === "ar" ? track.place.city_ar : track.place.city_en || track.place.city_ar}</Link>}
+              {track.place?.city_ar?.trim() && <Link to={to(`/browse?city=${encodeURIComponent(track.place.city_ar.trim())}`)} className="chip hover:border-gold/60 hover:text-gold">{l("تسجيلات من", "Recordings from")} {locale === "ar" ? track.place.city_ar : track.place.city_en || track.place.city_ar}</Link>}
             </div>
 
             <div className="mt-5 rounded-2xl bg-surface2/60 p-4">

@@ -120,7 +120,8 @@ def _clean_date(raw: str) -> str:
 
 def map_upload_tags(conn, root: str | None, probe: dict | None, original_tags: dict | None, hint_title: str = "") -> dict:
     """Return {root, fields, tag_count}. ``fields`` is suitable for form prefill
-    and staff display; only values relevant to the recording type are mapped."""
+    and staff display. TPE2/ALBUMARTIST/aART are mapped to ``location_category``
+    per DESIGN.md, never as a performer fallback."""
     tags = _tag_map(probe, original_tags)
     fields: dict[str, Any] = {}
 
@@ -138,18 +139,31 @@ def map_upload_tags(conn, root: str | None, probe: dict | None, original_tags: d
         fields["genre"] = (match or {}).get("name_ar") if match else raw_genre[:80]
 
     artist = _first(tags, "artist", "©art", "tpe1")
-    album_artist = _first(tags, "album_artist", "albumartist", "aart", "tpe2")
     placeholders = {"audiolab", "audio lab", "lavf", "unknown", "unknown artist", "various artists", "various", "غير معروف", "مجهول"}
     performers = [
-        p for p in _split_list(artist or album_artist, 20)
+        p for p in _split_list(artist, 20)
         if p.strip().lower() not in placeholders and not p.strip().lower().startswith("lavf")
     ]
     if performers:
         fields["performers"] = performers
 
-    explicit_place = _first(tags, "place", "location", "recording_location", "venue", "tahbeer_place")
+    explicit_place = _first(tags, "place", "location", "recording_location", "venue", "tahbeer_place", "album", "acalb", "talb")
     if explicit_place:
         fields["place"] = explicit_place[:200]
+
+    # Tahbeer embeds the recording-place category in TPE2 / ALBUMARTIST / aART
+    # (see DESIGN.md §7.3). It is a location category, never a performer.
+    location_category = _first(
+        tags,
+        "location_category",
+        "tahbeer_location_category",
+        "album_artist",
+        "albumartist",
+        "aart",
+        "tpe2",
+    )
+    if location_category and location_category.strip().lower() not in placeholders:
+        fields["location_category"] = location_category[:120]
 
     # Composer tags in Arabic audio files often carry a maqam name. Only accept
     # it when it matches an approved maqam in our taxonomy.

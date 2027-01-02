@@ -65,6 +65,7 @@ from ..track_service import (
     genre_root_id,
     invalidate_download_copies,
     persist_artwork_only,
+    persist_resolved_fields,
     refresh_genre_paths,
     resolve_track_payload,
     retag_track,
@@ -168,6 +169,7 @@ def _current_payload(conn, track: dict) -> dict:
         "genre_id": track["genre_id"],
         "performer_ids": [r["performer_id"] for r in rows(conn, "SELECT performer_id FROM track_performers WHERE track_id = ? ORDER BY position", (track["id"],))],
         "place_id": track.get("place_id"),
+        "location_category_id": track.get("location_category_id"),
         "maqamat": pj(track.get("maqamat_json"), []),
         "lyricists": pj(track.get("lyricists_json"), []),
         "recording_year": track.get("recording_year"),
@@ -187,7 +189,7 @@ def _current_payload(conn, track: dict) -> dict:
 
 
 DATE_KEYS = {"recording_date", "recording_year", "recording_month", "recording_day", "recording_precision"}
-EDIT_KEYS = {"title", "genre_id", "performer_ids", "performer_names", "place_id", "place_name", "maqamat", "lyricists", "quran_refs", "riwaya_id", "hadith_book", "hadith_refs", "custom_tags"} | DATE_KEYS
+EDIT_KEYS = {"title", "genre_id", "performer_ids", "performer_names", "place_id", "place_name", "location_category_id", "location_category", "maqamat", "lyricists", "quran_refs", "riwaya_id", "hadith_book", "hadith_refs", "custom_tags"} | DATE_KEYS
 
 
 def _merge_payload(current: dict, proposed: dict) -> dict:
@@ -201,16 +203,82 @@ def _merge_payload(current: dict, proposed: dict) -> dict:
     return merged
 
 
+BULK_EXTRA_KEYS = {"add_performer_names", "remove_performer_names", "add_maqamat", "remove_maqamat", "add_tags", "remove_tags", "artwork_remote_url", "remove_artwork"}
+
+
+def _apply_bulk_fields(conn, tid: str, cur_payload: dict, fields: dict) -> dict:
+    """Merge a bulk metadata edit request into a track's full metadata payload."""
+    merged = copy.deepcopy(cur_payload)
+    for key in ("title", "genre_id", "place_id", "place_name", "location_category_id", "location_category",
+                "lyricists", "quran_refs", "riwaya_id", "hadith_book", "hadith_refs"):
+        if key in fields:
+            merged[key] = fields.get(key)
+    if "performer_names" in fields or "add_performer_names" in fields or "remove_performer_names" in fields:
+        names = (
+            [clean_str(x, 160) for x in (fields.get("performer_names") or []) if clean_str(x, 160)]
+            if "performer_names" in fields
+            else [
+                r["name_ar"] for r in rows(
+                    conn,
+                    "SELECT p.name_ar FROM track_performers tp JOIN performers p ON p.id = tp.performer_id WHERE tp.track_id = ? ORDER BY tp.position, p.name_ar",
+                    (tid,),
+                )
+            ]
+        )
+        if "performer_names" not in fields:
+            lowered = {n.casefold() for n in names}
+            for raw_name in fields.get("add_performer_names") or []:
+                nm = re.sub(r"\s+", " ", clean_str(raw_name, 160)).strip()
+                if nm and nm.casefold() not in lowered:
+                    names.append(nm)
+                    lowered.add(nm.casefold())
+        rem = {re.sub(r"\s+", " ", clean_str(n, 160)).strip().casefold() for n in (fields.get("remove_performer_names") or [])}
+        names = [n for n in names if n.casefold() not in rem]
+        merged.pop("performer_ids", None)
+        merged["performer_names"] = names
+    if "maqamat" in fields or "add_maqamat" in fields or "remove_maqamat" in fields:
+        if "maqamat" in fields:
+            maq = list(fields.get("maqamat") or [])
+        else:
+            maq = list(merged.get("maqamat") or [])
+            for m in fields.get("add_maqamat") or []:
+                if m not in maq:
+                    maq.append(m)
+        for m in fields.get("remove_maqamat") or []:
+            if m in maq:
+                maq.remove(m)
+        merged["maqamat"] = maq
+    if "custom_tags" in fields or "add_tags" in fields or "remove_tags" in fields:
+        tags = [clean_str(t, 60) for t in (fields.get("custom_tags") if "custom_tags" in fields else (merged.get("custom_tags") or [])) if clean_str(t, 60)]
+        lowered = {t.casefold() for t in tags}
+        for raw_tag in fields.get("add_tags") or []:
+            s = clean_str(raw_tag, 60)
+            if s and s.casefold() not in lowered:
+                tags.append(s)
+                lowered.add(s.casefold())
+        rem = {clean_str(t, 60).casefold() for t in (fields.get("remove_tags") or [])}
+        tags = [t for t in tags if t.casefold() not in rem]
+        merged["custom_tags"] = tags[:20]
+    if any(k in fields for k in DATE_KEYS):
+        for k in DATE_KEYS:
+            merged.pop(k, None)
+        for k in DATE_KEYS:
+            if k in fields:
+                merged[k] = fields[k]
+    return merged
+
+
 def _meta_snapshot(track: dict, resolved: dict | None = None) -> dict:
     if resolved is not None:
         return {
             "title": resolved["title"], "genre_id": resolved["genre_id"], "performer_ids": resolved["performer_ids"], "place_id": resolved["place_id"],
-            "maqamat": resolved["maqamat"], "lyricists": resolved["lyricists"], "subtitle_ref": resolved["subtitle_ref"], "riwaya_or_conductor": resolved["riwaya_or_conductor"],
+            "location_category_id": resolved.get("location_category_id"), "maqamat": resolved["maqamat"], "lyricists": resolved["lyricists"], "subtitle_ref": resolved["subtitle_ref"], "riwaya_or_conductor": resolved["riwaya_or_conductor"],
             "riwaya_id": resolved["riwaya_id"], "hadith_book": resolved["hadith_book"], "recording_date": resolved["recording_date"], "recording_precision": resolved["recording_precision"],
             "custom_tags": resolved.get("custom_tags"),
         }
     return {
         "title": track["title"], "genre_id": track["genre_id"], "place_id": track.get("place_id"), "place_display": track.get("place_display"),
+        "location_category_id": track.get("location_category_id"),
         "maqamat": pj(track.get("maqamat_json"), []), "lyricists": pj(track.get("lyricists_json"), []), "subtitle_ref": track.get("subtitle_ref"),
         "riwaya_or_conductor": track.get("riwaya_or_conductor"), "riwaya_id": track.get("riwaya_id"), "hadith_book": track.get("hadith_book"),
         "recording_date": track.get("recording_date"), "recording_precision": track.get("recording_precision"), "version": track.get("version"),
@@ -1168,8 +1236,18 @@ def staff_bulk_tracks(payload: BulkTracksIn, request: Request, response: Respons
                 results.append({"id": tid, "ok": True, "job_id": job_id})
                 changed += 1
         return {"ok": True, "action": action, "changed": changed, "queued": changed, "results": results}
-    # bulk edit
-    fields = payload.fields or {}
+    # bulk edit — covers the same metadata fields as the single-track editor
+    fields = payload.fields if isinstance(payload.fields, dict) else {}
+    if not (set(fields) & (EDIT_KEYS | BULK_EXTRA_KEYS)):
+        raise HTTPException(400, {"code": "no_fields", "message": "Choose at least one metadata field to update."})
+    remote_url = clean_str(fields.get("artwork_remote_url") or "", 500)
+    remove_artwork = bool(fields.get("remove_artwork"))
+    remote_bytes = None
+    if remote_url:
+        try:
+            remote_bytes, _mime, _src = fetch_remote_artwork(remote_url)
+        except ValueError as exc:
+            raise HTTPException(400, {"code": "artwork_fetch_failed", "message": str(exc)})
     with db(write=True) as conn:
         for tid in ids:
             track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
@@ -1179,69 +1257,25 @@ def staff_bulk_tracks(payload: BulkTracksIn, request: Request, response: Respons
             try:
                 conn.execute("SAVEPOINT bulk_one")
                 cur_payload = _current_payload(conn, track)
-                merged = copy.deepcopy(cur_payload)
-                # Allowed bulk fields: genre_id, place_id/place_name, add/remove
-                # performers, add_tags/remove_tags, add_maqamat/remove_maqamat,
-                # lyricists, date fields, custom_tags.
-                if "genre_id" in fields:
-                    merged["genre_id"] = fields["genre_id"]
-                if "place_id" in fields:
-                    merged["place_id"] = fields["place_id"]
-                if "place_name" in fields:
-                    merged["place_name"] = fields["place_name"]
-                if "lyricists" in fields:
-                    merged["lyricists"] = fields.get("lyricists") or []
-                cur_performer_names = [
-                    r["name_ar"] for r in rows(
-                        conn,
-                        "SELECT p.name_ar FROM track_performers tp JOIN performers p ON p.id = tp.performer_id WHERE tp.track_id = ? ORDER BY tp.position, p.name_ar",
-                        (tid,),
-                    )
-                ]
-                if "performer_names" in fields:
-                    merged.pop("performer_ids", None)
-                    merged["performer_names"] = fields.get("performer_names") or []
-                elif "add_performer_names" in fields or "remove_performer_names" in fields:
-                    names = list(cur_performer_names)
-                    lowered = {n.casefold() for n in names}
-                    for raw_name in fields.get("add_performer_names") or []:
-                        nm = re.sub(r"\s+", " ", clean_str(raw_name, 160)).strip()
-                        if nm and nm.casefold() not in lowered:
-                            names.append(nm)
-                            lowered.add(nm.casefold())
-                    rem = {re.sub(r"\s+", " ", clean_str(n, 160)).strip().casefold() for n in (fields.get("remove_performer_names") or [])}
-                    names = [n for n in names if n.casefold() not in rem]
-                    merged.pop("performer_ids", None)
-                    merged["performer_names"] = names
-                if "add_maqamat" in fields or "remove_maqamat" in fields:
-                    maq = list(merged.get("maqamat") or [])
-                    for m in fields.get("add_maqamat") or []:
-                        if m not in maq:
-                            maq.append(m)
-                    for m in fields.get("remove_maqamat") or []:
-                        if m in maq:
-                            maq.remove(m)
-                    merged["maqamat"] = maq
-                if "add_tags" in fields or "remove_tags" in fields:
-                    tags = list(merged.get("custom_tags") or [])
-                    lowered = {t.casefold() for t in tags}
-                    for t in fields.get("add_tags") or []:
-                        s = clean_str(t, 60)
-                        if s and s.casefold() not in lowered:
-                            tags.append(s)
-                            lowered.add(s.casefold())
-                    rem = {clean_str(t, 60).casefold() for t in (fields.get("remove_tags") or [])}
-                    tags = [t for t in tags if t.casefold() not in rem]
-                    merged["custom_tags"] = tags
-                if any(k in fields for k in DATE_KEYS):
-                    for k in DATE_KEYS:
-                        merged.pop(k, None)
-                    for k in DATE_KEYS:
-                        if k in fields:
-                            merged[k] = fields[k]
+                merged = _apply_bulk_fields(conn, tid, cur_payload, fields)
                 resolved = resolve_track_payload(conn, merged, current=track)
                 before = {**_meta_snapshot(track), "tags": cur_payload.get("custom_tags")}
-                change = apply_metadata_update(conn, tid, resolved, staff, change_kind="bulk_edit", summary="Bulk metadata edit — re-signed")
+                has_master = bool(track.get("master_path")) and _master_abs(track.get("master_path")).exists()
+                old_fields = build_signed_fields(conn, tid) if has_master else None
+                persist_resolved_fields(conn, tid, resolved)
+                if remote_url and remote_bytes is not None:
+                    try:
+                        persist_artwork_only(conn, track, remote_bytes, source_url=remote_url)
+                    except ValueError as exc:
+                        raise HTTPException(400, {"code": "invalid_artwork", "message": str(exc)})
+                elif remove_artwork:
+                    updated_for_art = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
+                    persist_artwork_only(conn, track, default_artwork_png(conn, updated_for_art))
+                if has_master:
+                    change = finalize_signed_change(conn, tid, old_fields, staff, change_kind="bulk_edit", summary="Bulk metadata edit — re-signed")
+                else:
+                    updated_row = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
+                    change = {"changed": False, "version": updated_row["version"], "retagged": False, "bumped": False}
                 index_track(conn, tid)
                 new_track = one(conn, "SELECT * FROM tracks WHERE id = ?", (tid,))
                 audit("track.bulk_edit", staff, "track", tid, f"Bulk edit applied; now v{change.get('version')}", before=before, after={**_meta_snapshot(new_track, resolved), "version": change.get("version"), "bumped": bool(change.get("bumped"))}, conn=conn)
@@ -1716,6 +1750,9 @@ def _derive_batch_payload(conn, fields: dict) -> tuple[dict | None, str | None]:
         return None, "genre_not_in_taxonomy"
     root = genre_root_id(conn, genre["id"])
     payload: dict[str, Any] = {"title": title, "genre_id": genre["id"], "place_id": None, "maqamat": [], "lyricists": []}
+    location_category_name = re.sub(r"\s+", " ", clean_str(fields.get("location_category") or "", 120)).strip()
+    if location_category_name:
+        payload["location_category"] = location_category_name
 
     performer_names: list[str] = []
     seen_performers: set[str] = set()
@@ -1863,7 +1900,7 @@ async def staff_batch_add(
                     track_id = new_id(8)
                 create_track_row(
                     conn, resolved, track_id=track_id, status="PROCESSING", version=1, created_by=staff["id"], upload_id=upload_id,
-                    original_tags=orig_tags, probe=probe, suggestions={"source": "batch_add", "embedded_tags": {k: rf.fields.get(k) for k in ("title", "performers", "place", "maqamat", "genre", "recording_date", "subtitle", "riwaya_conductor")}}, auto_lyrics=0,
+                    original_tags=orig_tags, probe=probe, suggestions={"source": "batch_add", "embedded_tags": {k: rf.fields.get(k) for k in ("title", "performers", "place", "location_category", "maqamat", "lyricists", "genre", "recording_date", "subtitle", "riwaya_conductor")}}, auto_lyrics=0,
                 )
                 if art_bytes:
                     persist_artwork_only(conn, one(conn, "SELECT * FROM tracks WHERE id = ?", (track_id,)), bytes(art_bytes))
